@@ -30,6 +30,7 @@ AudioRecorder::AudioRecorder(Settings& settings) :
 			peak = 0.0f;
 		}
 	}
+	AudioCapture::DeleteStaleFiles();
 }
 
 AudioRecorder::~AudioRecorder()

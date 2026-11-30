@@ -487,7 +487,10 @@ void RecorderComponent::buttonClicked(Button* button)
 	else if (button == &recordButton)
 	{
 		LiveRecorder& recorder = pianoController.GetRecorder();
-		if (recorder.HasData() && !saved)
+		// (the audio counts too: it can be unsaved while the MIDI recording is saved, e.g.
+		// it could not be converted to MP3)
+		const bool unsavedAudio = !audioSaved && audioRecorder.GetCapture().GetState() == AudioCapture::stReady;
+		if (recorder.HasData() && (!saved || unsavedAudio))
 		{
 			// asks first: the previous recording would be lost
 			AlertWindow::showAsync(MessageBoxOptions()
@@ -1467,6 +1470,11 @@ void RecorderComponent::timerCallback()
 		if (capture.GetState() == AudioCapture::stReady && capture.HasFailed())
 		{
 			message = TRANS("The audio recording was interrupted: the audio file is incomplete.");
+		}
+		else if (lastAudioState == AudioCapture::stArmed && capture.GetState() == AudioCapture::stIdle && capture.HasFailed())
+		{
+			// the device stopped before the recording began (e.g. it was unplugged)
+			message = TRANS("The audio cannot be recorded: only the MIDI file is recorded.");
 		}
 		lastAudioState = capture.GetState();
 		updateControls();

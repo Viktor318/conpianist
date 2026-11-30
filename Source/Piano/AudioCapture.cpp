@@ -150,7 +150,7 @@ bool AudioCapture::BeginWriting()
 	m_filePos = m_fileFirst;
 	m_fileEnd = -1;
 	m_tempFile = File::getSpecialLocation(File::tempDirectory)
-		.getNonexistentChildFile("ConPianist audio", ".raw", false);
+		.getNonexistentChildFile(TempFileName, ".raw", false);
 	m_out = m_tempFile.createOutputStream();
 	if (m_out == nullptr || m_out->failedToOpen())
 	{
@@ -203,6 +203,19 @@ int64 AudioCapture::SampleAt(double soundMs) const
 {
 	const double latencyMs = m_latencySamples * 1000.0 / m_sampleRate;
 	return (int64)std::llround((soundMs + latencyMs - m_clockOffsetMs.load()) * m_sampleRate / 1000.0);
+}
+
+void AudioCapture::DeleteStaleFiles()
+{
+	const Time limit = Time::getCurrentTime() - RelativeTime::days(1.0);
+	for (const File& file : File::getSpecialLocation(File::tempDirectory)
+			.findChildFiles(File::findFiles, false, String(TempFileName) + "*.raw"))
+	{
+		if (file.getLastModificationTime() < limit && file.deleteFile())
+		{
+			Logger::writeToLog("Audio recording: temporary file left behind deleted: " + file.getFileName());
+		}
+	}
 }
 
 void AudioCapture::Poll()
@@ -575,6 +588,13 @@ bool AudioCapture::Save(const File& file, double startMs, const SaveOptions& opt
 		else
 		{
 			out->flush();
+			// (the end of the file is written here: an error is seen only in the state of the file)
+			const FileOutputStream* fileOut = dynamic_cast<FileOutputStream*>(out.get());
+			if (fileOut != nullptr && fileOut->getStatus().failed())
+			{
+				error = "The file cannot be written"; // (the disk is full)
+				return false;
+			}
 			out = nullptr;
 		}
 	}

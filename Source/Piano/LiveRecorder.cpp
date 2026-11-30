@@ -190,13 +190,21 @@ void LiveRecorder::MoveStart(double newStartMs)
 	{
 		event.time = std::max(0.0, event.time - delta);
 	}
+	// (moved earlier: the tempo and the time signature of the beginning stay at the
+	// beginning, they are valid in the rest before the recording too)
 	for (TempoEvent& event : m_tempos)
 	{
-		event.time = std::max(0.0, event.time - delta);
+		if (delta >= 0 || event.time > 0)
+		{
+			event.time = std::max(0.0, event.time - delta);
+		}
 	}
 	for (TimeSignatureEvent& event : m_timeSignatures)
 	{
-		event.time = std::max(0.0, event.time - delta);
+		if (delta >= 0 || event.time > 0)
+		{
+			event.time = std::max(0.0, event.time - delta);
+		}
 	}
 	m_startMs = newStartMs;
 }

@@ -285,7 +285,7 @@ void OneTouchSettings::Update()
 	const bool suspended = m_pianoController.IsOtsLinkSuspended();
 	if (styleChanged && previousStyle.isEmpty())
 	{
-		m_linkOnConnect = true;
+		m_linkOnConnect = m_link; // (only with OTS Link on)
 	}
 	else if ((styleChanged && !suspended) || !m_link || m_active >= 0 || m_factoryActive >= 0)
 	{

@@ -247,13 +247,14 @@ void OtsComponent::showVariantMenu(int index)
 	// under the button (inside the window also with eight versions)
 	FactorySlotButton& button = factoryButtons[index];
 	menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&button).withMinimumWidth(button.getWidth()),
-		[this, index, safe = Component::SafePointer<OtsComponent>(this)](int result)
+		[this, index, style = ots.GetStyle(), safe = Component::SafePointer<OtsComponent>(this)](int result)
 		{
 			if (safe == nullptr)
 			{
 				return;
 			}
-			if (result > 0)
+			// (another style meanwhile: the list was of the previous one)
+			if (result > 0 && ots.GetStyle() == style)
 			{
 				ots.SelectFactoryVariant(index, result - 1);
 			}

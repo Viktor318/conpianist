@@ -92,8 +92,12 @@ public:
 	// (The values are saved in the settings: a new format comes last.)
 	enum Format { fmtWav, fmtFlac, fmtMp3, fmtOgg, NumFormats };
 	static String GetExtension(Format format); // "wav", "flac", "mp3", "ogg"
+	// Deletes the temporary files left behind by a run of the program that did not end
+	// properly (older than a day: not those of a recording going on in another window).
+	static void DeleteStaleFiles();
 	// What Save is doing (it may take seconds: it can be called on a thread of its own).
 	enum Stage { stageWriting, stageNormalizing, stageConverting };
+	static constexpr const char* TempFileName = "ConPianist audio"; // in the temporary folder, with a number and ".raw"
 	static constexpr float NormalizeLevel = 0.891f; // -1 dBFS: the peak of a normalized file
 	struct SaveOptions
 	{
