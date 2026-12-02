@@ -2,7 +2,7 @@
 
 Ez a fájl a ConPianist jövőbeli fejlesztéseit gyűjti egy helyre. Új ötlet ide kerül be, verzióemeléskor pedig átnézzük és átrendezzük. Az elkészült változásokat a [CHANGELOG.md](../CHANGELOG.md) tartalmazza.
 
-**Állapot:** 2026. december 2., az 5.1 fejlesztése lezárva, tesztelés alatt. A verziókra bontás javaslat, a sorrend verzióemeléskor változhat.
+**Állapot:** 2026. december 2., az 5.1 kiadása után. A verziókra bontás javaslat, a sorrend verzióemeléskor változhat.
 
 **Munkaigény:** K = kicsi (egy alkalom), Kö = közepes (néhány alkalom), N = nagy (több hét, vagy bizonytalan kimenetel).
 
@@ -22,7 +22,7 @@ Ide bármikor beírható egy új ötlet, egy sorban, akár félkészen is. A kö
 
 ## Folyamatban
 
-Az 5.0 kiadva (október 26., `v5.0`). Az 5.0.1 kiadva (november 18., `v5.0.1`, Viktor döntése): a `develop` addigi állapota, a hangfelvétellel, a JUCE 9.0.5-tel, a pdf2musicxml képes kottáival és a kottanézet javításaival. Az 5.1 fejlesztése lezárva (december 2.; az utolsó a záró kódátnézés hét javítása, `69239cd`, november 30.): most Viktor teszteli a tesztlista szerint (Claude-dokumentum: „ConPianist 5.1 – tesztlista”), utána jön a kiadás (verziószám, CHANGELOG, README-k, kétnyelvű kiadási jegyzet, `v5.1` címke). A teszt hibái az 5.1-be kerülnek, új funkció nem. Közben a kézikönyv és a kották munkája folyik, ezek nem feltételei a kiadásnak; a hangfelvétel az 5.0.1-ben kiadva, a nyitott tételei (igazítás mérése, MP3 a valódi LAME-mel, a késés más meghajtóval, a zongora saját ütésjelzése) az 5.1-ben maradnak. Sorrend (döntés: november 17.): a szűkített 5.1 (hangfelvétel, áthozott tesztek, gyári OTS változatválasztó, két hibajavítás), utána az iOS-változat (iPad) külön `ios` ágon; az akkordmenet-lejátszó és a kódátírások az 5.2-ben, a MIDI áthangszerelő az 5.3-ban, a kotta az 5.4-ben.
+Az 5.0 kiadva (október 26., `v5.0`). Az 5.0.1 kiadva (november 18., `v5.0.1`, Viktor döntése): a `develop` addigi állapota, a hangfelvétellel, a JUCE 9.0.5-tel, a pdf2musicxml képes kottáival és a kottanézet javításaival. Az 5.1 kiadva (december 2., `v5.1`, Viktor döntése: a tesztek befejezése előtt, mint az 5.0). A tesztelés folytatódik a tesztlista szerint (Claude-dokumentum: „ConPianist 5.1 – tesztlista”); a hibák javítása az 5.1.1-be kerül, a `develop` ágon, új funkció nélkül. Következik az iOS-változat (`ios` ág, próbafordítás). Közben a kézikönyv és a kották munkája folyik, ezek nem feltételei a kiadásnak; a hangfelvétel az 5.0.1-ben kiadva, a nyitott tételei (igazítás mérése, MP3 a valódi LAME-mel, a késés más meghajtóval, a zongora saját ütésjelzése) az 5.1-ben maradnak. Sorrend (döntés: november 17.): a szűkített 5.1 (hangfelvétel, áthozott tesztek, gyári OTS változatválasztó, két hibajavítás), utána az iOS-változat (iPad) külön `ios` ágon; az akkordmenet-lejátszó és a kódátírások az 5.2-ben, a MIDI áthangszerelő az 5.3-ban, a kotta az 5.4-ben.
 
 ### Kották (Songs › PDF Score)
 

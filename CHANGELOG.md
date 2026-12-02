@@ -2,7 +2,11 @@
 
 Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az eredeti [hugbug/conpianist](https://github.com/hugbug/conpianist) projekt kiadásai (lásd az [eredeti release-eket](https://github.com/hugbug/conpianist/releases)); az ez utáni bejegyzések ennek a fork-nak ([Viktor318/conpianist](https://github.com/Viktor318/conpianist)) a saját, magáncélú fejlesztései.
 
-## 5.1 (fejlesztés alatt)
+## 5.1.1 (fejlesztés alatt)
+
+- Még nincs változás.
+
+## 5.1 (fork) – 2026. december 2.
 
 ### Új
 - **Gyári OTS: más hangszerek változatai.** A gyári OTS eddig stílusonként egy kiválasztott Yamaha hangszer stílusfájljából jött. Most a Gyári OTS beolvasása mind a nyolc hangszer azonos nevű stílusfájlját beolvassa, és ahol egy gyári OTS-nek más hangszeren más a beállítása, az OTS ablak gyári gombjának jobb szélén kis nyíl jelenik meg. A nyílra vagy jobb klikkre a gomb alól lenyílik a változatok listája: soronként a hangszer(ek), a Fő + Réteg hangszíne (a Réteg akkor is, ha ki van kapcsolva) és halványabban a Bal hangszíne; pipa jelzi a használt változatot, „(alap)” az eddigit. Minden eltérés külön változat (hangszín, oktáv, hangerő, tér, zengetés, a Réteg be/ki), a minden értékükben egyező hangszerek egy sorban állnak (például „CVP-809 · Genos”). A választás stílusonként és OTS-enként megmarad (`OTS\FactoryVariants.xml`, egy újabb beolvasás sem törli), és ezt használja az OTS Link, a Ctrl+F1–F4 és a Másolás 1–4-re / 5–8-ra is. Ha az OTS aktív, a változat azonnal a zongorára megy; egy módosított (piros keretes) gombon más változatot választva a mentetlen módosítás elvész. A gyári Mentés a kiválasztott változatba ment, a többi változat megmarad. A 470 stílus 1880 gyári OTS-ének 8461 változata van; az alapváltozatok ugyanazok, mint eddig. A változatokhoz a Gyári OTS beolvasását (Főmenü → ESZKÖZÖK) egyszer újra le kell futtatni; addig minden a régi szerint működik. A régebbi programverzió az új gyári fájlokat is olvassa (az alapváltozatot).
@@ -12,13 +16,15 @@ Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az er
 - **OTS Link: Fill In-es Main-váltáskor is behívja a gyári OTS-t.** A zongora a Fill In közben egy pillanatra úgy jelentett, hogy sem a szóló, sem a következő szekció nem Main; a program ilyenkor elfelejtette az előző Main szekciót, ezért az új Main-t nem vette váltásnak, és nem hívta be az OTS-t (egy próbán 43 Main-váltásból 5-ször). Most az utoljára ismert Main szekció megmarad. Ha stílusváltáskor a zongora még nem jelentett Main szekciót, az elsőként jelentett Main is behívja az OTS-t.
 - **OTS Link: a program indulásakor is behívja a gyári OTS-t.** Eddig az OTS Link csak Main-váltáskor és stílusváltáskor hívott be, így induláskor (például Sync Start-tal indított kíséretnél) az első Main-váltásig a legutóbbi állapot hangszínei szóltak. Most bekapcsolt OTS Linknél a program indulásakor (a legutóbbi állapot visszatöltése után) és a zongora újracsatlakozásakor behívja az aktuális Main szekció gyári OTS-ét. Kikapcsolt OTS Linknél nem változott semmi.
 - **Az élő játék a Keverő csatornáin és a szekcióváltás nem késik, amíg a program a zongora visszaigazolására vár.** A virtuális billentyűzeten vagy a MIDI In 2-n játszott hangok, a pedál és a többi vezérlő, valamint a kíséret szekcióváltása (Intro, Main A–D, Fill In, Break, Ending) eddig ugyanabban a sorban várt, mint a zongora beállító üzenetei, így egy OTS-behívás, hangszínváltás vagy csatlakozás alatt másodperceket is késhetett. Most azonnal a zongorára megy, ahogy a saját lejátszó dala. Ha a kapcsolat közben újraindul, a hangok vége sem vész el (nincs beragadó hang). A beállító üzenetek (hangszín, hangerő, tér, zengetés) sorrendje nem változott: ha a sor éppen áll, egy frissen átállított csatorna első hangjai még a régi hangszínnel szólhatnak, és a közvetlenül stílusváltás után kért szekció a stílus betöltése alatt érkezik a zongorához.
-- **Kikapcsolt OTS Link mellett a program újracsatlakozáskor nem hív be gyári OTS-t.** Az induláskori behívás a kapcsoló állásától függetlenül előkészült, így a zongora ki- és bekapcsolása után a Main szekció gyári OTS-e felülírhatta a beállított hangszíneket.
 - **Felvétel: az új felvétel előtt akkor is kérdez a program, ha az előző felvételnek csak a hangja nincs mentve** (például nem sikerült az MP3-átalakítás). Eddig a hang kérdés nélkül elveszett.
 - **Felvétel: üzenet jelzi, ha a hangeszköz a felvétel indítása és az első hang között áll le** (például kihúzták az USB-kábelt). Eddig a MIDI-felvétel szó nélkül hang nélkül készült el.
 - **Hangfelvétel: a program törli a korábbi, rendellenesen véget ért futásból a temp mappában maradt ideiglenes hangfájlokat** (`ConPianist audio*.raw`, az egy napnál régebbieket), amikor a hangfelvevő először elindul.
 - **Felvétel: a kezdő tempó és ütemmutató a felvétel elején marad**, ha a felvétel kezdete az ütem elejéhez igazodva korábbra kerül (ütem közepén folytatott dal). Eddig a bevezető szünet utánra csúszhatott.
 - **Hangfelvétel: a WAV-mentés a fájl végének kiírását is ellenőrzi**, így a közben megtelt lemezen csonkán maradt fájlt nem jelzi mentettnek.
-- **Gyári OTS változatlistája: a választás nem érvényesül, ha a lista megnyitása óta másik stílus lett kiválasztva.** Eddig az új stílus azonos sorszámú változatára vonatkozott.
+
+### Egyéb
+- **JUCE 9.0.6.** A program a JUCE 9.0.6-tal készül. Ez Windowson javítja a mindig felül lévő ablakok néhány hibáját és a csak bemenetes WASAPI-eszközök kezelését, a felugró menüket pedig a képernyőolvasók is jobban kezelik; a program működése ettől nem változott.
+- **A kiadás a tesztek befejezése előtt készült** (Viktor döntése). A még ki nem próbált javítások tesztje folytatódik; ha hibát talál, a javítása az 5.1.1-be kerül.
 
 ## 5.0.1 (fork) – 2026. november 18.
 

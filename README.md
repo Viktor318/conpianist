@@ -58,7 +58,7 @@ A ConPianist forráskódja a következő könyvtárakat tartalmazza:
 
 ## Erről a fork-ról
 
-Ez a változat saját, magáncélú felhasználásra készül egy Yamaha CSP-170 zongorához, modern fejlesztői eszközökkel (Visual Studio 2026, JUCE 9.0.5, vcpkg) újra buildelve. Az eredeti programhoz képest a legfontosabb változások:
+Ez a változat saját, magáncélú felhasználásra készül egy Yamaha CSP-170 zongorához, modern fejlesztői eszközökkel (Visual Studio 2026, JUCE 9.0.6, vcpkg) újra buildelve. Az eredeti programhoz képest a legfontosabb változások:
 - kétnyelvű (magyar/angol) kezelőfelület, a szakkifejezések a CSP-170 magyar használati útmutatóját követik;
 - a zenedarab csatornáinak hangszíne módosítható a keverőben, és a regisztrációs memóriába is mentődik;
 - zenedarab lejátszása USB-n keresztül, Wi-Fi nélkül, a ConPianist saját lejátszójával, a dal saját tempójához képest állítható sebességgel; a lejátszó a bal panelen választható;
@@ -70,7 +70,7 @@ Ez a változat saját, magáncélú felhasználásra készül egy Yamaha CSP-170
 - élő játék felvétele MIDI-fájlba metronómmal, beszámolással, visszahallgatással és kvantálással, három felvételi móddal (a játék és a kíséret külön fájlba is; rétegenként a dal fölé), dátum szerinti almappákkal és időbélyeggel;
 - a zongora hangjának felvétele a MIDI-felvétel mellé (a CSP-170 USB-n hangkártyaként, ASIO-val), a MIDI-fájllal pontosan egy időben kezdődve: WAV, FLAC, OGG vagy MP3 (az MP3-hoz a LAME kódoló kell), normalizálással; Hangkártya ablak az eszköz kiválasztásához, szintjelzővel;
 - Kíséret ablak a zongora kíséretének (stílus) vezérléséhez, a Smart Pianistből el nem érhető Intro 2–3 és Ending 2–3 szakaszokkal, beépített stíluslistával, ütem szűrővel, akkordfelismerés- és split pont beállítással, nyolc regisztrációs memóriával;
-- saját és gyári OTS a stílusokhoz, külön OTS ablakkal; a gyári OTS a Yamaha CVP, Genos és PSR hangszerek stílusfájljaiból;
+- saját és gyári OTS a stílusokhoz, külön OTS ablakkal; a gyári OTS a Yamaha CVP, Genos és PSR hangszerek stílusfájljaiból, gyári OTS-enként választható, melyik hangszer változata legyen a gombon;
 - kíséret keverő a kíséret nyolc szólamához, a kíséret részei (Dob, Basszus, Egyéb) a Kíséret ablakban, és nyitva tartható Hangerőegyensúly ablak Stílus csíkkal; szintjelző a Keverő csatornáin; nyitva tartható Piano Room;
 - a kotta követi az ismétléseket, dupla kattintással ugrás az ütemre, az A–B jelek egérrel mozgathatók, akkordjelölések és ujjrend a kottában, tömörített MusicXML (`.mxl`), védelem hibás kottafájl ellen; frissebb kottamegjelenítő (Lomse 0.30);
 - a felvett MIDI-fájlba bekerül a hangnem, az akkordok, a tempóváltások és a sávok hangszínneve;
@@ -86,4 +86,4 @@ A részletes változáslista a [CHANGELOG.md](CHANGELOG.md) fájlban található
 
 A `Tools` mappában segédprogram van a zongora dalaiból mentett MIDI-fájlokhoz: törli az üres kezdő ütemeket (a beállító ütemet és az utána esetleg következő üres ütemeket), hogy a fájl, a kotta és a zongora dala ütemre egyezzen (leírás: [Tools/README.md](Tools/README.md)). A `Tools/pdf2musicxml` szkript a zongora dalaihoz tartozó kotta-PDF-ekből (vektoros és képként tárolt oldalakból is) MusicXML-kottát készít a kottanézethez, és a dal MIDI-fájljával összeveti (leírás: [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md)).
 
-**Tervezett fejlesztés:** a következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. A következő kiadás az 5.1: a gyári OTS változatválasztója (gyári OTS-enként választható, melyik Yamaha hangszer változata legyen a gombon), a felvétel két hibájának javítása és az 5.0 óta halasztott tesztek. Utána iPad-változat készül, majd az akkordmenet-lejátszó (5.2), a MIDI áthangszerelő (5.3) és a kottakezelés fejlesztése (5.4). Párhuzamosan készül egy magyar kézikönyv (PDF).
+**Tervezett fejlesztés:** a következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.1 a tesztek befejezése előtt jelent meg; a tesztekből adódó javítások az 5.1.1-be kerülnek. Most iPad-változat készül, majd az akkordmenet-lejátszó (5.2), a MIDI áthangszerelő (5.3) és a kottakezelés fejlesztése (5.4). Párhuzamosan készül egy magyar kézikönyv (PDF).
