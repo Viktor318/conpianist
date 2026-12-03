@@ -1,0 +1,113 @@
+# Trial build of the iPad version (unsigned .ipa, signed when installed, e.g. with Sideloadly).
+# Runs on every push to the ios branch, and by hand from the Actions tab.
+
+name: iOS build
+
+on:
+  push:
+    branches: [ ios ]
+  workflow_dispatch:
+
+env:
+  JUCE_VERSION: "9.0.6"
+  FREETYPE_VERSION: "VER-2-14-3"
+  IOS_DEPLOYMENT_TARGET: "15.0" # (the Projucer's default for the iOS exporter)
+
+jobs:
+  build:
+    runs-on: xcode-27 # (GitHub's image with Xcode 27 on macOS 27; earlier image: macos-26)
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out ConPianist
+        uses: actions/checkout@v4
+        with:
+          path: conpianist
+
+      # The .jucer expects JUCE's modules through the Projucer's global path, and the
+      # FreeType library in ExternalLibraries next to the repository (see the exporter's notes).
+
+      - name: Cache JUCE and the Projucer
+        id: cache-juce
+        uses: actions/cache@v4
+        with:
+          path: |
+            JUCE
+            Projucer.app
+          key: juce-${{ env.JUCE_VERSION }}-${{ runner.os }}-xcode27
+
+      - name: Get JUCE and build the Projucer
+        if: steps.cache-juce.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git JUCE
+          xcodebuild -project JUCE/extras/Projucer/Builds/MacOSX/Projucer.xcodeproj \
+            -configuration Release -quiet build
+          cp -R JUCE/extras/Projucer/Builds/MacOSX/build/Release/Projucer.app .
+
+      - name: Cache FreeType
+        id: cache-freetype
+        uses: actions/cache@v4
+        with:
+          path: ExternalLibraries
+          key: freetype-${{ env.FREETYPE_VERSION }}-ios-${{ env.IOS_DEPLOYMENT_TARGET }}-xcode27
+
+      - name: Build FreeType for iOS
+        if: steps.cache-freetype.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$FREETYPE_VERSION" https://github.com/freetype/freetype.git freetype
+          cmake -S freetype -B freetype-build \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON \
+            -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
+          cmake --build freetype-build --config Release -j 4
+          mkdir -p ExternalLibraries/lib-ios ExternalLibraries/include
+          find freetype-build -name 'libfreetype*.a' -exec cp {} ExternalLibraries/lib-ios/libfreetype.a \;
+          cp -R freetype/include/ ExternalLibraries/include/
+          cp -R freetype-build/include/ ExternalLibraries/include/ # (the configuration of this build)
+          lipo -info ExternalLibraries/lib-ios/libfreetype.a
+
+      - name: Generate the Xcode project
+        run: |
+          PROJUCER="$PWD/Projucer.app/Contents/MacOS/Projucer"
+          "$PROJUCER" --set-global-search-path osx defaultJuceModulePath "$PWD/JUCE/modules"
+          "$PROJUCER" --resave conpianist/ConPianist.jucer
+          ls conpianist/Builds/iOS
+
+      - name: Build ConPianist for iOS (unsigned)
+        run: |
+          set -o pipefail
+          cd conpianist/Builds/iOS
+          xcodebuild -project ConPianist.xcodeproj -target "ConPianist - App" \
+            -configuration Release -sdk iphoneos \
+            IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee "$GITHUB_WORKSPACE/build.log" | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release/ConPianist.app
+
+      - name: Make the .ipa
+        run: |
+          mkdir -p Payload
+          cp -R conpianist/Builds/iOS/build/Release/ConPianist.app Payload/
+          zip -qry ConPianist.ipa Payload
+          ls -l ConPianist.ipa
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: ConPianist-ipa
+          path: ConPianist.ipa
+          retention-days: 14
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 14
