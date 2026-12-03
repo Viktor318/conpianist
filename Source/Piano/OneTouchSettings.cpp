@@ -621,6 +621,17 @@ void OneTouchSettings::Delete(int index)
 	Changed();
 }
 
+void OneTouchSettings::SetLink(bool link)
+{
+	const bool turnedOn = link && !m_link;
+	m_link = link;
+	if (turnedOn && m_main >= 0 && IsFactoryUsed(m_main) && m_pianoController.IsConnected())
+	{
+		Logger::writeToLog("OTS Link: factory OTS " + String(m_main + 1) + " recalled (turned on)");
+		RecallFactory(m_main);
+	}
+}
+
 void OneTouchSettings::SaveActive()
 {
 	if (m_active >= 0)

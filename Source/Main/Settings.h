@@ -85,7 +85,9 @@ public:
 	Point<int> recorderWindowPos{NoWindowPos, NoWindowPos};
 	Point<int> accompanimentWindowPos{NoWindowPos, NoWindowPos};
 	Point<int> otsWindowPos{NoWindowPos, NoWindowPos};
-	bool otsLink = true; // OTS Link of the factory OTS (see OneTouchSettings)
+	// OTS Link of the factory OTS (see OneTouchSettings): off at every start, not saved
+	// (like on the Yamaha instruments), so the voices restored at the start stay
+	bool otsLink = false;
 	Point<int> styleMixerWindowPos{NoWindowPos, NoWindowPos};
 	Point<int> balanceWindowPos{NoWindowPos, NoWindowPos};
 	Point<int> pianoRoomWindowPos{NoWindowPos, NoWindowPos};

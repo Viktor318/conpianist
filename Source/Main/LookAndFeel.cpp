@@ -180,3 +180,16 @@ void ::LookAndFeel::drawTickBox(Graphics& gr, Component& component, float x, flo
 		gr.fillEllipse(r.reduced(w * 0.28f));
 	}
 }
+
+// On the iPad the tool windows (OTS, Accompaniment, Recording...) are always on top, which
+// puts them above every other window there: a message box or question would be hidden
+// behind them, and the program would look frozen (it waits for the answer). The message
+// boxes are put on the same level then, above the windows already open.
+auto ::LookAndFeel::createAlertWindowForOptions(const MessageBoxOptions& options) -> std::unique_ptr<AlertWindow>
+{
+	std::unique_ptr<AlertWindow> window = LookAndFeel_V4::createAlertWindowForOptions(options);
+#if JUCE_IOS
+	window->setAlwaysOnTop(true);
+#endif
+	return window;
+}

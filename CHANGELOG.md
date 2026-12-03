@@ -4,7 +4,8 @@ Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az er
 
 ## 5.1.1 (fejlesztés alatt)
 
-- Még nincs változás.
+### Változott
+- **Az OTS Link a program minden indításakor kikapcsolva indul**, és az állapotát a program nem menti; így az indításkor visszatöltött hangszíneket nem írja felül a gyári OTS (Viktor kérése, ahogy a Yamaha hangszereken is működik). Bekapcsoláskor azonnal behívja az éppen szóló Main szekció gyári OTS-ét, utána a szekció- és stílusváltáskor, valamint a zongora újracsatlakozásakor a megszokott módon. Eddig bekapcsolt OTS Linknél a program indításkor is behívta a gyári OTS-t.
 
 ## 5.1 (fork) – 2026. december 2.
 

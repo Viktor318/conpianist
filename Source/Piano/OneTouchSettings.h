@@ -145,8 +145,9 @@ public:
 	// does not set the value.
 	enum class Value { volume, pan, reverb };
 	int StoredValue(PianoController::Channel ch, Value which) const;
-	// OTS Link: see above.
-	void SetLink(bool link) { m_link = link; }
+	// OTS Link: see above. Turned on, it recalls the factory setting of the Main section
+	// playing at once (like on the Yamaha instruments).
+	void SetLink(bool link);
 	bool GetLink() const { return m_link; }
 	// The versions of a factory setting of the style of the piano (index 0..3); the first
 	// one is the default (the one of the analysis of the style files). With one version

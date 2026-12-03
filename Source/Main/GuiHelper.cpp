@@ -52,6 +52,9 @@ public:
 	void Launch()
 	{
 		FadeIn();
+#if JUCE_IOS
+		setAlwaysOnTop(true); // above the tool windows (see LookAndFeel::createAlertWindowForOptions)
+#endif
 		enterModalState(true, nullptr, true);
 	}
 

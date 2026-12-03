@@ -318,8 +318,7 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 	linkButton.setTooltip(TRANS("OTS Link: Main A-D recall the factory OTS 1-4, also when the style is changed"));
 	linkButton.onClick = [this]()
 		{
-			this->settings.otsLink = !this->settings.otsLink;
-			this->settings.Save(); // at once (not only when the program exits)
+			this->settings.otsLink = !this->settings.otsLink; // (not saved: off at every start)
 			this->ots.SetLink(this->settings.otsLink);
 			update();
 			grabKeyboardFocus();

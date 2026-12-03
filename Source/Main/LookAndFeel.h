@@ -53,4 +53,7 @@ public:
 	void drawTickBox(Graphics&, Component&, float x, float y, float w, float h,
 		bool ticked, bool isEnabled, bool shouldDrawButtonAsHighlighted,
 		bool shouldDrawButtonAsDown) override;
+
+	// The message boxes and questions of the program (iPad: above the tool windows).
+	std::unique_ptr<AlertWindow> createAlertWindowForOptions(const MessageBoxOptions&) override;
 };

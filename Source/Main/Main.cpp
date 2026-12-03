@@ -71,6 +71,19 @@ public:
 #endif
     }
 
+#if JUCE_IOS
+    // The program has gone to the background (home screen, another app): the iPad may end
+    // it later without telling it (e.g. when it is closed in the app switcher), so the last
+    // state is saved now.
+    void suspended() override
+    {
+        if (mainWindow)
+        {
+            mainWindow->SaveLastState();
+        }
+    }
+#endif
+
     void shutdown() override
     {
         // Add your application's shutdown code here..
@@ -246,6 +259,14 @@ public:
 			Logger::setCurrentLogger(nullptr);
 			GuiHelper::Final();
 		}
+
+        void SaveLastState()
+        {
+            if (content)
+            {
+                content->saveLastState();
+            }
+        }
 
         void closeButtonPressed() override
         {

@@ -727,6 +727,13 @@ void SceneComponent::showMenu()
 	menu.addItem(998, TRANS("Version:") + " \t" + JUCEApplication::getInstance()->getApplicationVersion(), false, false);
 	menu.addItem(999, TRANS("Homepage"));
 	menu.addItem(997, TRANS("About ConPianist..."));
+#if JUCE_IOS
+	// the iPad has no close button: the way out that asks about an unsaved recording and
+	// waits for the audio to be saved, like the close button on the computer (closing the
+	// program in the app switcher ends it at once)
+	menu.addSeparator();
+	menu.addItem(996, TRANS("Exit"));
+#endif
 
 	GuiHelper::ShowMenuAsync(menu, menuButton.get(),
 		[this, self = Component::SafePointer<Component>(this)](int result)
@@ -764,6 +771,9 @@ void SceneComponent::showMenu()
 					break;
 				case 997:
 					showAbout();
+					break;
+				case 996:
+					JUCEApplication::getInstance()->systemRequestedQuit();
 					break;
 				case 999:
 					URL("https://github.com/Viktor318/conpianist").launchInDefaultBrowser();
