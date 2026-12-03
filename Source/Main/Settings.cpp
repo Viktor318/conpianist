@@ -266,10 +266,10 @@ bool Settings::IsWindowPosUsable(Point<int> pos, int width)
 }
 
 // The state of the piano and the playback when the program was closed (a registration
-// memory file), next to the settings file.
+// memory file), in the data folder (with the OTS and Styles folders next to it).
 File Settings::GetLastStateFile() const
 {
-	return opt.getDefaultFile().getSiblingFile("LastState.conmem");
+	return GetDataDirectory().getChildFile("LastState.conmem");
 }
 
 // The default folder for songs (and scores, registration memories), next to the settings
