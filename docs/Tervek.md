@@ -213,16 +213,9 @@ Egyetlen funkció, amely a korábban külön tervezett „betöltött MIDI-fájl
 
 **Ugyancsak az 5.3-ban: a Kórus a Keverőben** (döntés: október 17.; ugyanaznap az 5.1-ből az akkori 5.2-be áthelyezve): csak a dal csatornáin (1–16, CC93 csatornánként, a saját lejátszóval), a billentyűzetrészeken nem: a CSP-170 a `0c 00 05` (Kórus) üzenetet nem fogadja el (a változásjelzés kérésére 00-val válaszol), a CC93-at pedig a második porton bármelyik csatornán a három billentyűzetrészre (Main = 1., Layer = 2., Left = 3. csatorna) együtt alkalmazza, és nem jelzi vissza (teszt: október 17., SendMIDI, ReceiveMIDI); a stílusfájlok kórusértéke (CC93) a gyári `.ots` fájlokban megvan, de nincs használva; előbb teszt: csak az adott dalcsatornára hat-e. A Hangerőegyensúly ablakba nem kerül Kórus.
 
-### 5.4 – Kotta
+### 5.3 – Élő játék a Keverőn (tervezési téma)
 
-| Tétel | Leírás | Munka | Megjegyzés |
-|---|---|---|---|
-| Kotta transzponálása | A kotta a dallal együtt transzponálódik (csak megjelenítés). | Kö | |
-| Kotta megjelenítési hibái Dorico-exportnál | A 4.8-ból áthozva (október 10.), az 5.0-ból áthelyezve (október 16., nem sürgős, a Lomse mélyebb módosítását kívánja): a le nem zárt pedálvonalak torlódása, a többszörös kapcsos zárójel és az egymásra csúszó tempófeliratok javítása. | Kö | A „folytatódik” típusú jelölések (pedál, oktávjel) kezelése hiányzik a Lomse-ból. A kotta és néhány képernyőkép kell hozzá. |
-
-### Verzió nélkül – Élő játék a Keverőn (tervezési téma)
-
-Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem hibajavítás; Windowson és iPaden is. Ütemezés: az iPad főbb hibái után, skiccekkel; közel áll az 5.3 MIDI áthangszerelőjéhez (az is a Keverő csatornáival dolgozik).
+Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem hibajavítás; Windowson és iPaden is. Ütemezés (Viktor döntése, december 3.): az 5.3-ban, a MIDI áthangszerelővel együtt, mert az is a Keverő csatornáival dolgozik; skiccekkel, amelyek addigra az iPad-felülethez is készülhetnek. Ha az 5.3 túl nagy lesz, önálló verzióvá válhat.
 
 - **Cél:** Keverő módban a zongora saját billentyűi is a Keverő élő csatornáin szóljanak, mintha külső MIDI-billentyűzet lenne, több csatornán, rétegekkel és osztásokkal. A virtuális billentyűzet és a MIDI In 2 ma is így működik (december 3-án kipróbálva): ezeknek nincs saját hangjuk a zongorában, a zongora saját billentyűi viszont a zongorán belül közvetlenül szólnak, és csak egy másolat jön MIDI-n (Fő: 1., Réteg: 2., Bal: 3. csatorna).
 - **A Local Control nem jó megoldás** (teszt, december 3.): a CSP-170-en a felső sáv hangszóró gombja (Local Control ki) a kíséretet is elnémítja, hálózati módban a zongora lejátszójából szóló dalt is; USB-n a program által küldött dal szól. A kíséret közben fut (a hangjai látszanak a virtuális billentyűzeten).
@@ -230,6 +223,13 @@ Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem 
 - **Élő csatornák:** ne az 1–2. csatorna legyen (a dal jobb és bal keze általában ott van, a Szólam gombok, a hangszín és a felvétel összekeveredne), hanem saját csatornák (például 14–16); a program jelezze, ha a betöltött dal használja őket.
 - **Saját élő beállítások (Viktor ötlete):** a zongora OTS-e (három szólam) Keverő módban nem hallatszana, és szűk is lenne; helyette külön OTS-könyvtár ehhez az esethez, a stílusfájlokból generálva, a Bal, a Jobb 1, a Jobb 2 és a Layer (Jobb 3) hangszínével, ahogy egyes Yamaha hangszereken (például a Genoson) az OTS eleve működik; a mostani gyári OTS ezeket a CSP három szólamára szűkíti. Csatornánként: részt vesz-e az élő játékban, hangszín, hangerő, panoráma, zengetés, oktáv, billentyűtartomány (tetszőleges rétegek és osztások).
 - **Eldöntendő a skiccnél:** a behívás (saját gombok; behívódjon-e szakaszváltáskor, mint az OTS Link a Main A–D-nél); a zongora OTS-e Keverő módban (a három szólam tükrözése a Keverőre, vagy szürke gombok); a mentés stílusonként vagy stílustól függetlenül (esetleg mindkettő); kell-e külön kapcsoló, vagy a „Keverő csatornái” választás magától bekapcsolja; a stílusfájlok hangszíneinek átfordítása a Keverő (XG) hangszínkészletére; a késés hálózaton (a hang a zongorától a programhoz, majd vissza megy; USB-n alig érezhető).
+
+### 5.4 – Kotta
+
+| Tétel | Leírás | Munka | Megjegyzés |
+|---|---|---|---|
+| Kotta transzponálása | A kotta a dallal együtt transzponálódik (csak megjelenítés). | Kö | |
+| Kotta megjelenítési hibái Dorico-exportnál | A 4.8-ból áthozva (október 10.), az 5.0-ból áthelyezve (október 16., nem sürgős, a Lomse mélyebb módosítását kívánja): a le nem zárt pedálvonalak torlódása, a többszörös kapcsos zárójel és az egymásra csúszó tempófeliratok javítása. | Kö | A „folytatódik” típusú jelölések (pedál, oktávjel) kezelése hiányzik a Lomse-ból. A kotta és néhány képernyőkép kell hozzá. |
 
 ## Később (elfogadott, nincs ütemezve)
 
