@@ -62,10 +62,13 @@ public:
 
 #if JUCE_IOS
 		Desktop::getInstance().setGlobalScaleFactor(1.2);
-		CreateSharedDocumenstDirectory();
 #endif
 		Desktop::getInstance().setDefaultLookAndFeel(&lookAndFeel);
         mainWindow.reset(new MainWindow (getApplicationName()));
+#if JUCE_IOS
+		// the whole screen, without the status bar of the system over the window
+		Desktop::getInstance().setKioskModeComponent(mainWindow.get(), false);
+#endif
     }
 
     void shutdown() override
@@ -112,18 +115,6 @@ public:
 		_CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_DEBUG);
  #endif
 #endif
-	}
-
-	void CreateSharedDocumenstDirectory()
-	{
-		// Create app Documents directory, for use in "Files" app
-		File docPath = File::getSpecialLocation(File::userDocumentsDirectory);
-		DirectoryIterator iter(docPath, false);
-		if (!iter.next())
-		{
-			File docFlag = docPath.getChildFile("Put your midi files here");
-			std::unique_ptr<FileOutputStream> outp(docFlag.createOutputStream());
-		}
 	}
 
     class ConFileLogger : public FileLogger

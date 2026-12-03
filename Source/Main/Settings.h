@@ -111,8 +111,8 @@ public:
 	// saving and loading the piano state (.conmem); both are remembered across restarts.
 	String workingDirectory;
 	String memoryDirectory;
-	// The data folder of the program (Windows: %APPDATA%\ConPianist), next to the settings
-	// file: the default folder of the piano state files.
+	// The data folder of the program (Windows: %APPDATA%\ConPianist, next to the settings
+	// file; iOS: the app's Documents folder): the default folder of the piano state files.
 	File GetDataDirectory() const;
 	bool logging = false;
 	bool rtpLogging = false;

@@ -281,12 +281,18 @@ File Settings::GetDefaultSongDirectory() const
 
 File Settings::GetDataDirectory() const
 {
+#if JUCE_IOS
+	// the app's own Documents folder: it can be reached in the Files app (On My iPad /
+	// ConPianist), the settings file stays in the app's Library folder
+	return File::getSpecialLocation(File::userDocumentsDirectory);
+#else
 	return opt.getDefaultFile().getParentDirectory();
+#endif
 }
 
 File Settings::GetSongsDirectory() const
 {
-	return opt.getDefaultFile().getSiblingFile("Songs");
+	return GetDataDirectory().getChildFile("Songs");
 }
 
 File Settings::GetRecordingsDirectory() const
