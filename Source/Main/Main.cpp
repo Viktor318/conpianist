@@ -120,12 +120,22 @@ public:
     class ConFileLogger : public FileLogger
     {
     public:
-    	ConFileLogger() : FileLogger(getSystemLogFileFolder()
-    	#ifdef WIN32
-    		.getChildFile("ConPianist")
-		#endif
-    		.getChildFile("ConPianist.log"), String("ConPianist ") +
+    	ConFileLogger() : FileLogger(LogFile(), String("ConPianist ") +
     		JUCEApplication::getInstance()->getApplicationVersion()) {}
+
+		static File LogFile()
+		{
+#if JUCE_IOS
+			// in the app's Documents folder: it can be reached in the Files app (On My iPad /
+			// ConPianist / Logs)
+			return File::getSpecialLocation(File::userDocumentsDirectory)
+				.getChildFile("Logs").getChildFile("ConPianist.log");
+#elif defined(WIN32)
+			return getSystemLogFileFolder().getChildFile("ConPianist").getChildFile("ConPianist.log");
+#else
+			return getSystemLogFileFolder().getChildFile("ConPianist.log");
+#endif
+		}
 	protected:
     	void logMessage(const String& message) override
     	{
@@ -153,7 +163,14 @@ public:
 			settings.CreateSongFolders();
 			settings.ApplyLanguage();
 
-			if (settings.logging)
+#if JUCE_IOS
+			// always on: the settings file cannot be edited on the iPad (while the iPad version
+			// is being tested)
+			const bool logging = true;
+#else
+			const bool logging = settings.logging;
+#endif
+			if (logging)
 			{
 				logger.reset(new ConFileLogger());
 				Logger::setCurrentLogger(logger.get());

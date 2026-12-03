@@ -933,6 +933,13 @@ void SceneComponent::resetMidiConnector()
 	}
 	else
 	{
+		// the ports of the system, for finding the piano's ports on a new system (e.g. the iPad)
+		StringArray inputs, outputs;
+		for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
+		for (auto& device : MidiOutput::getAvailableDevices()) outputs.add(device.name);
+		Logger::writeToLog("MIDI port: " + settings.midiPort + "; inputs: " + inputs.joinIntoString(", ") +
+			"; outputs: " + outputs.joinIntoString(", "));
+
 		// The ports are closed first and opened again: after the USB cable was unplugged
 		// and plugged in again, the device usually has the same identifier, and JUCE would
 		// keep the old (no longer working) port open instead of opening it again.
