@@ -977,8 +977,9 @@ void SceneComponent::resetMidiConnector()
 
 // The piano's second MIDI port, next to its first one (settings.midiPort). Its name
 // depends on the system and the driver, e.g. "CSP-170" and "CSP-170-2", "CSP-170-1" and
-// "CSP-170-2", "CSP-170" and "MIDIOUT2 (CSP-170)": the name of the first port without
-// its number ("CSP-170"), followed or enclosed by the number 2.
+// "CSP-170-2", "CSP-170" and "MIDIOUT2 (CSP-170)", on the iPad "CSP-170 1 port" and
+// "CSP-170 2 port": the name of the first port without its number ("CSP-170"), followed
+// or enclosed by the number 2.
 String SceneComponent::findPianoKeyboardPort() const
 {
 	const String port = settings.midiPort;
@@ -996,6 +997,10 @@ String SceneComponent::findPianoKeyboardPort() const
 	{
 		base = base.dropLastCharacters(2);
 	}
+	else if (base.endsWithIgnoreCase(" 1 port"))
+	{
+		base = base.dropLastCharacters(7);
+	}
 	base = base.trim();
 
 	for (auto& device : MidiOutput::getAvailableDevices())
@@ -1007,7 +1012,8 @@ String SceneComponent::findPianoKeyboardPort() const
 		}
 		// what remains without the base name must be the number 2 (with separators)
 		const String rest = name.replace(base, "").removeCharacters(" -_()[]:#");
-		if (rest == "2" || rest.equalsIgnoreCase("MIDIOUT2") || rest.equalsIgnoreCase("Port2"))
+		if (rest == "2" || rest.equalsIgnoreCase("MIDIOUT2") || rest.equalsIgnoreCase("Port2") ||
+			rest.equalsIgnoreCase("2port"))
 		{
 			return name;
 		}
