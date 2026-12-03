@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Check out ConPianist
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: conpianist
 
@@ -29,7 +29,7 @@ jobs:
 
       - name: Cache JUCE and the Projucer
         id: cache-juce
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             JUCE
@@ -46,7 +46,7 @@ jobs:
 
       - name: Cache FreeType
         id: cache-freetype
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ExternalLibraries
           key: freetype-${{ env.FREETYPE_VERSION }}-ios-${{ env.IOS_DEPLOYMENT_TARGET }}-xcode27
@@ -97,7 +97,7 @@ jobs:
           ls -l ConPianist.ipa
 
       - name: Upload the .ipa
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ConPianist-ipa
           path: ConPianist.ipa
@@ -105,7 +105,7 @@ jobs:
 
       - name: Upload the build log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-log
           path: build.log
