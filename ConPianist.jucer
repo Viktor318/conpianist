@@ -249,6 +249,10 @@
               file="Source/Scene/PdfScoreComponent.cpp"/>
         <FILE id="PdfS2q" name="PdfScoreComponent.h" compile="0" resource="0"
               file="Source/Scene/PdfScoreComponent.h"/>
+        <FILE id="PdfM3k" name="PdfScoreMap.cpp" compile="1" resource="0"
+              file="Source/Scene/PdfScoreMap.cpp"/>
+        <FILE id="PdfM8w" name="PdfScoreMap.h" compile="0" resource="0"
+              file="Source/Scene/PdfScoreMap.h"/>
         <FILE id="suW9jU" name="VoiceComponent.cpp" compile="1" resource="0"
               file="Source/Scene/VoiceComponent.cpp"/>
         <FILE id="h8d4eQ" name="VoiceComponent.h" compile="0" resource="0"

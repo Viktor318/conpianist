@@ -79,6 +79,13 @@ public:
 		spLeft
 	};
 
+	// The score shown in the Score tab when a song has both a MusicXML and a PDF score
+	enum ScoreFormat
+	{
+		sfMusicXml,
+		sfPdf
+	};
+
 	String pianoIp = "192.168.0.79";
 	// The piano's MIDI port (USB); empty: found automatically by its name ("CSP-...").
 	String midiPort;
@@ -127,6 +134,8 @@ public:
 	ScoreInstrumentNames scoreInstrumentNames = siMixed;
 	ScorePart scorePart = spRightAndLeft;
 	bool scoreShowMidiChannel = true;
+	ScoreFormat scoreFormat = sfMusicXml;
+	int pdfPages = 2; // PDF score: at most this many pages side by side (1 or 2)
 	// The folder used last for opening songs (MIDI files) and scores, and the one for
 	// saving and loading the piano state (.conmem); both are remembered across restarts.
 	String workingDirectory;

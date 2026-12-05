@@ -19,6 +19,7 @@
 
 #include "SongSelectorComponent.h"
 #include "GuiHelper.h"
+#include "PdfDocument.h"
 
 #include <algorithm>
 #include <map>
@@ -440,6 +441,17 @@ File SongSelectorComponent::FindScore(const File& midiFile)
 	return {};
 }
 
+// The PDF score of an entry (as the Score tab looks for it), only where PDFs can be shown;
+// its measures are followed if the JSON file of the score is next to it.
+void SongSelectorComponent::SetPdf(Entry& entry, const File& pdf)
+{
+	if (PdfDocument::IsAvailable() && pdf.existsAsFile() && pdf.getSize() > 0)
+	{
+		entry.pdf = pdf;
+		entry.pdfFollows = pdf.withFileExtension(".json").existsAsFile();
+	}
+}
+
 // Reads the songs of the folders: the piano's own songs with their MIDI files and scores,
 // and the MIDI files of the other folders (with their subfolders). The folders are read
 // only here, not each time the list changes (e.g. at each key typed in the search).
@@ -456,6 +468,7 @@ void SongSelectorComponent::ScanSongs()
 		entry.folder = song.folder;
 		entry.file = settings.GetSongMidi(song);
 		entry.score = settings.GetSongScore(song);
+		SetPdf(entry, settings.GetSongPdf(song));
 		allEntries.push_back(entry);
 	}
 
@@ -512,6 +525,7 @@ void SongSelectorComponent::ScanSongs()
 			}
 			entry.folder = folder;
 			entry.score = FindScore(file);
+			SetPdf(entry, file.withFileExtension(".pdf"));
 			allEntries.push_back(entry);
 		}
 	}
@@ -704,11 +718,20 @@ void SongSelectorComponent::paintCell(Graphics& g, int rowNumber, int columnId, 
 			g.drawText(entry.composer, 3, 0, width - 6, height, Justification::centredLeft, true);
 			break;
 		case colScore:
+		{
+			// two places, always the same: the MusicXML score on the left, the PDF on the right
+			const Colour colour = entry.available ? Colours::white : DimTextColour;
+			const float left = (width - 30) / 2.0f;
 			if (entry.score != File())
 			{
-				DrawScoreIcon(g, (width - 11) / 2.0f, (height - 14) / 2.0f, entry.available ? Colours::white : DimTextColour);
+				DrawScoreIcon(g, left, (height - 14) / 2.0f, colour);
+			}
+			if (entry.pdf != File())
+			{
+				DrawPdfIcon(g, left + 19.0f, (height - 14) / 2.0f, colour);
 			}
 			break;
+		}
 	}
 }
 
@@ -722,6 +745,29 @@ void SongSelectorComponent::DrawScoreIcon(Graphics& g, float x, float y, Colour 
 		g.fillRect(x + 2.5f, y + 2.6f + i * 2.4f, 6.0f, 0.9f);
 	}
 	g.fillEllipse(x + 3.0f, y + 9.4f, 4.0f, 3.2f);
+}
+
+// A page of a document: a frame with a folded top right corner and three lines of text.
+void SongSelectorComponent::DrawPdfIcon(Graphics& g, float x, float y, Colour colour)
+{
+	g.setColour(colour);
+	Path page;
+	page.startNewSubPath(x, y);
+	page.lineTo(x + 7.5f, y);
+	page.lineTo(x + 11.0f, y + 3.5f);
+	page.lineTo(x + 11.0f, y + 14.0f);
+	page.lineTo(x, y + 14.0f);
+	page.closeSubPath();
+	g.strokePath(page, PathStrokeType(1.2f));
+	Path fold;
+	fold.startNewSubPath(x + 7.5f, y);
+	fold.lineTo(x + 7.5f, y + 3.5f);
+	fold.lineTo(x + 11.0f, y + 3.5f);
+	g.strokePath(fold, PathStrokeType(1.0f));
+	for (int i = 0; i < 3; i++)
+	{
+		g.fillRect(x + 2.5f, y + 6.0f + i * 2.4f, 6.0f, 0.9f);
+	}
 }
 
 void SongSelectorComponent::cellDoubleClicked(int rowNumber, int, const MouseEvent&)
@@ -751,13 +797,26 @@ void SongSelectorComponent::selectedRowsChanged(int)
 	UpdateButtons();
 }
 
-String SongSelectorComponent::getCellTooltip(int rowNumber, int)
+String SongSelectorComponent::getCellTooltip(int rowNumber, int columnId)
 {
 	if (rowNumber < 0 || rowNumber >= (int)entries.size())
 	{
 		return {};
 	}
 	const Entry& entry = entries[rowNumber];
+	if (columnId == colScore && (entry.score != File() || entry.pdf != File()))
+	{
+		StringArray scores;
+		if (entry.score != File())
+		{
+			scores.add(TRANS("MusicXML score"));
+		}
+		if (entry.pdf != File())
+		{
+			scores.add(entry.pdfFollows ? TRANS("PDF score with bar following") : TRANS("PDF score (without bar following)"));
+		}
+		return scores.joinIntoString(", ");
+	}
 	if (!entry.available)
 	{
 		return TRANS("There is no MIDI file for this song in its folder; the piano's own songs can be played with the piano's own player");

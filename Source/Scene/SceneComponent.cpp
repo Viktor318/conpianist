@@ -32,6 +32,49 @@
 //[MiscUserDefs] You can add your own user definitions and misc code here...
 static File PianoSongMidi(const Settings& settings, const String& songName); // see below
 
+// A main menu item that looks like a section header (bold capitals, as NYELV / LANGUAGE)
+// and opens a submenu: the languages are a part of the menu of their own, chosen in the
+// submenu. JUCE has no such item, so it is a custom component: the header drawn by the look
+// and feel, with the arrow of a submenu, highlighted like an item when the mouse is over it.
+class HeaderSubMenuItem : public PopupMenu::CustomComponent
+{
+public:
+	explicit HeaderSubMenuItem(const String& text) : PopupMenu::CustomComponent(false)
+	{
+		setName(text);
+	}
+
+	void getIdealSize(int& idealWidth, int& idealHeight) override
+	{
+		getLookAndFeel().getIdealPopupMenuSectionHeaderSizeWithOptions(getName(), -1,
+			idealWidth, idealHeight, PopupMenu::Options());
+		idealWidth += 20; // the arrow
+	}
+
+	void paint(Graphics& g) override
+	{
+		auto& lf = getLookAndFeel();
+		if (isItemHighlighted())
+		{
+			g.setColour(lf.findColour(PopupMenu::highlightedBackgroundColourId));
+			g.fillRect(getLocalBounds());
+		}
+		lf.drawPopupMenuSectionHeader(g, getLocalBounds().withTrimmedRight(20), getName());
+
+		// the arrow, in the middle of the text (drawn in the lower part, as the headers)
+		const Font font = lf.getPopupMenuFont();
+		const float arrowH = 0.6f * font.getAscent();
+		const float x = (float)getWidth() - arrowH - 8.0f;
+		const float y = (float)getHeight() * 0.8f - font.getHeight() * 0.5f;
+		Path arrow;
+		arrow.startNewSubPath(x, y - arrowH * 0.5f);
+		arrow.lineTo(x + arrowH * 0.6f, y);
+		arrow.lineTo(x, y + arrowH * 0.5f);
+		g.setColour(lf.findColour(PopupMenu::headerTextColourId));
+		g.strokePath(arrow, PathStrokeType(2.0f));
+	}
+};
+
 // A thin bar on the upper edge of the virtual keyboard: dragging it with the mouse
 // changes the height of the keyboard, a double click restores the default height.
 class KeyboardResizer : public Component
@@ -926,14 +969,16 @@ void SceneComponent::showMenu()
 		exportMenu.addSubMenu(TRANS("Save a folder from the piano"), folders, canDownload);
 	}
 	menu.addSubMenu(TRANS("Export"), exportMenu, pianoController.IsConnected() && !networkConnection);
-	menu.addSeparator();
-	// the languages in a submenu; its name is in both languages in Hungarian ("Nyelv /
-	// Language"), so it can be found in either. The language names are intentionally not
-	// translated: each is shown in its own language.
+	// the languages: a header of their own (in both languages in Hungarian, "NYELV /
+	// LANGUAGE", so it can be found in either) that opens them in a submenu. The language
+	// names are intentionally not translated: each is shown in its own language.
 	PopupMenu languageMenu;
 	languageMenu.addItem(201, "English", true, settings.GetEffectiveLanguage() == "en");
 	languageMenu.addItem(202, "Magyar", true, settings.GetEffectiveLanguage() == "hu");
-	menu.addSubMenu(TRANS("Language"), languageMenu);
+	PopupMenu::Item languageItem(TRANS("LANGUAGE"));
+	languageItem.subMenu = std::make_unique<PopupMenu>(languageMenu);
+	languageItem.customComponent = new HeaderSubMenuItem(TRANS("LANGUAGE"));
+	menu.addItem(std::move(languageItem));
 	menu.addSectionHeader(TRANS("ABOUT"));
 	menu.addItem(998, TRANS("Version:") + " \t" + JUCEApplication::getInstance()->getApplicationVersion(), false, false);
 	menu.addItem(999, TRANS("Homepage"));

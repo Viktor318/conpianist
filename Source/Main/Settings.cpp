@@ -70,6 +70,8 @@ void Settings::Save()
 	prop.setValue("Score.InstrumentNames", scoreInstrumentNames);
 	prop.setValue("Score.Part", scorePart);
 	prop.setValue("Score.ShowMidiChannel", scoreShowMidiChannel);
+	prop.setValue("Score.Format", scoreFormat == sfPdf ? "pdf" : "musicxml");
+	prop.setValue("Score.PdfPages", pdfPages);
 	prop.setValue("WorkingDirectory", workingDirectory);
 	prop.setValue("WorkingDirectory.Version", 1);
 	prop.setValue("MemoryDirectory", memoryDirectory);
@@ -172,6 +174,8 @@ void Settings::Load()
 	scoreInstrumentNames = (ScoreInstrumentNames)prop.getIntValue("Score.InstrumentNames", scoreInstrumentNames);
 	scoreShowMidiChannel = prop.getIntValue("Score.ShowMidiChannel", scoreShowMidiChannel);
 	scorePart = (ScorePart)prop.getIntValue("Score.Part", scorePart);
+	scoreFormat = prop.getValue("Score.Format") == "pdf" ? sfPdf : sfMusicXml;
+	pdfPages = jlimit(1, 2, prop.getIntValue("Score.PdfPages", pdfPages));
 	// The folders used last: for songs and scores, and for the piano state (.conmem). The
 	// songs start in the songs folder (the folder remembered by older versions, before 4.6,
 	// is replaced once), the piano state in the data folder (a folder remembered before

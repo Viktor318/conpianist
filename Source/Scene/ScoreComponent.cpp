@@ -217,6 +217,7 @@ private:
 	// Piano controller callbacks
 	void UpdateSongState();
 	void LoadSong();
+	File FindMusicXmlScore() const;
 	File FindPdfScore() const;
 	bool ShowPdfScore(const File& file);
 	void HidePdfScore();
@@ -285,7 +286,8 @@ LomseScoreComponent::~LomseScoreComponent()
 void LomseScoreComponent::BuildControls()
 {
 	// below the buttons, so the menu stays usable over a PDF score
-	pdfView.reset(new PdfScoreComponent());
+	pdfView.reset(new PdfScoreComponent(m_pianoController));
+	pdfView->SetMaxPages(m_settings.pdfPages);
 	addChildComponent(pdfView.get());
 
     loadButton.reset(new TextButton("Load Button"));
@@ -2174,6 +2176,11 @@ void LomseScoreComponent::PianoStateChanged(PianoController::Aspect aspect, Pian
 
 void LomseScoreComponent::UpdateSongState()
 {
+	if (pdfView->isVisible())
+	{
+		pdfView->UpdateSongState();
+		return;
+	}
 	if (!m_presenter || !m_image) return;
 
 	UpdateABMarks(false);
@@ -2351,58 +2358,62 @@ void LomseScoreComponent::LoadSong()
 		return;
 	}
 
-	// a song of the piano (loaded by its path): its score is looked for in the songs folder
-	const String songPath = m_pianoController.GetSongName().replaceCharacter('\\', '/');
-	if (songPath.startsWith("/SONG/"))
+	// the MusicXML score of the song, or its PDF score; with both, the one chosen in the
+	// Format menu (MusicXML by default)
+	const File score = FindMusicXmlScore();
+	const File pdf = FindPdfScore();
+	if (score != File())
 	{
-		const Song* song = Presets::FindSong("PRESET:" + songPath);
-		const File score = song != nullptr ? m_settings.GetSongScore(*song) : File();
-		if (score.existsAsFile())
+		if (m_settings.scoreFormat == Settings::sfPdf && ShowPdfScore(pdf))
 		{
-			LoadScore(score);
-		}
-		else if (!ShowPdfScore(FindPdfScore()))
-		{
-			loadButton->setVisible(m_presenter == nullptr);
-			repaint();
-		}
-		return;
-	}
-
-	// the MIDI file of a song of the piano (e.g. "Pop01 Let It Go.mid" in its folder, played
-	// by the own player): the score of that song, found by the song's names
-	if (m_pianoController.findPianoSong && File::isAbsolutePath(m_pianoController.GetSongName()))
-	{
-		const String pianoSong = m_pianoController.findPianoSong(File(m_pianoController.GetSongName()));
-		const Song* song = pianoSong.isNotEmpty() ? Presets::FindSong(pianoSong) : nullptr;
-		const File score = song != nullptr ? m_settings.GetSongScore(*song) : File();
-		if (score.existsAsFile() && score.getSize() > 0)
-		{
-			LoadScore(score);
 			return;
 		}
-	}
-
-	File file = File(m_pianoController.GetSongName()).withFileExtension(".musicxml");
-	if (!file.existsAsFile())
-	{
-		file = File(m_pianoController.GetSongName()).withFileExtension(".xml");
-	}
-	if (!file.existsAsFile())
-	{
-		file = File(m_pianoController.GetSongName()).withFileExtension(".mxl");
-	}
-
-	if (file.existsAsFile() && file.getSize() > 0)
-	{
-		LoadScore(file);
+		LoadScore(score);
 		return;
 	}
-	else if (!ShowPdfScore(FindPdfScore()))
+	if (!ShowPdfScore(pdf))
 	{
 		loadButton->setVisible(m_presenter == nullptr);
 		repaint();
 	}
+}
+
+// The MusicXML score of the loaded song: for a song of the piano (loaded by its path) its
+// score in the songs folder; for the MIDI file of a song of the piano (e.g. "Pop01 Let It
+// Go.mid" in its folder, played by the own player) the score of that song, found by the
+// song's names; otherwise a file with the same name as the MIDI file and the extension
+// .musicxml, .xml or .mxl. A non-existing file if there is none.
+File LomseScoreComponent::FindMusicXmlScore() const
+{
+	const String songName = m_pianoController.GetSongName();
+	const String songPath = songName.replaceCharacter('\\', '/');
+	if (songPath.startsWith("/SONG/"))
+	{
+		const Song* song = Presets::FindSong("PRESET:" + songPath);
+		const File score = song != nullptr ? m_settings.GetSongScore(*song) : File();
+		return score.existsAsFile() ? score : File();
+	}
+
+	if (m_pianoController.findPianoSong && File::isAbsolutePath(songName))
+	{
+		const String pianoSong = m_pianoController.findPianoSong(File(songName));
+		const Song* song = pianoSong.isNotEmpty() ? Presets::FindSong(pianoSong) : nullptr;
+		const File score = song != nullptr ? m_settings.GetSongScore(*song) : File();
+		if (score.existsAsFile() && score.getSize() > 0)
+		{
+			return score;
+		}
+	}
+
+	for (const char* extension : {".musicxml", ".xml", ".mxl"})
+	{
+		const File file = File(songName).withFileExtension(extension);
+		if (file.existsAsFile() && file.getSize() > 0)
+		{
+			return file;
+		}
+	}
+	return File();
 }
 
 // The PDF score of the loaded song, used when it has no MusicXML score: for a song of the
@@ -2847,21 +2858,50 @@ void LomseScoreComponent::AddCheckedScore(const File& file)
 
 void LomseScoreComponent::ShowMenu()
 {
+	// the format of the score (if the song has both) and the settings of the score shown:
+	// for a MusicXML score its parts, instrument names and MIDI channels, for a PDF score
+	// the number of pages side by side
+	const bool showingPdf = pdfView->isVisible();
+	const bool hasMusicXml = m_presenter != nullptr || FindMusicXmlScore() != File();
+	const bool hasPdf = PdfDocument::IsAvailable() && FindPdfScore().existsAsFile();
+	const bool pdfChosen = showingPdf || (m_presenter == nullptr && m_settings.scoreFormat == Settings::sfPdf);
+
 	PopupMenu menu;
 	menu.addSectionHeader(TRANS("SCORE"));
 	menu.addItem(1, TRANS("Load Score"));
-	menu.addSectionHeader(TRANS("PARTS"));
-	menu.addItem(300 + Settings::spRight, TRANS("Right"), true, m_settings.scorePart == Settings::spRight);
-	menu.addItem(300 + Settings::spLeft, TRANS("Left"), true, m_settings.scorePart == Settings::spLeft);
-	menu.addItem(300 + Settings::spRightAndLeft, TRANS("Right and Left"), true, m_settings.scorePart == Settings::spRightAndLeft);
-	menu.addItem(300 + Settings::spAll, TRANS("All"), true, m_settings.scorePart == Settings::spAll);
-	menu.addSectionHeader(TRANS("INSTRUMENT NAMES"));
-	menu.addItem(100 + Settings::siHidden, TRANS("Hidden"), true, m_settings.scoreInstrumentNames == Settings::siHidden);
-	menu.addItem(100 + Settings::siShort, TRANS("Short"), true, m_settings.scoreInstrumentNames == Settings::siShort);
-	menu.addItem(100 + Settings::siMixed, TRANS("Mixed"), true, m_settings.scoreInstrumentNames == Settings::siMixed);
-	menu.addItem(100 + Settings::siFull, TRANS("Full"), true, m_settings.scoreInstrumentNames == Settings::siFull);
 	menu.addSeparator();
-	menu.addItem(201, TRANS("Show MIDI-Channel"), true, m_settings.scoreShowMidiChannel);
+
+	PopupMenu formatMenu;
+	formatMenu.addItem(401, TRANS("MusicXML score"), hasMusicXml, !pdfChosen);
+	formatMenu.addItem(402, TRANS("PDF score"), hasPdf, pdfChosen);
+	menu.addSubMenu(TRANS("Format"), formatMenu);
+
+	if (showingPdf)
+	{
+		PopupMenu pagesMenu;
+		pagesMenu.addItem(501, TRANS("One page"), true, m_settings.pdfPages == 1);
+		pagesMenu.addItem(502, TRANS("Two pages side by side"), true, m_settings.pdfPages == 2);
+		menu.addSubMenu(TRANS("Pages"), pagesMenu);
+	}
+	else
+	{
+		PopupMenu partsMenu;
+		partsMenu.addItem(300 + Settings::spRight, TRANS("Right"), true, m_settings.scorePart == Settings::spRight);
+		partsMenu.addItem(300 + Settings::spLeft, TRANS("Left"), true, m_settings.scorePart == Settings::spLeft);
+		partsMenu.addItem(300 + Settings::spRightAndLeft, TRANS("Right and Left"), true, m_settings.scorePart == Settings::spRightAndLeft);
+		partsMenu.addItem(300 + Settings::spAll, TRANS("All"), true, m_settings.scorePart == Settings::spAll);
+		menu.addSubMenu(TRANS("Score Parts"), partsMenu);
+
+		PopupMenu namesMenu;
+		namesMenu.addItem(100 + Settings::siHidden, TRANS("Hidden"), true, m_settings.scoreInstrumentNames == Settings::siHidden);
+		namesMenu.addItem(100 + Settings::siShort, TRANS("Short"), true, m_settings.scoreInstrumentNames == Settings::siShort);
+		namesMenu.addItem(100 + Settings::siMixed, TRANS("Mixed"), true, m_settings.scoreInstrumentNames == Settings::siMixed);
+		namesMenu.addItem(100 + Settings::siFull, TRANS("Full"), true, m_settings.scoreInstrumentNames == Settings::siFull);
+		menu.addSubMenu(TRANS("Instrument Names"), namesMenu);
+
+		menu.addSeparator();
+		menu.addItem(201, TRANS("Show MIDI-Channel"), true, m_settings.scoreShowMidiChannel);
+	}
 
 	GuiHelper::ShowMenuAsync(menu, menuButton.get(),
 		[this, self = Component::SafePointer<Component>(this)](int result)
@@ -2885,8 +2925,20 @@ void LomseScoreComponent::ShowMenu()
 			{
 				m_settings.scorePart = Settings::ScorePart(result - 300);
 			}
+			else if (group == 4)
+			{
+				// the other format: the score of the song is shown again in it
+				m_settings.scoreFormat = result == 402 ? Settings::sfPdf : Settings::sfMusicXml;
+				m_settings.Save();
+				LoadSong();
+				return;
+			}
+			else if (group == 5)
+			{
+				m_settings.pdfPages = result == 501 ? 1 : 2;
+			}
 
-			if (group == 1 || group == 2 || group == 3)
+			if (group == 1 || group == 2 || group == 3 || group == 5)
 			{
 				m_settings.Save();
 			}
@@ -3116,6 +3168,7 @@ void LomseScoreComponent::Cleanup()
 
 void LomseScoreComponent::ApplySettings()
 {
+	pdfView->SetMaxPages(m_settings.pdfPages);
 	if (m_scoreInstrumentNames != m_settings.scoreInstrumentNames ||
 		m_scorePart != m_settings.scorePart ||
 		m_scoreShowMidiChannel != m_settings.scoreShowMidiChannel)

@@ -76,6 +76,8 @@ private:
 		const Song* song = nullptr; // one of the piano's songs, or nullptr for a MIDI file
 		File file;                  // the MIDI file (for a song of the piano: if there is one)
 		File score;                 // the score next to it (if there is one)
+		File pdf;                   // the PDF score (if there is one and PDFs can be shown)
+		bool pdfFollows = false;    // the PDF score has its JSON file (the measures are followed)
 		String title;
 		String composer;
 		String folder;              // its folder in the tree ("Score/50 Popular/Pop" etc.)
@@ -93,7 +95,9 @@ private:
 	bool IsPresetFolder(const String& folder) const;
 	FolderItem* FindFolderItem(const String& folder) const;
 	static File FindScore(const File& midiFile);
+	static void SetPdf(Entry& entry, const File& pdf);
 	static void DrawScoreIcon(Graphics& g, float x, float y, Colour colour);
+	static void DrawPdfIcon(Graphics& g, float x, float y, Colour colour);
 
 	Settings& settings;
 	PianoController& pianoController;
