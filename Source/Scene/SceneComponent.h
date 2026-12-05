@@ -96,8 +96,6 @@ public:
 	void writeDownloadedSong(const File& file, const MemoryBlock& data);
 	void downloadPianoFolder(const String& category, const String& group);
 	bool canDownloadFromPiano();
-	// Test (personal use only): asks the piano for its selected style with a few file types.
-	void downloadPianoStyle();
 	class SongDownloadTask* downloadTask = nullptr;
 	void runFactoryOtsImport();
 	void factoryOtsImported(const FactoryOts::Result& result, const File& stylesFolder);

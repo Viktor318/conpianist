@@ -1355,9 +1355,9 @@ void PianoController::IncomingTransferMessage(const MidiMessage& message)
 	m_sysExDownloader->HandleMessage(message.getSysExData(), message.getSysExDataSize());
 }
 
-SysExSongDownloader::Result PianoController::DownloadSongByPath(const String& path, MemoryBlock& data, int fileType)
+SysExSongDownloader::Result PianoController::DownloadSongByPath(const String& path, MemoryBlock& data)
 {
-	return m_sysExDownloader->Download(path, data, fileType);
+	return m_sysExDownloader->Download(path, data);
 }
 
 SysExSongDownloader::Result PianoController::DownloadPianoSong(MemoryBlock& data)

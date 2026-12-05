@@ -261,7 +261,8 @@ Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem 
 
 ## Elvetve
 
-- **A zongora pop dalainak kiolvasása MIDI-fájlként:** a zongora a saját lejátszójának hangjait nem küldi ki USB-n, sem a Smart Pianistből, sem a ConPianistből indított lejátszásnál (kipróbálva 2026. október 6-án). Csak a dal adatai érkeznek meg: útvonal, hossz, pozíció, a csatornák hangszíne és keverőállása.
+- **A zongora pop dalainak kiolvasása a lejátszás hangjaiból:** a zongora a saját lejátszójának hangjait nem küldi ki USB-n, sem a Smart Pianistből, sem a ConPianistből indított lejátszásnál (kipróbálva 2026. október 6-án). Csak a dal adatai érkeznek meg: útvonal, hossz, pozíció, a csatornák hangszíne és keverőállása. *(December 5.: más úton megoldva – a zongora a betöltött beépített dalt az átviteli protokollal MIDI-fájlként kiadja, lásd az Export menüpontot és a Kipróbálandó részt.)*
+- **Stílusok kimentése a zongorából** (december 5.): az átviteli protokollal a zongora csak a lejátszójában betöltött dalt adja ki (üres útvonalas kérésre); útvonallal kért fájlt – stílust (`PRESET:/STYLE/...`, az 1–4. fájltípussal) és dalt egyaránt – azonnal, 260-as kóddal elutasít. A gyári OTS marad a PSR, Genos és CVP stílusfájlokból.
 - **Külső stílusfájl (`.sty`) betöltése a zongorába:** a zongora minden nem beépített stílusútvonalat elutasít (kipróbálva).
 - **Oldalanként befotózott kották** a népszerű beépített dalokhoz.
 - **PDF-kotta megjelenítése a programban** (október 10.): a PDF-ben nincs ütem-információ, így a kotta pontos követése csak sok munkával (kottasorok és ütemvonalak felismerése, kézi javítás) lenne megoldható. Helyette a PDF-kották kottafelismerővel (például Audiveris, a MuseScore PDF-importja) MusicXML-lé alakítva, MuseScore-ban javítva kerülnek a programba.

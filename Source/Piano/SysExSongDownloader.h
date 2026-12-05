@@ -59,8 +59,7 @@ public:
 	// Downloads the file at the path ("" = the song loaded in the piano's player) into
 	// data. Called on the message thread; returns when the piano reported the result or
 	// a time limit passed. The requests are sent from here, not from the MIDI input thread.
-	// fileType: 1 = song (the only type the Smart Pianist uses; others are tried for styles)
-	Result Download(const String& path, MemoryBlock& data, int fileType = 1);
+	Result Download(const String& path, MemoryBlock& data);
 
 	// What the piano answered to the last request.
 	String GetPianoPath() const;
@@ -74,7 +73,7 @@ public:
 
 	// The parts of the messages (public for testing).
 	static void Decode7Bit(const uint8* data, size_t size, MemoryBlock& out);
-	static MemoryBlock BuildExportRequest(const String& path, int fileType = 1);
+	static MemoryBlock BuildExportRequest(const String& path);
 	static MemoryBlock BuildDataRequest(int kind, int capacity);
 
 	// bytes asked for in one packet (as the Smart Pianist asks), and the time limit of

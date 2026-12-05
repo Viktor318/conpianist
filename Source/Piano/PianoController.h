@@ -506,7 +506,7 @@ public:
 	// piano's answer (path, protection, result code).
 	SysExSongDownloader::Result DownloadPianoSong(MemoryBlock& data);
 	// The same by the path of one of the piano's songs (PRESET:/SONG/...), without loading it.
-	SysExSongDownloader::Result DownloadSongByPath(const String& path, MemoryBlock& data, int fileType = 1);
+	SysExSongDownloader::Result DownloadSongByPath(const String& path, MemoryBlock& data);
 	const SysExSongDownloader& GetSongDownloader() const { return *m_sysExDownloader; }
 	// Loads one of the piano's own songs by its path (PRESET:/SONG/...); the piano's player only.
 	bool LoadPresetSong(const String& path);

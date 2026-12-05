@@ -35,6 +35,7 @@ namespace
 	const int Abort = 0x2002;
 	const int RetryRequest = 0x2003;
 
+	const uint8 FileTypeSong = 0x01;
 	const uint8 NotProtected = 0x00;
 
 	void AppendPrefix(MemoryBlock& out, int kind)
@@ -65,7 +66,7 @@ void SysExSongDownloader::Decode7Bit(const uint8* data, size_t size, MemoryBlock
 	}
 }
 
-MemoryBlock SysExSongDownloader::BuildExportRequest(const String& path, int fileType)
+MemoryBlock SysExSongDownloader::BuildExportRequest(const String& path)
 {
 	MemoryBlock encodedPath;
 	const char* utf8 = path.toRawUTF8();
@@ -73,7 +74,7 @@ MemoryBlock SysExSongDownloader::BuildExportRequest(const String& path, int file
 
 	MemoryBlock out;
 	AppendPrefix(out, ExportRequest);
-	AppendByte(out, (uint8)(fileType & 0x7F));
+	AppendByte(out, FileTypeSong);
 	AppendByte(out, NotProtected);
 	SysExSongUploader::EncodeNumber(encodedPath.getSize(), 2, out);
 	out.append(encodedPath.getData(), encodedPath.getSize());
@@ -193,7 +194,7 @@ void SysExSongDownloader::HandleMessage(const uint8* sysExData, int size)
 	m_answer.signal();
 }
 
-SysExSongDownloader::Result SysExSongDownloader::Download(const String& path, MemoryBlock& data, int fileType)
+SysExSongDownloader::Result SysExSongDownloader::Download(const String& path, MemoryBlock& data)
 {
 	data.reset();
 	if (!m_sender)
@@ -213,8 +214,8 @@ SysExSongDownloader::Result SysExSongDownloader::Download(const String& path, Me
 	m_answer.reset();
 
 	const uint32 startMs = Time::getMillisecondCounter();
-	const MemoryBlock request = BuildExportRequest(path, fileType);
-	Logger::writeToLog("SysEx download: request for \"" + path + "\" (file type " + String(fileType) + "): F0 " +
+	const MemoryBlock request = BuildExportRequest(path);
+	Logger::writeToLog("SysEx download: request for \"" + path + "\": F0 " +
 		String::toHexString(request.getData(), (int)request.getSize(), 1) + " F7");
 	Send(request);
 

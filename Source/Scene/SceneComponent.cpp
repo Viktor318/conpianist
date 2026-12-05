@@ -925,9 +925,6 @@ void SceneComponent::showMenu()
 		}
 		exportMenu.addSubMenu(TRANS("Save a folder from the piano"), folders, canDownload);
 	}
-	exportMenu.addSeparator();
-	exportMenu.addItem(404, TRANS("Save the style from the piano (test)"), pianoController.IsConnected() &&
-		!networkConnection && downloadTask == nullptr && pianoController.GetStyleName().startsWith("PRESET:/STYLE/"));
 	menu.addSubMenu(TRANS("Export"), exportMenu, pianoController.IsConnected() && !networkConnection);
 	menu.addSectionHeader(TRANS("LANGUAGE"));
 	// language names are intentionally not translated: each is shown in its own language
@@ -988,9 +985,7 @@ void SceneComponent::showMenu()
 				case 403:
 					downloadPianoSong();
 					break;
-				case 404:
-					downloadPianoStyle();
-					break;
+
 				case 997:
 					showAbout();
 					break;
@@ -2067,66 +2062,6 @@ void SceneComponent::writeDownloadedSong(const File& file, const MemoryBlock& da
 		}
 		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",
 			TRANS("The song was saved: FILE (SIZE bytes).")
-				.replace("FILE", file.getFullPathName()).replace("SIZE", String((int64)data.getSize())));
-	}
-	else
-	{
-		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist",
-			TRANS("The file could not be saved: FILE").replace("FILE", file.getFullPathName()));
-	}
-}
-
-// Test (personal use only): the piano's selected style, asked for by its path with the file
-// types 1 to 4 (the Smart Pianist only uses 1, the song); saved with the piano's file name
-// into Styles\CSP-170\<category>, next to the other style files.
-void SceneComponent::downloadPianoStyle()
-{
-	const String stylePath = pianoController.GetStyleName();
-	if (!stylePath.startsWith("PRESET:/STYLE/"))
-	{
-		return;
-	}
-	Logger::writeToLog("Saving the style from the piano: " + stylePath);
-
-	MemoryBlock data;
-	StringArray answers;
-	int savedType = 0;
-	for (int fileType = 1; fileType <= 4 && savedType == 0; fileType++)
-	{
-		const SysExSongDownloader::Result result = pianoController.DownloadSongByPath(stylePath, data, fileType);
-		const SysExSongDownloader& downloader = pianoController.GetSongDownloader();
-		if (result == SysExSongDownloader::Result::Success)
-		{
-			savedType = fileType;
-		}
-		else
-		{
-			answers.add(String(fileType) + ": " + (result == SysExSongDownloader::Result::NoAnswer ? String("-") :
-				String(downloader.GetResultCode())));
-		}
-	}
-
-	if (savedType == 0)
-	{
-		Logger::writeToLog("Style not given by the piano, file type: result code " + answers.joinIntoString(", "));
-		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist",
-			TRANS("The piano did not give the style (file type: result code TEXT).")
-				.replace("TEXT", answers.joinIntoString(", ")));
-		return;
-	}
-
-	// PRESET:/STYLE/<category>/<subcategory>/<name>.<id>.<extension>
-	const StringArray parts = StringArray::fromTokens(stylePath.fromFirstOccurrenceOf("PRESET:/STYLE/", false, false), "/", "");
-	const String category = parts.size() > 1 ? File::createLegalFileName(parts[0]) : String("Other");
-	const String fileName = File::createLegalFileName(parts.isEmpty() ? String("Style.sty") : parts[parts.size() - 1]);
-	const File folder = settings.GetDataDirectory().getChildFile("Styles").getChildFile("CSP-170").getChildFile(category);
-	const File file = folder.getNonexistentChildFile(File::createFileWithoutCheckingPath(fileName).getFileNameWithoutExtension(),
-		File::createFileWithoutCheckingPath(fileName).getFileExtension(), false);
-	if (folder.createDirectory() && file.replaceWithData(data.getData(), data.getSize()))
-	{
-		Logger::writeToLog("Style from the piano saved (file type " + String(savedType) + "): " + file.getFullPathName());
-		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",
-			TRANS("The style was saved (file type TYPE): FILE (SIZE bytes).").replace("TYPE", String(savedType))
 				.replace("FILE", file.getFullPathName()).replace("SIZE", String((int64)data.getSize())));
 	}
 	else
