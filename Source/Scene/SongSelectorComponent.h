@@ -96,8 +96,11 @@ private:
 	FolderItem* FindFolderItem(const String& folder) const;
 	static File FindScore(const File& midiFile);
 	static void SetPdf(Entry& entry, const File& pdf);
-	static void DrawScoreIcon(Graphics& g, float x, float y, Colour colour);
-	static void DrawPdfIcon(Graphics& g, float x, float y, Colour colour);
+	static void DrawScoreLabel(Graphics& g, juce::Rectangle<float> area, const String& text, bool filled, Colour colour);
+	// the labels of the score formats in the Score column ("XML", "PDF")
+	static constexpr float ScoreLabelWidth = 24.0f;
+	static constexpr float ScoreLabelHeight = 13.0f;
+	static constexpr float ScoreLabelGap = 4.0f;
 
 	Settings& settings;
 	PianoController& pianoController;

@@ -719,55 +719,42 @@ void SongSelectorComponent::paintCell(Graphics& g, int rowNumber, int columnId, 
 			break;
 		case colScore:
 		{
-			// two places, always the same: the MusicXML score on the left, the PDF on the right
+			// two places, always the same: the MusicXML score on the left ("XML" in a frame),
+			// the PDF score on the right ("PDF", filled)
 			const Colour colour = entry.available ? Colours::white : DimTextColour;
-			const float left = (width - 30) / 2.0f;
+			const float left = (width - 2 * ScoreLabelWidth - ScoreLabelGap) / 2.0f;
+			const float top = (height - ScoreLabelHeight) / 2.0f;
 			if (entry.score != File())
 			{
-				DrawScoreIcon(g, left, (height - 14) / 2.0f, colour);
+				DrawScoreLabel(g, {left, top, ScoreLabelWidth, ScoreLabelHeight}, "XML", false, colour);
 			}
 			if (entry.pdf != File())
 			{
-				DrawPdfIcon(g, left + 19.0f, (height - 14) / 2.0f, colour);
+				DrawScoreLabel(g, {left + ScoreLabelWidth + ScoreLabelGap, top, ScoreLabelWidth, ScoreLabelHeight},
+					"PDF", true, colour);
 			}
 			break;
 		}
 	}
 }
 
-// A sheet of music: a frame with three staff lines and a note head.
-void SongSelectorComponent::DrawScoreIcon(Graphics& g, float x, float y, Colour colour)
+// A small label of a score format: the text in a rounded frame, or (filled) in the dark colour
+// of the list on a rounded area of the colour.
+void SongSelectorComponent::DrawScoreLabel(Graphics& g, juce::Rectangle<float> area, const String& text,
+	bool filled, Colour colour)
 {
 	g.setColour(colour);
-	g.drawRoundedRectangle(x, y, 11.0f, 14.0f, 1.0f, 1.2f);
-	for (int i = 0; i < 3; i++)
+	if (filled)
 	{
-		g.fillRect(x + 2.5f, y + 2.6f + i * 2.4f, 6.0f, 0.9f);
+		g.fillRoundedRectangle(area, 2.5f);
+		g.setColour(ListColour);
 	}
-	g.fillEllipse(x + 3.0f, y + 9.4f, 4.0f, 3.2f);
-}
-
-// A page of a document: a frame with a folded top right corner and three lines of text.
-void SongSelectorComponent::DrawPdfIcon(Graphics& g, float x, float y, Colour colour)
-{
-	g.setColour(colour);
-	Path page;
-	page.startNewSubPath(x, y);
-	page.lineTo(x + 7.5f, y);
-	page.lineTo(x + 11.0f, y + 3.5f);
-	page.lineTo(x + 11.0f, y + 14.0f);
-	page.lineTo(x, y + 14.0f);
-	page.closeSubPath();
-	g.strokePath(page, PathStrokeType(1.2f));
-	Path fold;
-	fold.startNewSubPath(x + 7.5f, y);
-	fold.lineTo(x + 7.5f, y + 3.5f);
-	fold.lineTo(x + 11.0f, y + 3.5f);
-	g.strokePath(fold, PathStrokeType(1.0f));
-	for (int i = 0; i < 3; i++)
+	else
 	{
-		g.fillRect(x + 2.5f, y + 6.0f + i * 2.4f, 6.0f, 0.9f);
+		g.drawRoundedRectangle(area.reduced(0.6f), 2.5f, 1.2f);
 	}
+	g.setFont(FontOptions(9.5f, Font::bold));
+	g.drawText(text, area, Justification::centred, false);
 }
 
 void SongSelectorComponent::cellDoubleClicked(int rowNumber, int, const MouseEvent&)
