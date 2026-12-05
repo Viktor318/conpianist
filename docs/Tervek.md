@@ -2,7 +2,7 @@
 
 Ez a fájl a ConPianist jövőbeli fejlesztéseit gyűjti egy helyre. Új ötlet ide kerül be, verzióemeléskor pedig átnézzük és átrendezzük. Az elkészült változásokat a [CHANGELOG.md](../CHANGELOG.md) tartalmazza.
 
-**Állapot:** 2026. december 2., az 5.1 kiadása után. A verziókra bontás javaslat, a sorrend verzióemeléskor változhat.
+**Állapot:** 2026. december 5., az 5.1 kiadása után. A verziókra bontás javaslat, a sorrend verzióemeléskor változhat.
 
 **Munkaigény:** K = kicsi (egy alkalom), Kö = közepes (néhány alkalom), N = nagy (több hét, vagy bizonytalan kimenetel).
 
@@ -240,7 +240,8 @@ Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem 
 - **Más rendszerek:** Android, az iOS-változat után (az iOS-változat ütemezve: lásd „Az 5.1 után – iOS-változat (iPad)”).
 - **Angol útmutató**, ha lesz rá igény.
 - **mp3-lejátszás** az Imported Songs hangfájljaihoz és a Demo Songs hét dalához (egyelőre nem kell).
-- **A Bonus Songs MIDI-fájljainak megszerzése** (legutolsó lépésként, ha minden más kész; csak saját használatra, sehova nem kerül fel): a zongora a Smart Pianistból megnyitott Bonus Songs dalt `EXTERNAL:/AppSong.mid` néven kapja (kipróbálva, október 9.), útvonallal nem tölthető be, és a zongorából nincs ismert letöltő parancs. Lehetséges utak: (1) a Smart Pianist feltöltésének rögzítése (Wireshark, a Smart Pianist Android-emulátorban a PC-n), a MIDI-fájl kivágása a feltöltésből egy kis segédprogrammal; (2) a Wiresharkkal a dal internetes letöltési címe is kiderülhet (ha a letöltés titkosított HTTPS, akkor csak a kiszolgáló neve látszik). Előtte meg kell nézni a Smart Pianist felhasználási feltételeit.
+- **Bonus dalok helyi tárolása** (csak saját használatra, sehova nem kerül fel; a Smart Pianist felhasználási feltételeit Viktor elolvassa): a Smart Pianist elemzése (december 5.) szerint a lista nyilvános JSON a Yamaha szerverén (`distributedPDF_list_v3.json`), dalonként egy zip letöltési címmel; a zipben a MIDI-fájl (jobb kéz az 1-es, bal kéz a 2-es csatornán, ütemenként marker a kottaütem számával), a PDF-kotta és egy JSON a kotta ütemeinek és ütéseinek helyével, valamint a lejátszási sorrenddel. Viktor a dalokat a Roaming mappába tölti le. Később a program is letölthetné őket egy menüponttal. Az emulátoros út (Wireshark) nem kell.
+- **PDF-kotta ütemkövetéssel (Bonus dalok):** a program a Bonus dalok PDF-kottáját mutatja, és lejátszás közben a JSON alapján jelöli rajta az aktuális ütemet (akár ütést). A MIDI-markerek és a lejátszási sorrend (`seqs`) megadják, melyik lejátszott ütem melyik kottaütem, így az ismétlések is követhetők. Alternatíva: MusicXML a pdf2musicxml-lel; ehhez a JSON pontos ütemhatárokat ad. Munka: Kö.
 
 ## Kipróbálandó (előbb teszt kell)
 
