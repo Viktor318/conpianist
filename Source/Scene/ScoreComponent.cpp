@@ -2358,6 +2358,20 @@ void LomseScoreComponent::LoadSong()
 		return;
 	}
 
+	// the MIDI file of a song of the piano (e.g. "Pop01 Let It Go.mid" in its folder, played
+	// by the own player): the score of that song, found by the song's names
+	if (m_pianoController.findPianoSong && File::isAbsolutePath(m_pianoController.GetSongName()))
+	{
+		const String pianoSong = m_pianoController.findPianoSong(File(m_pianoController.GetSongName()));
+		const Song* song = pianoSong.isNotEmpty() ? Presets::FindSong(pianoSong) : nullptr;
+		const File score = song != nullptr ? m_settings.GetSongScore(*song) : File();
+		if (score.existsAsFile() && score.getSize() > 0)
+		{
+			LoadScore(score);
+			return;
+		}
+	}
+
 	File file = File(m_pianoController.GetSongName()).withFileExtension(".musicxml");
 	if (!file.existsAsFile())
 	{

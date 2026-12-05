@@ -59,13 +59,15 @@ PianoController::PianoController()
 	CreateLocalPlayer();
 	// the packets go out at once, not through the queue of the piano messages (the queue
 	// would wait for a confirmation of each of them)
-	m_sysExUploader = std::make_unique<SysExSongUploader>([this](const MidiMessage& message)
+	auto sendNow = [this](const MidiMessage& message)
 		{
 			if (m_pianoConnector)
 			{
 				m_pianoConnector->SendMidiMessageNow(message);
 			}
-		});
+		};
+	m_sysExUploader = std::make_unique<SysExSongUploader>(sendNow);
+	m_sysExDownloader = std::make_unique<SysExSongDownloader>(sendNow);
 }
 
 PianoController::~PianoController()
@@ -1350,6 +1352,25 @@ void PianoController::SetKeyOffSampling(int keyOffSampling)
 void PianoController::IncomingTransferMessage(const MidiMessage& message)
 {
 	m_sysExUploader->HandleMessage(message.getSysExData(), message.getSysExDataSize());
+	m_sysExDownloader->HandleMessage(message.getSysExData(), message.getSysExDataSize());
+}
+
+SysExSongDownloader::Result PianoController::DownloadSongByPath(const String& path, MemoryBlock& data)
+{
+	return m_sysExDownloader->Download(path, data);
+}
+
+SysExSongDownloader::Result PianoController::DownloadPianoSong(MemoryBlock& data)
+{
+	SysExSongDownloader::Result result = m_sysExDownloader->Download(String(), data);
+	const String path = GetSongName().replaceCharacter('\\', '/');
+	if (result == SysExSongDownloader::Result::Rejected && path.startsWith("/SONG/"))
+	{
+		Logger::writeToLog("SysEx download refused (code " + String(m_sysExDownloader->GetResultCode()) +
+			"), trying again by the song's path");
+		result = m_sysExDownloader->Download("PRESET:" + path, data);
+	}
+	return result;
 }
 
 void PianoController::IncomingMidiMessage(const MidiMessage& message)

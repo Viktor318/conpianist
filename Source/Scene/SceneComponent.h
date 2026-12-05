@@ -89,6 +89,14 @@ public:
 	class AccompanimentComponent* accompaniment();
 	// Main menu, Tools: the factory OTS are read from the style files (after asking).
 	void importFactoryOts();
+	// For personal use only: saves the song of the piano loaded in its player into its
+	// folder in the Songs folder (named as the program looks for it), if the piano gives it
+	// (over USB); and all missing songs of a folder (or a category) of the piano.
+	void downloadPianoSong();
+	void writeDownloadedSong(const File& file, const MemoryBlock& data);
+	void downloadPianoFolder(const String& category, const String& group);
+	bool canDownloadFromPiano();
+	class SongDownloadTask* downloadTask = nullptr;
 	void runFactoryOtsImport();
 	void factoryOtsImported(const FactoryOts::Result& result, const File& stylesFolder);
 	// the import running (it deletes itself when it is ready; deleted at exit if it is not)

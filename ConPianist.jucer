@@ -105,6 +105,10 @@
               file="Source/Piano/PianoController.h"/>
         <FILE id="SxUp7a" name="SysExSongUploader.cpp" compile="1" resource="0"
               file="Source/Piano/SysExSongUploader.cpp"/>
+        <FILE id="SxDn5k" name="SysExSongDownloader.cpp" compile="1" resource="0"
+              file="Source/Piano/SysExSongDownloader.cpp"/>
+        <FILE id="SxDn2m" name="SysExSongDownloader.h" compile="0" resource="0"
+              file="Source/Piano/SysExSongDownloader.h"/>
         <FILE id="SxUp3h" name="SysExSongUploader.h" compile="0" resource="0"
               file="Source/Piano/SysExSongUploader.h"/>
         <FILE id="Lr4WcB" name="LiveRecorder.cpp" compile="1" resource="0"

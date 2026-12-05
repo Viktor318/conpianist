@@ -27,6 +27,8 @@
 #include "LocalSongPlayer.h"
 #include "LiveRecorder.h"
 
+#include "SysExSongDownloader.h"
+
 #include <atomic>
 
 class SysExSongUploader;
@@ -498,6 +500,14 @@ public:
 	std::function<String(const File& file)> findPianoSong;
 	void InitEvents();
 	bool UploadSong(const File& file);
+	// For personal use only: downloads the song loaded in the piano's player
+	// over USB into data, first as the Smart Pianist asks for it (empty path), then, if the
+	// piano refuses that, by its own path (PRESET:/SONG/...). The downloader keeps the
+	// piano's answer (path, protection, result code).
+	SysExSongDownloader::Result DownloadPianoSong(MemoryBlock& data);
+	// The same by the path of one of the piano's songs (PRESET:/SONG/...), without loading it.
+	SysExSongDownloader::Result DownloadSongByPath(const String& path, MemoryBlock& data);
+	const SysExSongDownloader& GetSongDownloader() const { return *m_sysExDownloader; }
 	// Loads one of the piano's own songs by its path (PRESET:/SONG/...); the piano's player only.
 	bool LoadPresetSong(const String& path);
 	void ResetSong();
@@ -642,6 +652,7 @@ public:
 private:
 	PianoConnector* m_pianoConnector = nullptr;
 	std::unique_ptr<SysExSongUploader> m_sysExUploader;
+	std::unique_ptr<SysExSongDownloader> m_sysExDownloader;
 	bool m_usbConnection = false;
 	// If the piano took an upload over USB only under the fixed name of the Smart Pianist,
 	// the name it reports is turned back into the path of the uploaded file. m_stringLock.

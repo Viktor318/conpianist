@@ -54,6 +54,10 @@ public:
 	// The MIDI file of a song of the piano, for playback via USB or MIDI device: named
 	// like the score, with the extension .mid or .midi. A non-existing file if there is none.
 	File GetSongMidi(const Song& song) const;
+	// The MIDI file to create for a song of the piano (e.g. saved from the piano): in the
+	// folder of its category, named after its short name and title ("Pop01 Let It Go"), as
+	// GetSongMidi finds it.
+	File GetNewSongMidi(const Song& song) const;
 	void ApplyLanguage() const;
 
 	enum ScoreInstrumentNames
@@ -190,4 +194,6 @@ private:
 	void PrepareResources();
 	// a song's file with one of the extensions in the folder of its category (see GetSongScore)
 	File FindSongFile(const Song& song, const StringArray& extensions) const;
+	// the title as Windows allows it in a file name
+	static String SongFileTitle(const Song& song);
 };

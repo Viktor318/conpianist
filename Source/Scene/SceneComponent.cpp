@@ -23,6 +23,7 @@
 #include "RegistrationMemory.h"
 #include "GuiHelper.h"
 #include "FactoryOts.h"
+#include "Presets.h"
 //[/Headers]
 
 #include "SceneComponent.h"
@@ -115,6 +116,150 @@ private:
 	const File factoryFolder;
 	std::function<void(const FactoryOts::Result&)> onDone;
 	FactoryOts::Result result;
+};
+
+// Saves songs of the piano (for personal use only) on its own thread, with a small window
+// showing how far it got; the songs are downloaded by their path, or, if the piano does not
+// give them that way, each is loaded into the piano's player and downloaded from there.
+class SongDownloadTask : public ThreadWithProgressWindow
+{
+public:
+	struct Summary
+	{
+		int saved = 0;
+		int failed = 0;
+		bool cancelled = false;
+	};
+
+	SongDownloadTask(PianoController& pianoController, Settings& settings, std::vector<const Song*> songs,
+		Component* centre, std::function<void(const Summary&)> onDone) :
+		ThreadWithProgressWindow(TRANS("Saving songs from the piano"), true, true, 10000, TRANS("Cancel"), centre),
+		pianoController(pianoController), settings(settings), songs(std::move(songs)), onDone(std::move(onDone))
+	{
+	}
+
+	void run() override
+	{
+		enum { modeUnknown, modePath, modeLoad } mode = modeUnknown;
+		for (size_t i = 0; i < songs.size(); i++)
+		{
+			if (threadShouldExit())
+			{
+				summary.cancelled = true;
+				break;
+			}
+			const Song& song = *songs[i];
+			setStatusMessage(TRANS("TITLE (NUMBER/TOTAL)").replace("TITLE", song.title)
+				.replace("NUMBER", String((int)i + 1)).replace("TOTAL", String((int)songs.size())));
+			setProgress((double)i / (double)songs.size());
+
+			MemoryBlock data;
+			SysExSongDownloader::Result result = SysExSongDownloader::Result::Failed;
+			if (mode != modeLoad)
+			{
+				result = pianoController.DownloadSongByPath(song.path, data);
+				// the piano must have given the asked song, not the one loaded in its player
+				const String fileName = song.path.fromLastOccurrenceOf("/", false, false);
+				const String given = pianoController.GetSongDownloader().GetPianoPath().replaceCharacter('\\', '/');
+				if (result == SysExSongDownloader::Result::Success && !given.endsWithIgnoreCase(fileName))
+				{
+					Logger::writeToLog("Saving songs: asked for " + song.path + ", the piano gave " + given);
+					result = SysExSongDownloader::Result::Rejected;
+				}
+				if (result == SysExSongDownloader::Result::Success)
+				{
+					mode = modePath;
+				}
+				else if (mode == modeUnknown)
+				{
+					Logger::writeToLog("Saving songs: the piano does not give a song by its path, loading each");
+					mode = modeLoad;
+				}
+			}
+			if (mode == modeLoad && LoadInPiano(song))
+			{
+				result = pianoController.DownloadSongByPath(String(), data);
+			}
+
+			const File file = settings.GetNewSongMidi(song);
+			if (result == SysExSongDownloader::Result::Success && file.getParentDirectory().createDirectory() &&
+				file.replaceWithData(data.getData(), data.getSize()))
+			{
+				summary.saved++;
+				Logger::writeToLog("Song from the piano saved: " + file.getFullPathName());
+			}
+			else
+			{
+				summary.failed++;
+				Logger::writeToLog("Song from the piano not saved: " + song.path + " (" + song.title + ")");
+			}
+		}
+	}
+
+	void threadComplete(bool userPressedCancel) override
+	{
+		summary.cancelled = summary.cancelled || userPressedCancel;
+		if (onDone)
+		{
+			onDone(summary);
+		}
+		delete this;
+	}
+
+private:
+	PianoController& pianoController;
+	Settings& settings;
+	const std::vector<const Song*> songs;
+	std::function<void(const Summary&)> onDone;
+	Summary summary;
+
+	// The piano loads the song (asked on the message thread); true when it reports it. A song
+	// that is loaded already is not loaded again (the piano would refuse to give it while it
+	// loads it again). If the piano does not report the song in 5 seconds (e.g. it was still
+	// busy and dropped the request), it is asked again.
+	bool LoadInPiano(const Song& song)
+	{
+		const String path = song.path.fromFirstOccurrenceOf("PRESET:", false, false);
+		auto loaded = [this, &path]()
+			{
+				return pianoController.IsSongLoaded() && pianoController.GetSongName().replaceCharacter('\\', '/') == path;
+			};
+		if (loaded())
+		{
+			return true;
+		}
+
+		PianoController* controller = &pianoController;
+		const String songPath = song.path;
+		const uint32 start = Time::getMillisecondCounter();
+		uint32 lastRequest = 0;
+		bool first = true;
+		while (Time::getMillisecondCounter() - start < 15000)
+		{
+			if (threadShouldExit())
+			{
+				return false;
+			}
+			if (first || Time::getMillisecondCounter() - lastRequest >= 5000)
+			{
+				if (!first)
+				{
+					Logger::writeToLog("Saving songs: asking the piano again to load " + song.path);
+				}
+				first = false;
+				lastRequest = Time::getMillisecondCounter();
+				MessageManager::callAsync([controller, songPath]() { controller->LoadPresetSong(songPath); });
+			}
+			if (loaded())
+			{
+				Thread::sleep(500); // the piano sends the song's settings after loading it
+				return true;
+			}
+			Thread::sleep(100);
+		}
+		Logger::writeToLog("Saving songs: the piano did not load " + song.path);
+		return false;
+	}
 };
 
 //[/MiscUserDefs]
@@ -383,6 +528,13 @@ SceneComponent::~SceneComponent()
         delete importTask;
         importTask = nullptr;
         Logger::writeToLog("Exit: the import of the factory OTS was stopped");
+    }
+    // saving songs from the piano: stopped (the files saved so far are kept)
+    if (downloadTask != nullptr)
+    {
+        delete downloadTask;
+        downloadTask = nullptr;
+        Logger::writeToLog("Exit: saving songs from the piano was stopped");
     }
     if (shortcutMainWindow != nullptr)
     {
@@ -719,6 +871,59 @@ void SceneComponent::showMenu()
 	menu.addSectionHeader(TRANS("TOOLS"));
 	menu.addItem(401, TRANS("Import factory OTS"));
 	menu.addItem(402, TRANS("Audio Interface"));
+	// saving the piano's songs (over USB, with the piano's player): the loaded song, or the
+	// missing songs of a folder; the menu shows how many are missing
+	const bool canDownload = canDownloadFromPiano();
+	const String loadedPath = pianoController.GetSongName().replaceCharacter('\\', '/');
+	menu.addItem(403, TRANS("Save the song from the piano"), canDownload && pianoController.IsSongLoaded() &&
+		loadedPath.startsWith("/SONG/") && Presets::FindSong("PRESET:" + loadedPath) != nullptr);
+	std::vector<std::pair<String, String>> downloadFolders; // category, group ("": the whole category)
+	{
+		PopupMenu folders;
+		StringArray categories;
+		for (const Song& song : Presets::Songs())
+		{
+			categories.addIfNotAlreadyThere(song.category);
+		}
+		auto missing = [this](const String& category, const String& group)
+			{
+				int count = 0;
+				for (const Song& song : Presets::Songs())
+				{
+					if (song.category == category && (group.isEmpty() || song.group == group) &&
+						!settings.GetSongMidi(song).existsAsFile())
+					{
+						count++;
+					}
+				}
+				return count;
+			};
+		for (const String& category : categories)
+		{
+			PopupMenu groups;
+			StringArray names;
+			for (const Song& song : Presets::Songs())
+			{
+				if (song.category == category)
+				{
+					names.addIfNotAlreadyThere(song.group);
+				}
+			}
+			const int all = missing(category, String());
+			downloadFolders.push_back({category, String()});
+			groups.addItem(500 + (int)downloadFolders.size() - 1, TRANS("The whole category") + " (" +
+				TRANS("missing: NUMBER").replace("NUMBER", String(all)) + ")", canDownload && all > 0);
+			for (const String& group : names)
+			{
+				const int count = missing(category, group);
+				downloadFolders.push_back({category, group});
+				groups.addItem(500 + (int)downloadFolders.size() - 1, group + " (" +
+					TRANS("missing: NUMBER").replace("NUMBER", String(count)) + ")", canDownload && count > 0);
+			}
+			folders.addSubMenu(category, groups, canDownload);
+		}
+		menu.addSubMenu(TRANS("Save a folder from the piano"), folders, canDownload);
+	}
 	menu.addSectionHeader(TRANS("LANGUAGE"));
 	// language names are intentionally not translated: each is shown in its own language
 	menu.addItem(201, "English", true, settings.GetEffectiveLanguage() == "en");
@@ -736,9 +941,15 @@ void SceneComponent::showMenu()
 #endif
 
 	GuiHelper::ShowMenuAsync(menu, menuButton.get(),
-		[this, self = Component::SafePointer<Component>(this)](int result)
+		[this, downloadFolders, self = Component::SafePointer<Component>(this)](int result)
 		{
 			if (self == nullptr) return; // deleted meanwhile
+			if (result >= 500 && result < 500 + (int)downloadFolders.size())
+			{
+				const auto& folder = downloadFolders[(size_t)(result - 500)];
+				downloadPianoFolder(folder.first, folder.second);
+				return;
+			}
 			switch (result)
 			{
 				case 1:
@@ -768,6 +979,9 @@ void SceneComponent::showMenu()
 					break;
 				case 402:
 					showAudioInput();
+					break;
+				case 403:
+					downloadPianoSong();
 					break;
 				case 997:
 					showAbout();
@@ -1763,6 +1977,173 @@ void SceneComponent::showOts()
 	{
 		content->ShowOts();
 	}
+}
+
+// Songs can be saved from the piano over USB, with the piano's own player.
+bool SceneComponent::canDownloadFromPiano()
+{
+	return pianoController.IsConnected() && !networkConnection && !pianoController.IsLocalPlayback() &&
+		downloadTask == nullptr;
+}
+
+void SceneComponent::downloadPianoSong()
+{
+	const String songPath = pianoController.GetSongName().replaceCharacter('\\', '/');
+	const Song* song = songPath.startsWith("/SONG/") ? Presets::FindSong("PRESET:" + songPath) : nullptr;
+	if (song == nullptr)
+	{
+		return;
+	}
+
+	MemoryBlock data;
+	const SysExSongDownloader::Result result = pianoController.DownloadPianoSong(data);
+	const SysExSongDownloader& downloader = pianoController.GetSongDownloader();
+	if (result != SysExSongDownloader::Result::Success)
+	{
+		String text;
+		if (result == SysExSongDownloader::Result::Rejected)
+		{
+			text = TRANS("The piano did not give the song (result code CODE).")
+				.replace("CODE", String(downloader.GetResultCode()));
+			if (downloader.IsProtected())
+			{
+				text += " " + TRANS("The piano marks it as protected.");
+			}
+		}
+		else if (result == SysExSongDownloader::Result::NoAnswer)
+		{
+			text = TRANS("The piano did not answer the request.");
+		}
+		else
+		{
+			text = TRANS("The piano stopped answering during the transfer.");
+		}
+		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist", text);
+		return;
+	}
+
+	// an existing file (e.g. an original MIDI file) is replaced only if confirmed
+	const File existing = settings.GetSongMidi(*song);
+	if (existing.existsAsFile())
+	{
+		AlertWindow::showAsync(MessageBoxOptions()
+				.withIconType(MessageBoxIconType::QuestionIcon)
+				.withTitle("ConPianist")
+				.withMessage(TRANS("The file already exists: FILE. Replace it?").replace("FILE", existing.getFullPathName()))
+				.withButton(TRANS("Replace"), 1)
+				.withButton(TRANS("Cancel"), 0)
+				.withAssociatedComponent(this),
+			[this, existing, data, self = Component::SafePointer<Component>(this)](int button)
+			{
+				if (self != nullptr && button == 1)
+				{
+					writeDownloadedSong(existing, data);
+				}
+			});
+		return;
+	}
+	writeDownloadedSong(settings.GetNewSongMidi(*song), data);
+}
+
+void SceneComponent::writeDownloadedSong(const File& file, const MemoryBlock& data)
+{
+	if (file.getParentDirectory().createDirectory() && file.replaceWithData(data.getData(), data.getSize()))
+	{
+		Logger::writeToLog("Song from the piano saved: " + file.getFullPathName());
+		if (songSelectorWindow)
+		{
+			if (SongSelectorComponent* selector = songSelectorWindow->GetSelector())
+			{
+				selector->Refresh();
+			}
+		}
+		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",
+			TRANS("The song was saved: FILE (SIZE bytes).")
+				.replace("FILE", file.getFullPathName()).replace("SIZE", String((int64)data.getSize())));
+	}
+	else
+	{
+		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist",
+			TRANS("The file could not be saved: FILE").replace("FILE", file.getFullPathName()));
+	}
+}
+
+// The missing songs of a folder (group) or a whole category of the piano; the existing
+// files are kept. Afterwards the song loaded before is loaded again.
+void SceneComponent::downloadPianoFolder(const String& category, const String& group)
+{
+	if (!canDownloadFromPiano())
+	{
+		return;
+	}
+	std::vector<const Song*> songs;
+	int existing = 0;
+	for (const Song& song : Presets::Songs())
+	{
+		if (song.category == category && (group.isEmpty() || song.group == group))
+		{
+			if (settings.GetSongMidi(song).existsAsFile())
+			{
+				existing++;
+			}
+			else
+			{
+				songs.push_back(&song);
+			}
+		}
+	}
+	if (songs.empty())
+	{
+		return;
+	}
+	Logger::writeToLog("Saving songs from the piano: " + category + (group.isEmpty() ? String() : " / " + group) +
+		", " + String((int)songs.size()) + " missing, " + String(existing) + " already there");
+
+	const String previousSong = pianoController.IsSongLoaded() ? pianoController.GetSongName() : String();
+	auto* task = new SongDownloadTask(pianoController, settings, songs, this,
+		[this, existing, previousSong, self = Component::SafePointer<Component>(this)](const SongDownloadTask::Summary& summary)
+		{
+			if (self == nullptr)
+			{
+				return;
+			}
+			downloadTask = nullptr; // it deletes itself
+
+			// the song loaded before: one of the piano's songs, or an uploaded file
+			const String path = previousSong.replaceCharacter('\\', '/');
+			if (path.startsWith("/SONG/"))
+			{
+				pianoController.LoadPresetSong("PRESET:" + path);
+			}
+			else if (previousSong.isNotEmpty() && File::isAbsolutePath(previousSong) && File(previousSong).existsAsFile())
+			{
+				pianoController.LoadSong(File(previousSong));
+			}
+
+			if (songSelectorWindow)
+			{
+				if (SongSelectorComponent* selector = songSelectorWindow->GetSelector())
+				{
+					selector->Refresh();
+				}
+			}
+
+			String text = TRANS("Saved: SAVED songs, failed: FAILED, already there: EXISTING.")
+				.replace("SAVED", String(summary.saved)).replace("FAILED", String(summary.failed))
+				.replace("EXISTING", String(existing));
+			if (summary.cancelled)
+			{
+				text += " " + TRANS("The saving was stopped.");
+			}
+			if (summary.failed > 0)
+			{
+				text += " " + TRANS("The songs that were not saved are listed in the log.");
+			}
+			AlertWindow::showMessageBoxAsync(summary.failed > 0 ? MessageBoxIconType::WarningIcon : MessageBoxIconType::InfoIcon,
+				"ConPianist", text);
+		});
+	downloadTask = task;
+	task->launchThread();
 }
 
 void SceneComponent::importFactoryOts()

@@ -358,17 +358,31 @@ File Settings::GetSongMidi(const Song& song) const
 	return FindSongFile(song, {".mid", ".midi"});
 }
 
-File Settings::FindSongFile(const Song& song, const StringArray& extensions) const
+// The title as Windows allows it in a file name: without the characters < > : " / \ | ? *
+// and without dots and spaces at the end (Windows drops them), e.g.
+// Piano Sonate op.31-2 "Tempest" 3rd mov. -> Piano Sonate op.31-2 Tempest 3rd mov
+String Settings::SongFileTitle(const Song& song)
 {
-	const File folder = GetSongsDirectory().getChildFile(song.folder);
-	// the title as Windows allows it in a file name: without the characters < > : " / \ | ? *
-	// and without dots and spaces at the end (Windows drops them), e.g.
-	// Piano Sonate op.31-2 "Tempest" 3rd mov. -> Piano Sonate op.31-2 Tempest 3rd mov
 	String title = song.title.removeCharacters("<>:\"/\\|?*").trim();
 	while (title.endsWithChar('.') || title.endsWithChar(' '))
 	{
 		title = title.dropLastCharacters(1);
 	}
+	return title;
+}
+
+File Settings::GetNewSongMidi(const Song& song) const
+{
+	// with the short name first ("Pop01 Let It Go"), so the files are in the piano's order
+	const String title = SongFileTitle(song);
+	return GetSongsDirectory().getChildFile(song.folder).getChildFile(
+		(title.isEmpty() ? song.key : song.key + " " + title) + ".mid");
+}
+
+File Settings::FindSongFile(const Song& song, const StringArray& extensions) const
+{
+	const File folder = GetSongsDirectory().getChildFile(song.folder);
+	const String title = SongFileTitle(song);
 	// JUCE's rule removes commas, # @ ; too (Jesus Joy of Man's Desiring); also accepted
 	const String juceTitle = File::createLegalFileName(song.title.trim());
 	StringArray names = {title, song.key, song.key + " " + title};
