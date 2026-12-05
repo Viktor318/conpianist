@@ -83,6 +83,8 @@
         <FILE id="FfhBcK" name="Settings.h" compile="0" resource="0" file="Source/Main/Settings.h"/>
         <FILE id="kJlrIR" name="GuiHelper.cpp" compile="1" resource="0" file="Source/Main/GuiHelper.cpp"/>
         <FILE id="Ru7S2F" name="GuiHelper.h" compile="0" resource="0" file="Source/Main/GuiHelper.h"/>
+        <FILE id="PdfD4c" name="PdfDocument.cpp" compile="1" resource="0" file="Source/Main/PdfDocument.cpp"/>
+        <FILE id="PdfD5h" name="PdfDocument.h" compile="0" resource="0" file="Source/Main/PdfDocument.h"/>
       </GROUP>
       <GROUP id="{C5BACBA6-C302-C1E0-2483-2A5C0DA27C87}" name="Mixer">
         <FILE id="JCnmGf" name="BalanceComponent.cpp" compile="1" resource="0"
@@ -243,6 +245,10 @@
               file="Source/Scene/ScoreComponent.cpp"/>
         <FILE id="OgwLWJ" name="ScoreComponent.h" compile="0" resource="0"
               file="Source/Scene/ScoreComponent.h"/>
+        <FILE id="PdfS7v" name="PdfScoreComponent.cpp" compile="1" resource="0"
+              file="Source/Scene/PdfScoreComponent.cpp"/>
+        <FILE id="PdfS2q" name="PdfScoreComponent.h" compile="0" resource="0"
+              file="Source/Scene/PdfScoreComponent.h"/>
         <FILE id="suW9jU" name="VoiceComponent.cpp" compile="1" resource="0"
               file="Source/Scene/VoiceComponent.cpp"/>
         <FILE id="h8d4eQ" name="VoiceComponent.h" compile="0" resource="0"
@@ -276,8 +282,11 @@
         <MODULEPATH id="juce_audio_processors_headless" path="../../JUCE/modules"/>
       </MODULEPATHS>
     </XCODE_MAC>
-    <XCODE_IPHONE targetFolder="Builds/iOS" externalLibraries="freetype" extraCompilerFlags="-I../../../ExternalLibraries/include"
-                  extraLinkerFlags="-L../../../ExternalLibraries/lib-ios" bigIcon="RrB2f9"
+    <XCODE_IPHONE targetFolder="Builds/iOS" externalLibraries="freetype" extraCompilerFlags="-I../../../ExternalLibraries/include -I../../Library/pdfium/include"
+                  extraDefs="CONPIANIST_PDFIUM=1" frameworkSearchPaths="../../Library/pdfium/ios-arm64"
+                  extraCustomFrameworks="../../Library/pdfium/ios-arm64/pdfium.framework"
+                  postbuildCommand="# PDFium (Library/pdfium): the framework is copied into the app here, because the signing&#10;# step that Projucer adds for Embedded Frameworks expects the macOS folder layout (Versions)&#10;set -e&#10;FRAMEWORKS=&quot;${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}&quot;&#10;mkdir -p &quot;$FRAMEWORKS&quot;&#10;rm -rf &quot;$FRAMEWORKS/pdfium.framework&quot;&#10;cp -R &quot;${SRCROOT}/../../Library/pdfium/ios-arm64/pdfium.framework&quot; &quot;$FRAMEWORKS/&quot;&#10;if [ -n &quot;${EXPANDED_CODE_SIGN_IDENTITY:-}&quot; ]; then&#10;  codesign --force --sign &quot;$EXPANDED_CODE_SIGN_IDENTITY&quot; --preserve-metadata=identifier,entitlements,flags &quot;$FRAMEWORKS/pdfium.framework&quot;&#10;fi"
+                  extraLinkerFlags="-L../../../ExternalLibraries/lib-ios -Wl,-rpath,@executable_path/Frameworks" bigIcon="RrB2f9"
                   smallIcon="RrB2f9" customXcodeResourceFolders="Resources/fonts"
                   UIFileSharingEnabled="1" UISupportsDocumentBrowser="1" microphonePermissionNeeded="1"
                   microphonePermissionsText="ConPianist records the sound of the piano through the audio input." customPList="&lt;plist version=&quot;1.0&quot;&gt;&#10;&lt;dict&gt;&#10;  &lt;key&gt;UTExportedTypeDeclarations&lt;/key&gt;&#10;  &lt;array&gt;&#10;    &lt;dict&gt;&#10;      &lt;key&gt;UTTypeConformsTo&lt;/key&gt;&#10;      &lt;array&gt;&#10;        &lt;string&gt;public.xml&lt;/string&gt;&#10;      &lt;/array&gt;&#10;      &lt;key&gt;UTTypeDescription&lt;/key&gt;&#10;      &lt;string&gt;ConPianist Registration Memory&lt;/string&gt;&#10;      &lt;key&gt;UTTypeIconFiles&lt;/key&gt;&#10;      &lt;array/&gt;&#10;      &lt;key&gt;UTTypeIdentifier&lt;/key&gt;&#10;      &lt;string&gt;prygunkov.ConPianist.conmem&lt;/string&gt;&#10;      &lt;key&gt;UTTypeTagSpecification&lt;/key&gt;&#10;      &lt;dict&gt;&#10;        &lt;key&gt;public.filename-extension&lt;/key&gt;&#10;        &lt;string&gt;conmem&lt;/string&gt;&#10;        &lt;key&gt;public.mime-type&lt;/key&gt;&#10;        &lt;string&gt;application/xml&lt;/string&gt;&#10;      &lt;/dict&gt;&#10;    &lt;/dict&gt;&#10;    &lt;dict&gt;&#10;      &lt;key&gt;UTTypeIdentifier&lt;/key&gt;&#10;      &lt;string&gt;org.w3c.music-notation.musicxml.uncompressed&lt;/string&gt;&#10;      &lt;key&gt;UTTypeReferenceURL&lt;/key&gt;&#10;      &lt;string&gt;http://www.musicxml.org/&lt;/string&gt;&#10;      &lt;key&gt;UTTypeDescription&lt;/key&gt;&#10;      &lt;string&gt;MusicXML File&lt;/string&gt;&#10;      &lt;key&gt;UTTypeTagSpecification&lt;/key&gt;&#10;      &lt;dict&gt;&#10;        &lt;key&gt;public.filename-extension&lt;/key&gt;&#10;        &lt;array&gt;&#10;          &lt;string&gt;xml&lt;/string&gt;&#10;          &lt;string&gt;musicxml&lt;/string&gt;&#10;        &lt;/array&gt;&#10;        &lt;key&gt;public.mime-type&lt;/key&gt;&#10;        &lt;string&gt;application/vnd.recordare.musicxml+xml&lt;/string&gt;&#10;      &lt;/dict&gt;&#10;      &lt;key&gt;UTTypeConformsTo&lt;/key&gt;&#10;      &lt;array&gt;&#10;        &lt;string&gt;public.xml&lt;/string&gt;&#10;      &lt;/array&gt;&#10;    &lt;/dict&gt;&#10;  &lt;/array&gt;&#10;&lt;/dict&gt;&#10;&lt;/plist&gt;"
@@ -339,12 +348,13 @@
       </MODULEPATHS>
     </ANDROIDSTUDIO>
     <VS2026 targetFolder="Builds/VisualStudio2026" bigIcon="dJQtiu"
-            extraCompilerFlags="/bigobj /Zc:lambda /I&quot;C:\vcpkg\installed\x64-windows\include&quot;"
-            extraLinkerFlags="/LIBPATH:&quot;C:\vcpkg\installed\x64-windows\lib&quot; freetype.lib"
-            userNotes="- requires FreeType installed via vcpkg: vcpkg install freetype:x64-windows&#10;- post-build step copies Resources and the vcpkg FreeType DLLs next to the exe automatically">
+            extraCompilerFlags="/bigobj /Zc:lambda /I&quot;C:\vcpkg\installed\x64-windows\include&quot; /I&quot;$(ProjectDir)..\..\Library\pdfium\include&quot;"
+            extraLinkerFlags="/LIBPATH:&quot;C:\vcpkg\installed\x64-windows\lib&quot; freetype.lib /LIBPATH:&quot;$(ProjectDir)..\..\Library\pdfium\win-x64&quot; pdfium.dll.lib"
+            extraDefs="CONPIANIST_PDFIUM=1"
+            userNotes="- requires FreeType installed via vcpkg: vcpkg install freetype:x64-windows&#10;- post-build step copies Resources, the vcpkg FreeType DLLs and the PDFium DLL (Library/pdfium) next to the exe automatically">
       <CONFIGURATIONS>
-        <CONFIGURATION isDebug="1" name="Debug" postbuildCommand="xcopy /E /I /Y /Q &quot;$(ProjectDir)..\..\Resources&quot; &quot;$(OutDir)Resources\&quot;&#10;xcopy /Y /Q &quot;C:\vcpkg\installed\x64-windows\bin\*.dll&quot; &quot;$(OutDir)&quot;"/>
-        <CONFIGURATION isDebug="0" name="Release" postbuildCommand="xcopy /E /I /Y /Q &quot;$(ProjectDir)..\..\Resources&quot; &quot;$(OutDir)Resources\&quot;&#10;xcopy /Y /Q &quot;C:\vcpkg\installed\x64-windows\bin\*.dll&quot; &quot;$(OutDir)&quot;"/>
+        <CONFIGURATION isDebug="1" name="Debug" postbuildCommand="xcopy /E /I /Y /Q &quot;$(ProjectDir)..\..\Resources&quot; &quot;$(OutDir)Resources\&quot;&#10;xcopy /Y /Q &quot;C:\vcpkg\installed\x64-windows\bin\*.dll&quot; &quot;$(OutDir)&quot;&#10;xcopy /Y /Q &quot;$(ProjectDir)..\..\Library\pdfium\win-x64\pdfium.dll&quot; &quot;$(OutDir)&quot;"/>
+        <CONFIGURATION isDebug="0" name="Release" postbuildCommand="xcopy /E /I /Y /Q &quot;$(ProjectDir)..\..\Resources&quot; &quot;$(OutDir)Resources\&quot;&#10;xcopy /Y /Q &quot;C:\vcpkg\installed\x64-windows\bin\*.dll&quot; &quot;$(OutDir)&quot;&#10;xcopy /Y /Q &quot;$(ProjectDir)..\..\Library\pdfium\win-x64\pdfium.dll&quot; &quot;$(OutDir)&quot;"/>
       </CONFIGURATIONS>
       <MODULEPATHS>
         <MODULEPATH id="juce_audio_basics" path="../../juce"/>

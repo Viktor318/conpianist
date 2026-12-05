@@ -54,6 +54,7 @@ A program egyelőre nem teljes értékű helyettesítője a hivatalos alkalmazá
 
 A ConPianist forráskódja a következő könyvtárakat tartalmazza:
 - [Lomse](https://github.com/lenmus/lomse) a kották megjelenítéséhez;
+- [PDFium](https://pdfium.googlesource.com/pdfium/) a PDF-kották megjelenítéséhez (a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) kész fordításaival, Windowson és iOS-en);
 - [Arduino AppleMIDI Library](https://github.com/lathoub/Arduino-AppleMIDI-Library) a zongorával való hálózati kommunikációhoz.
 
 ## Erről a fork-ról

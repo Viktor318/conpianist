@@ -353,6 +353,11 @@ File Settings::GetSongScore(const Song& song) const
 	return FindSongFile(song, {".musicxml", ".xml", ".mxl"});
 }
 
+File Settings::GetSongPdf(const Song& song) const
+{
+	return FindSongFile(song, {".pdf"});
+}
+
 File Settings::GetSongMidi(const Song& song) const
 {
 	return FindSongFile(song, {".mid", ".midi"});

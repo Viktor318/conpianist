@@ -29,6 +29,10 @@
 *.a
 *.lib
 
+# The prebuilt PDFium libraries are part of the repository (see Library/pdfium/README.md)
+!Library/pdfium/win-x64/pdfium.dll
+!Library/pdfium/win-x64/pdfium.dll.lib
+
 # Executables
 *.exe
 *.out

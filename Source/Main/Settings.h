@@ -51,6 +51,9 @@ public:
 	// (e.g. Pop01) or both ("Pop01 Let It Go"); .musicxml, .xml or .mxl. A non-existing
 	// file if there is none.
 	File GetSongScore(const Song& song) const;
+	// The PDF score of a song of the piano: named like the score, with the extension .pdf
+	// (as in Songs › PDF Score, next to its JSON file). A non-existing file if there is none.
+	File GetSongPdf(const Song& song) const;
 	// The MIDI file of a song of the piano, for playback via USB or MIDI device: named
 	// like the score, with the extension .mid or .midi. A non-existing file if there is none.
 	File GetSongMidi(const Song& song) const;

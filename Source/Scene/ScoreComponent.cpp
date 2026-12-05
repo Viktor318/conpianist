@@ -60,6 +60,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 
 #include "GuiHelper.h"
 #include "ScoreComponent.h"
+#include "PdfScoreComponent.h"
 
 using namespace lomse;
 
@@ -118,6 +119,7 @@ private:
 	PianoController::Position loopStart{0,0};
 	FragmentMark* loopStartMark = nullptr;
 	FragmentMark* loopEndMark = nullptr;
+    std::unique_ptr<PdfScoreComponent> pdfView; // a PDF score, if the song has no MusicXML score
     std::unique_ptr<Button> loadButton;
     std::unique_ptr<ImageButton> menuButton;
     std::vector<std::string> m_instrNames;
@@ -215,6 +217,9 @@ private:
 	// Piano controller callbacks
 	void UpdateSongState();
 	void LoadSong();
+	File FindPdfScore() const;
+	bool ShowPdfScore(const File& file);
+	void HidePdfScore();
 
 	// Lomse callbacks
 	void UpdateWindow(SpEventInfo event);
@@ -279,6 +284,10 @@ LomseScoreComponent::~LomseScoreComponent()
 
 void LomseScoreComponent::BuildControls()
 {
+	// below the buttons, so the menu stays usable over a PDF score
+	pdfView.reset(new PdfScoreComponent());
+	addChildComponent(pdfView.get());
+
     loadButton.reset(new TextButton("Load Button"));
     addAndMakeVisible(loadButton.get());
     loadButton->setButtonText(TRANS("Load Score"));
@@ -1435,6 +1444,7 @@ void LomseScoreComponent::resized()
 	}
 
 	loadButton->setBounds(getWidth() / 2 - 50, 30, 100, 30);
+	pdfView->setBounds(getLocalBounds());
 }
 
 void LomseScoreComponent::paint(Graphics& g)
@@ -2322,6 +2332,7 @@ void LomseScoreComponent::UpdateABMarks(bool force)
 void LomseScoreComponent::LoadSong()
 {
 	m_scoreSongName = m_pianoController.GetSongName();
+	HidePdfScore();
 	Cleanup();
 	m_pianoController.SetScoreEnd({0,0}); // until the score of the song is shown
 	m_check.reset(); // the check of the score of the previous song
@@ -2350,7 +2361,7 @@ void LomseScoreComponent::LoadSong()
 		{
 			LoadScore(score);
 		}
-		else
+		else if (!ShowPdfScore(FindPdfScore()))
 		{
 			loadButton->setVisible(m_presenter == nullptr);
 			repaint();
@@ -2387,11 +2398,60 @@ void LomseScoreComponent::LoadSong()
 		LoadScore(file);
 		return;
 	}
-	else
+	else if (!ShowPdfScore(FindPdfScore()))
 	{
 		loadButton->setVisible(m_presenter == nullptr);
 		repaint();
 	}
+}
+
+// The PDF score of the loaded song, used when it has no MusicXML score: for a song of the
+// piano (or its MIDI file) the PDF of that song in the songs folder, otherwise a file with
+// the same name as the MIDI file and the extension .pdf.
+File LomseScoreComponent::FindPdfScore() const
+{
+	const String songName = m_pianoController.GetSongName();
+	const String songPath = songName.replaceCharacter('\\', '/');
+	if (songPath.startsWith("/SONG/"))
+	{
+		const Song* song = Presets::FindSong("PRESET:" + songPath);
+		return song != nullptr ? m_settings.GetSongPdf(*song) : File();
+	}
+	if (!File::isAbsolutePath(songName))
+	{
+		return File();
+	}
+	if (m_pianoController.findPianoSong)
+	{
+		const String pianoSong = m_pianoController.findPianoSong(File(songName));
+		const Song* song = pianoSong.isNotEmpty() ? Presets::FindSong(pianoSong) : nullptr;
+		const File pdf = song != nullptr ? m_settings.GetSongPdf(*song) : File();
+		if (pdf.existsAsFile())
+		{
+			return pdf;
+		}
+	}
+	return File(songName).withFileExtension(".pdf");
+}
+
+// Shows the PDF score instead of the "Load Score" button (only where PDFium is built in).
+// If the file cannot be opened, the PDF view shows the reason. False if there is no PDF.
+bool LomseScoreComponent::ShowPdfScore(const File& file)
+{
+	if (!PdfDocument::IsAvailable() || !file.existsAsFile() || file.getSize() == 0)
+	{
+		return false;
+	}
+	loadButton->setVisible(false);
+	pdfView->Open(file);
+	pdfView->setVisible(true);
+	return true;
+}
+
+void LomseScoreComponent::HidePdfScore()
+{
+	pdfView->setVisible(false);
+	pdfView->Close();
 }
 
 // The check of a score before it is shown: the score is drawn by a separate process (the
@@ -2580,6 +2640,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 // loaded, a window tells about it and the reason is written into the log.
 void LomseScoreComponent::LoadScore(const File& file)
 {
+	HidePdfScore(); // a MusicXML score chosen by the user comes in place of the PDF
 	Cleanup();
 	// the end of the score shown before must not stop the song any more, even if this
 	// score turns out to be faulty (LoadSong does this too)

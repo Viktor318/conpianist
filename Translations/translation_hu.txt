@@ -182,6 +182,7 @@ countries: hu
 "Checking the score..." = "Kotta ellenőrzése..."
 "Faulty score file" = "Hibás kottafájl"
 "Faulty score file: NAME" = "Hibás kottafájl: NAME"
+"The PDF score could not be opened." = "A PDF-kotta nem nyitható meg."
 "The score could not be shown, so it was not loaded." = "A kottát nem lehetett megjeleníteni, ezért nem töltődött be."
 "The file is not a readable MusicXML file (error in line LINE)." = "A fájl nem olvasható MusicXML-fájl (hiba a LINE. sorban)."
 "The compressed score file (.mxl) has no score in it." = "A tömörített kottafájlban (.mxl) nincs kotta."
