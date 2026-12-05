@@ -21,6 +21,7 @@
 #include "GuiHelper.h"
 
 #include <algorithm>
+#include <map>
 
 namespace
 {
@@ -37,6 +38,69 @@ namespace
 
 	// the folder that is shown first: Score > 50 Popular > Pop
 	const char* const DefaultFolder = "Score/50 Popular/Pop";
+
+	// The Bonus songs of the Smart Pianist: their list (as downloaded from Yamaha, with the
+	// songs' titles, composers and dates) is in their folder, next to the files named
+	// after the titles.
+	const char* const BonusFolder = "PDF Score/Bonus Songs";
+	const char* const BonusListFile = "distributedPDF_list_v3.json";
+
+	struct BonusSong
+	{
+		String title;
+		String composer;
+		String start; // date of publication (ISO 8601: sorts as text)
+		int order = 0;  // position in the list
+	};
+
+	// The title as a file name, by the rule of the download script: without < > : " / \ | ? *,
+	// repeated white space joined, without spaces and dots at the end.
+	String BonusFileName(const String& title)
+	{
+		String name = title.removeCharacters("<>:\"/\\|?*");
+		StringArray words = StringArray::fromTokens(name, " \t", "");
+		words.removeEmptyStrings();
+		name = words.joinIntoString(" ");
+		while (name.endsWithChar('.') || name.endsWithChar(' '))
+		{
+			name = name.dropLastCharacters(1).trimEnd();
+		}
+		return name;
+	}
+
+	// The songs of the list by their file name (empty if there is no usable list).
+	std::map<String, BonusSong> ReadBonusList(const File& folder)
+	{
+		std::map<String, BonusSong> songs;
+		const File file = folder.getChildFile(BonusListFile);
+		if (!file.existsAsFile())
+		{
+			return songs;
+		}
+		const var list = JSON::parse(file.loadFileAsString());
+		if (const Array<var>* items = list.getArray())
+		{
+			int order = 0;
+			for (const var& item : *items)
+			{
+				BonusSong song;
+				song.title = item.getProperty("title", var()).toString().trim();
+				song.composer = item.getProperty("composer", var()).toString().trim();
+				song.start = item.getProperty("distribution_start_at", var()).toString();
+				song.order = order++;
+				const String name = BonusFileName(song.title);
+				if (name.isNotEmpty())
+				{
+					songs[name] = song;
+				}
+			}
+		}
+		if (songs.empty())
+		{
+			Logger::writeToLog("Bonus songs: the list " + file.getFullPathName() + " could not be read");
+		}
+		return songs;
+	}
 }
 
 //==============================================================================
@@ -402,16 +466,50 @@ void SongSelectorComponent::ScanSongs()
 		{
 			continue;
 		}
-		Array<File> files = songsDirectory.getChildFile(folder).findChildFiles(File::findFiles, true, "*.mid;*.midi");
+		const File directory = songsDirectory.getChildFile(folder);
+		Array<File> files = directory.findChildFiles(File::findFiles, true, "*.mid;*.midi");
 		std::sort(files.begin(), files.end(), [](const File& a, const File& b)
 			{
 				return a.getFileName().compareNatural(b.getFileName()) < 0;
 			});
+
+		// the Bonus songs with their titles and composers from their list, in the order
+		// of their publication; the files that are not in the list come after them
+		const std::map<String, BonusSong> bonus = folder == BonusFolder ?
+			ReadBonusList(directory) : std::map<String, BonusSong>();
+		auto bonusSong = [&bonus, &directory](const File& file) -> const BonusSong*
+			{
+				if (file.getParentDirectory() != directory)
+				{
+					return nullptr;
+				}
+				auto it = bonus.find(file.getFileNameWithoutExtension());
+				return it == bonus.end() ? nullptr : &it->second;
+			};
+		if (!bonus.empty())
+		{
+			std::stable_sort(files.begin(), files.end(), [&bonusSong](const File& a, const File& b)
+				{
+					const BonusSong* sa = bonusSong(a);
+					const BonusSong* sb = bonusSong(b);
+					if (sa == nullptr || sb == nullptr)
+					{
+						return sa != nullptr && sb == nullptr;
+					}
+					return sa->start != sb->start ? sa->start < sb->start : sa->order < sb->order;
+				});
+		}
+
 		for (const File& file : files)
 		{
 			Entry entry;
 			entry.file = file;
 			entry.title = file.getFileNameWithoutExtension();
+			if (const BonusSong* song = bonusSong(file))
+			{
+				entry.title = song->title;
+				entry.composer = song->composer;
+			}
 			entry.folder = folder;
 			entry.score = FindScore(file);
 			allEntries.push_back(entry);
