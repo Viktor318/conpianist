@@ -22,6 +22,7 @@
 #include "PianoController.h"
 #include "PianoMessage.h"
 #include "Presets.h"
+#include "SysExSongUploader.h"
 
 const std::vector<PianoController::Channel> PianoController::AllChannels = {
 	chMain, chLayer, chLeft,
@@ -56,6 +57,15 @@ PianoController::PianoController()
 		}
 	}
 	CreateLocalPlayer();
+	// the packets go out at once, not through the queue of the piano messages (the queue
+	// would wait for a confirmation of each of them)
+	m_sysExUploader = std::make_unique<SysExSongUploader>([this](const MidiMessage& message)
+		{
+			if (m_pianoConnector)
+			{
+				m_pianoConnector->SendMidiMessageNow(message);
+			}
+		});
 }
 
 PianoController::~PianoController()
@@ -415,21 +425,12 @@ void PianoController::SetLocalControl(bool enabled)
 	NotifyChanged(apLocalControl);
 }
 
-bool PianoController::UploadSong(const File& file)
+// The name is sent with a one-byte length prefix over the network, so it must fit into
+// 255 bytes including the terminating zero. The limit is in UTF-8 bytes, not characters:
+// accented letters (e.g. in Hungarian file names) take two bytes each. The same name is
+// used over USB, as the piano reports it back and the program finds the file by it.
+String PianoController::UploadName(const File& file)
 {
-	if (m_localPlayback)
-	{
-		return LoadLocalSong(file);
-	}
-
-	String headerHex = "01 00 00 06 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00";
-
-	MemoryBlock message;
-	message.loadFromHexString(headerHex);
-
-	// The name is sent with a one-byte length prefix, so it must fit into 255 bytes
-	// including the terminating zero. The limit is in UTF-8 bytes, not characters:
-	// accented letters (e.g. in Hungarian file names) take two bytes each.
 	const size_t MaxNameBytes = 255;
 	String filename = "EXTERNAL:" + file.getFullPathName();
 	if (filename.getNumBytesAsUTF8() + 1 > MaxNameBytes)
@@ -440,13 +441,89 @@ bool PianoController::UploadSong(const File& file)
 			filename = filename.dropLastCharacters(1);
 		}
 	}
-	const char* namebuf = filename.toRawUTF8();
+	return filename;
+}
+
+bool PianoController::UploadSong(const File& file)
+{
+	if (m_localPlayback)
+	{
+		return LoadLocalSong(file);
+	}
+
+	MemoryBlock data;
+	if (!file.loadFileAsData(data))
+	{
+		return false;
+	}
+	const String name = UploadName(file);
+
+	Pause();
+
+	Thread::sleep(100);
+
+	m_songLoading = true;
+	ClearSentSongVoices(); // the new song sets its own voices
+
+	// over USB the song goes in system exclusive messages; if the piano does not take it
+	// that way, the network upload is tried (the piano may be reachable over Wi-Fi too)
+	bool ok = m_usbConnection && UploadSongSysEx(data, name, file);
+	if (!ok)
+	{
+		ok = UploadSongNetwork(data, name);
+	}
+
+	m_songLoading &= ok;
+	return ok;
+}
+
+bool PianoController::UploadSongSysEx(const MemoryBlock& data, const String& name, const File& file)
+{
+	{
+		const ScopedLock lock(m_stringLock);
+		m_uploadAliasName.clear();
+		m_uploadAliasPath.clear();
+	}
+
+	SysExSongUploader::Result result = m_sysExUploader->Upload(data, name);
+	if (result == SysExSongUploader::Result::Rejected)
+	{
+		// the piano may accept only a name of its own storage: once more with the name
+		// the Smart Pianist uses, and the name reported back is turned into the file's path
+		const String aliasName = "EXTERNAL:/AppSong.mid";
+		Logger::writeToLog("SysEx upload rejected (code " + String(m_sysExUploader->GetResultCode()) +
+			"), trying again as " + aliasName);
+		const String decodedAlias = DecodeSongName(aliasName);
+		{
+			const ScopedLock lock(m_stringLock);
+			m_uploadAliasName = decodedAlias;
+			m_uploadAliasPath = file.getFullPathName();
+		}
+		result = m_sysExUploader->Upload(data, aliasName);
+		if (result != SysExSongUploader::Result::Success)
+		{
+			const ScopedLock lock(m_stringLock);
+			m_uploadAliasName.clear();
+			m_uploadAliasPath.clear();
+		}
+	}
+	return result == SysExSongUploader::Result::Success;
+}
+
+bool PianoController::UploadSongNetwork(const MemoryBlock& data, const String& name)
+{
+	String headerHex = "01 00 00 06 00 00 00 01 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00";
+
+	MemoryBlock message;
+	message.loadFromHexString(headerHex);
+
+	const char* namebuf = name.toRawUTF8();
 	size_t namelen = strlen(namebuf) + 1;
 	uint8_t namelenbuf = (uint8_t)namelen;
 	message.append(&namelenbuf, 1);
 	message.append(namebuf, namelen);
 
-	int fileSize = (int)file.getSize();
+	int fileSize = (int)data.getSize();
 	int payloadSize = (int)message.getSize() - 8 + fileSize;
 	message[8] = ((payloadSize >> 8*3) & 0xFF);
 	message[9] = ((payloadSize >> 8*2) & 0xFF);
@@ -459,15 +536,7 @@ bool PianoController::UploadSong(const File& file)
 		(uint8_t)((fileSize >> 8*1) & 0xFF),
 		(uint8_t)((fileSize >> 8*0) & 0xFF)};
 	message.append(sizeBuf, 4);
-
-	if (!file.loadFileAsData(message))
-	{
-		return false;
-	}
-
-	Pause();
-
-	Thread::sleep(100);
+	message.append(data.getData(), data.getSize());
 
 	// The upload runs on the UI thread, so every step must have a time limit;
 	// otherwise the whole window freezes if the piano does not answer.
@@ -477,17 +546,12 @@ bool PianoController::UploadSong(const File& file)
 	const int ResponseTimeoutMs = 10000;
 	const int messageSize = (int)message.getSize();
 
-	m_songLoading = true;
-	ClearSentSongVoices(); // the new song sets its own voices
 	char response[16];
 	StreamingSocket socket;
-	bool ok = socket.connect(m_remoteIp, UploadPort, ConnectTimeoutMs) &&
+	return socket.connect(m_remoteIp, UploadPort, ConnectTimeoutMs) &&
 		socket.write(message.getData(), messageSize) == messageSize &&
 		socket.waitUntilReady(true, ResponseTimeoutMs) == 1 &&
 		socket.read(response, (int)sizeof(response), false) > 0;
-
-	m_songLoading &= ok;
-	return ok;
 }
 
 // The piano is asked to load one of its own songs by its path, the way the song
@@ -531,6 +595,15 @@ String PianoController::DecodeSongName(String rawValue)
 	// Windows <-> Unix compatibility
 	name = name.replaceCharacter('\\', File::getSeparatorChar())
 		.replaceCharacter('/', File::getSeparatorChar());
+
+	// a song uploaded over USB under the fixed name: the path of the uploaded file
+	{
+		const ScopedLock lock(m_stringLock);
+		if (m_uploadAliasName.isNotEmpty() && name == m_uploadAliasName)
+		{
+			name = m_uploadAliasPath;
+		}
+	}
 
 	return name;
 }
@@ -1277,6 +1350,11 @@ void PianoController::SetStringResonance(int stringResonance)
 void PianoController::SetKeyOffSampling(int keyOffSampling)
 {
 	m_pianoConnector->SendPianoMessage(PianoMessage(Action::Set, Property::KeyOffSampling, 0, keyOffSampling));
+}
+
+void PianoController::IncomingTransferMessage(const MidiMessage& message)
+{
+	m_sysExUploader->HandleMessage(message.getSysExData(), message.getSysExDataSize());
 }
 
 void PianoController::IncomingMidiMessage(const MidiMessage& message)
@@ -4081,15 +4159,16 @@ bool PianoController::LoadSongInternal(const File& file)
 		ok = UploadSong(file);
 		if (!ok && m_localPlaybackAvailable)
 		{
-			// the piano cannot be reached over the network: continue with ConPianist's
-			// own player until the next start (or until the connection settings change)
+			// the song could not be uploaded to the piano (over USB or the network): continue
+			// with ConPianist's own player until the next start (or until the connection
+			// settings change)
 			Logger::writeToLog("Song upload failed, switching to local playback");
 			m_networkPlaybackAvailable = false;
 			ApplyPlaybackSource(psLocal);
 			NotifyChanged(apPlaybackSource);
-			if (onNetworkPlaybackFailed)
+			if (onSongUploadFailed)
 			{
-				onNetworkPlaybackFailed();
+				onSongUploadFailed();
 			}
 			ok = LoadLocalSong(file);
 		}

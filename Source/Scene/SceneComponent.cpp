@@ -355,11 +355,12 @@ SceneComponent::SceneComponent (Settings& settings)
     		if (pianoKeyboardShared) midiDevice.Send(message); else pianoKeyboardPort.Send(message);
     	};
     midiDevice.onIncoming = [this](const MidiMessage& message) { pianoController.IncomingMidiDeviceMessage(message); };
-    pianoController.onNetworkPlaybackFailed = [this]()
+    pianoController.onSongUploadFailed = [this]()
     	{
     		networkReachable = false;
+    		usbUploadFailed = true;
     		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist",
-    			TRANS("The piano cannot be reached over the network. Playback continues via USB."));
+    			TRANS("The song could not be uploaded to the piano. Playback continues with ConPianist's own player."));
     	};
     settings.addChangeListener(this);
 	applySettings();
@@ -933,6 +934,7 @@ void SceneComponent::resetMidiConnector()
 	localMidiConnector.reset();
 
 	pianoController.SetRemoteIp(settings.pianoIp);
+	pianoController.SetUsbConnection(settings.midiPort != "");
 
 	if (settings.midiPort == "")
 	{
@@ -1062,14 +1064,15 @@ void SceneComponent::updatePianoKeyboardPort(bool reopen)
 }
 
 // Decides which player plays the songs, after the start and after the connection
-// settings were changed. The piano's own player (song uploaded over the network) is
-// preferred, because only it supports Stream Lights and Guide. With a network
-// connection it is the only choice; with a MIDI port (USB) it is used if the piano
-// can be reached over the network, otherwise ConPianist plays the songs itself.
+// settings were changed. The piano's own player is preferred, because only it supports
+// Stream Lights and Guide. With a network connection it is the only choice; with a MIDI
+// port (USB) the song is uploaded over USB (or over the network, if the piano does not
+// take it over USB and can be reached there), otherwise ConPianist plays it itself.
 void SceneComponent::updatePlaybackSource()
 {
 	networkCheckId++; // results of earlier checks are no longer relevant
 	networkReachable = true; // with a USB connection: assumed until the check is finished
+	usbUploadFailed = false;
 	pianoMissing = false;
 
 	if (settings.midiPort != "")
@@ -1097,6 +1100,7 @@ void SceneComponent::resetConnection()
 
 	networkCheckId++;
 	networkReachable = true; // until the check is finished
+	usbUploadFailed = false;
 	pianoMissing = false;
 	if (settings.midiPort != "")
 	{
@@ -1126,8 +1130,9 @@ void SceneComponent::recheckNetwork(Time curTime)
 void SceneComponent::updatePlaybackAvailability()
 {
 	const bool connected = pianoController.IsConnected();
-	const bool network = connected && networkReachable;
 	const bool usb = connected && settings.midiPort != "";
+	// the piano's own player: the song is uploaded over the network, or over USB
+	const bool network = connected && (networkReachable || (usb && !usbUploadFailed));
 	const bool device = midiDevice.IsOutputOpen();
 	const int availability = (network ? 1 : 0) + (usb ? 2 : 0) + (device ? 4 : 0);
 	if (availability != lastAvailability)

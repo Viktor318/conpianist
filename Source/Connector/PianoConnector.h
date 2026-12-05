@@ -34,6 +34,8 @@ public:
 		virtual ~Listener() {}
 		virtual void IncomingMidiMessage(const MidiMessage& message) = 0;
 		virtual void IncomingPianoMessage(const PianoMessage& message) = 0;
+		// A message of the song transfer protocol (upload over MIDI, see SysExSongUploader).
+		virtual void IncomingTransferMessage(const MidiMessage& message) {}
 	};
 
 	virtual ~PianoConnector() {}

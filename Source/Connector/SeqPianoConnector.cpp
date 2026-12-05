@@ -22,6 +22,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "SeqPianoConnector.h"
 #include "PianoMessage.h"
+#include "SysExSongUploader.h"
 
 // Sets the MIDI connector (or none: nullptr). Waits until a message that is being sent
 // to the previous connector is sent, so the previous connector can be deleted afterwards.
@@ -98,6 +99,15 @@ void SeqPianoConnector::SetPianoMessagesEnabled(bool enabled)
 void SeqPianoConnector::IncomingMidiMessage(const MidiMessage& message)
 {
 	PrintLog("RECEIVE", message);
+
+	// the answers of the song transfer have the CSP prefix too, but they are not piano
+	// messages: they go to the uploader and never confirm a message waiting in the queue
+	if (message.isSysEx() &&
+		SysExSongUploader::IsTransferMessage(message.getSysExData(), message.getSysExDataSize()))
+	{
+		m_listener->IncomingTransferMessage(message);
+		return;
+	}
 
 	if (message.isSysEx() &&
 		PianoMessage::IsCspMessage(message.getSysExData(), message.getSysExDataSize()))

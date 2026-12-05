@@ -4,6 +4,9 @@ Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az er
 
 ## 5.1.1 (fejlesztés alatt)
 
+### Új
+- **Dalfeltöltés USB-n: a zongora saját lejátszója hálózat nélkül is** (kísérleti, a próba még hátravan). USB-kapcsolatnál a program a dalt most rendszerüzenetekben (SysEx) tölti fel a zongorára, ahogy a Smart Pianist is teszi kábeles kapcsolatnál; eddig a zongora lejátszója csak akkor volt választható, ha a zongora a hálózaton is elérhető volt (Wi-Fi-adapterrel). Így USB-n is működik a Stream Lights és a Segéd, a saját MIDI-fájlokkal és a zongora beépített dalaival (például a Pop dalokkal) is. Ha a zongora a dalt USB-n nem fogadja el, a program a hálózati feltöltést próbálja, ha az sem megy, a saját lejátszójával játssza a dalt (a figyelmeztetés szövege ennek megfelelően változott). A feltöltés minden lépése a naplóba kerül.
+
 ### Változott
 - **Az OTS Link a program minden indításakor kikapcsolva indul**, és az állapotát a program nem menti; így az indításkor visszatöltött hangszíneket nem írja felül a gyári OTS (Viktor kérése, ahogy a Yamaha hangszereken is működik). Bekapcsoláskor azonnal behívja az éppen szóló Main szekció gyári OTS-ét, utána a szekció- és stílusváltáskor, valamint a zongora újracsatlakozásakor a megszokott módon. Eddig bekapcsolt OTS Linknél a program indításkor is behívta a gyári OTS-t.
 

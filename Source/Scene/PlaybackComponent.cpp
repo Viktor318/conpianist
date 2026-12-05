@@ -272,7 +272,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
     networkPlaybackButton.reset (new ToggleButton ("Network Playback Button"));
     addAndMakeVisible (networkPlaybackButton.get());
-    networkPlaybackButton->setTooltip (TRANS("The piano's own player plays the song, uploaded over the network (Stream Lights and Guide are available)"));
+    networkPlaybackButton->setTooltip (TRANS("The piano's own player plays the song, uploaded over USB or the network (Stream Lights and Guide are available)"));
     networkPlaybackButton->setButtonText (TRANS("Via Network"));
     networkPlaybackButton->setRadioGroupId (1);
     networkPlaybackButton->addListener (this);
@@ -1301,7 +1301,7 @@ BEGIN_JUCER_METADATA
          kerning="0.0" bold="0" italic="0" justification="33"/>
   <TOGGLEBUTTON name="Network Playback Button" id="8d3e6a4b2c1f5e70" memberName="networkPlaybackButton"
                 virtualName="" explicitFocusOrder="0" pos="10 206 268 24" posRelativeY="c7b94b60aa96c6e2"
-                tooltip="The piano's own player plays the song, uploaded over the network (Stream Lights and Guide are available)"
+                tooltip="The piano's own player plays the song, uploaded over USB or the network (Stream Lights and Guide are available)"
                 buttonText="Via Network" connectedEdges="0" needsCallback="1"
                 radioGroupId="1" state="1"/>
   <TOGGLEBUTTON name="USB Playback Button" id="e27c9b58f4a0d613" memberName="usbPlaybackButton"

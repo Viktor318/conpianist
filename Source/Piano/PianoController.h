@@ -29,6 +29,8 @@
 
 #include <atomic>
 
+class SysExSongUploader;
+
 class PianoController : public PianoConnector::Listener
 {
 public:
@@ -217,6 +219,9 @@ public:
 	void AddListener(Listener* listener);
 	void RemoveListener(Listener* listener);
 	void SetRemoteIp(const String& remoteIp) { m_remoteIp = remoteIp; }
+	// The piano is connected over its MIDI port (USB): songs are uploaded in system
+	// exclusive messages, with the network upload as a fallback.
+	void SetUsbConnection(bool usb) { m_usbConnection = usb; }
 	const String& GetRemoteIp() { return m_remoteIp; }
 	void Connect();
 	void Disconnect();
@@ -231,7 +236,7 @@ public:
 	// after the program is closed. Returns true if the stop message was sent.
 	bool StopPianoSongOnExit();
 	// Playback source:
-	// - psPiano: the piano's own player (the song is uploaded over the network,
+	// - psPiano: the piano's own player (the song is uploaded over USB or the network,
 	//   Stream Lights and Guide work),
 	// - psLocal: ConPianist's own player, sending to the piano's MIDI port (USB),
 	// - psMidiDevice: ConPianist's own player, sending to another MIDI device (MIDI Out,
@@ -481,9 +486,9 @@ public:
 	void SuspendOtsLink(int milliseconds) { m_otsLinkSuspendedUntil = Time::getMillisecondCounter() + (uint32)milliseconds; }
 	bool IsOtsLinkSuspended() const { return (int32)(m_otsLinkSuspendedUntil - Time::getMillisecondCounter()) > 0; }
 	bool TakeSkipRegistrationMemory() { const bool skip = m_skipRegistrationMemory; m_skipRegistrationMemory = false; return skip; }
-	// Called (on the message thread) when the piano could not be reached over the
-	// network and playback switched to ConPianist's own player.
-	std::function<void()> onNetworkPlaybackFailed;
+	// Called (on the message thread) when a song could not be uploaded to the piano
+	// (over USB or the network) and playback switched to ConPianist's own player.
+	std::function<void()> onSongUploadFailed;
 	// The MIDI file of a song that is not a file (one of the piano's own songs, by the name
 	// the piano reports), for the other player when the player is switched; a non-existing
 	// file if there is none.
@@ -493,7 +498,7 @@ public:
 	std::function<String(const File& file)> findPianoSong;
 	void InitEvents();
 	bool UploadSong(const File& file);
-	// Loads one of the piano's own songs by its path (PRESET:/SONG/...); network playback only.
+	// Loads one of the piano's own songs by its path (PRESET:/SONG/...); the piano's player only.
 	bool LoadPresetSong(const String& path);
 	void ResetSong();
 	void Play();
@@ -632,9 +637,20 @@ public:
 	void SendMidiMessage(const MidiMessage& message);
 	void IncomingMidiMessage(const MidiMessage& message) override;
 	void IncomingPianoMessage(const PianoMessage& message) override;
+	void IncomingTransferMessage(const MidiMessage& message) override;
 
 private:
-	PianoConnector* m_pianoConnector;
+	PianoConnector* m_pianoConnector = nullptr;
+	std::unique_ptr<SysExSongUploader> m_sysExUploader;
+	bool m_usbConnection = false;
+	// If the piano took an upload over USB only under the fixed name of the Smart Pianist,
+	// the name it reports is turned back into the path of the uploaded file. m_stringLock.
+	String m_uploadAliasName;
+	String m_uploadAliasPath;
+	// The name of a file on the piano: "EXTERNAL:" and the path, at most 255 bytes.
+	static String UploadName(const File& file);
+	bool UploadSongSysEx(const MemoryBlock& data, const String& name, const File& file);
+	bool UploadSongNetwork(const MemoryBlock& data, const String& name);
 	// Notifications come from several threads (piano messages, the local player, the UI),
 	// while the UI adds and removes listeners: the list is locked while it is used, so a
 	// listener cannot be removed (and deleted) while it is being notified.

@@ -218,6 +218,9 @@ private:
 	const static int PianoMissingDelayUsbMs = 1500;
 	const static int PianoMissingDelayNetworkMs = 5000;
 	bool networkReachable = true;  // result of the last network check (USB connection)
+	// a song could not be uploaded over USB (and not over the network either): the piano's
+	// player is not offered over USB until the connection is set up again
+	bool usbUploadFailed = false;
 	bool pianoMissing = false;
 	Time pianoMissingSince;
 	bool noMidiOutMessageShown = false;
