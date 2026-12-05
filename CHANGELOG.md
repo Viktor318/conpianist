@@ -21,6 +21,11 @@ Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az er
 - **A lejátszók új neve a bal panel Lejátszás részében:** „A zongora lejátszója” (eddig: Hálózaton keresztül), „Saját lejátszó a zongorán” (eddig: USB-n keresztül), „Saját lejátszó MIDI-eszközön” (eddig: MIDI-eszközön keresztül). A súgók megmondják, hogy a Stream Lights és a Segéd csak a zongora lejátszójával működik, a Sebesség csak a saját lejátszóval állítható; a Dalválasztó és a Sebesség szövegei is az új neveket használják.
 - **Az OTS Link a program minden indításakor kikapcsolva indul**, és az állapotát a program nem menti; így az indításkor visszatöltött hangszíneket nem írja felül a gyári OTS (Viktor kérése, ahogy a Yamaha hangszereken is működik). Bekapcsoláskor azonnal behívja az éppen szóló Main szekció gyári OTS-ét, utána a szekció- és stílusváltáskor, valamint a zongora újracsatlakozásakor a megszokott módon. Eddig bekapcsolt OTS Linknél a program indításkor is behívta a gyári OTS-t.
 
+- **PDF-kotta: világosabb ütemkiemelés.** Az éppen szóló ütem halvány égszínkék kitöltést és keretet kap (eddig sötétebb kéket), így a kottajelek jobban látszanak alatta.
+### Javítva
+- **Saját lejátszó: a dal az első ütemétől számoz, ahogy a zongora.** A program a dalfájl elején csak a hang nélküli beállító ütemet hagyja ki, a többi üres ütemet lejátssza; eddig az első hangig minden üres ütemet kihagyott, a Bonus dalok beállító ütemét pedig (nincs a végén tempójel) nem ismerte fel. Ezért a saját lejátszóval 28 dalban egy ütemmel elcsúszott a PDF-kotta kiemelése, és vele az ismétlések, az A–B jelek és a kattintásos ugrás: 13 dalban az 50 Classicsból (például Classic21 Prelude: a kiemelés egy ütemmel lemaradt) és 15 Bonus dalban (például Boléro). A 383 PDF-kottás dal mindegyikén ellenőrizve, amelyiknél a MIDI és a Yamaha-kotta adatai egyeznek.
+- **MusicXML-kotta: a kotta elején vár a vonal, amíg a dal üres bevezető ütemei szólnak.** A 13 érintett Classics-dal MusicXML-kottájából hiányzik az üres bevezető ütem; a vonal eddig a zongora lejátszójával egy ütemmel lemaradt. A program a dal MIDI-fájljából ismeri fel ezeket az ütemeket (ugyanúgy, mint az előkés bevezető ütemet); ha a kotta maga is üres ütemekkel kezdődik, azokat a kottáéinak veszi.
+
 ## 5.1 (fork) – 2026. december 2.
 
 ### Új

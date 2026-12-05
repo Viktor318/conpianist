@@ -31,8 +31,8 @@
 //
 // Positions are 1-based (measure 1, beat 1 is the start of the song), the same way
 // the piano reports them, so the rest of the program can use them unchanged.
-// The empty measures at the beginning of Yamaha's song files are not measures of the
-// song (see LeadInTicks): measure 1 is the measure of the first note, as on the piano.
+// The setup measure at the beginning of Yamaha's song files is not a measure of the song
+// (see LeadInTicks): measure 1 is the measure after it, as on the piano.
 //
 // Setup events (program changes, controllers etc. before the first note of a channel)
 // are sent once when the song is loaded and never again. This way voices chosen by the
@@ -72,22 +72,25 @@ public:
 	// extra chunks besides the tracks (e.g. the XF chunks XFIH and XFKM after the track
 	// of the piano's Lesson songs), which JUCE rejects: those chunks are left out.
 	static bool ReadMidiFile(InputStream& stream, MidiFile& midiFile);
-	// The length (in ticks) of the empty measures at the beginning of a song file of Yamaha,
-	// or 0 if the file is not such a file. Such a file begins with a setup measure without
-	// notes (GM/XG reset, voices, volumes, XF data), and the song's own tempo and time
-	// signature stand at the beginning of the second measure; some songs have more empty
-	// measures after it. The piano begins its own copy of the song with the measure of the
-	// first note (a measure beginning with a rest, e.g. before a pickup, is played whole),
-	// and so does the score. The player leaves these measures out too (see Load): the
-	// positions of the two players are the same, and the score of the song fits both.
+	// The length (in ticks) of the setup measure at the beginning of a song file, or 0 if
+	// the file has none. A song file of Yamaha begins with a measure without notes (GM/XG
+	// reset, voices, volumes, XF data); the piano leaves out the first measure of a file if
+	// there is no note in it, but plays every empty measure after it (e.g. an empty
+	// measure before the first note, which the score of the song does not have; see
+	// ScoreComponent, lead measures). The tempo and the time signature do not matter: in the
+	// files of the Bonus Songs the tempo stands at the beginning of the setup measure. The
+	// player leaves this measure out too (see Load): the positions of the two players are
+	// the same, and the Yamaha score data (JSON) of the song fits both. Checked on the 383
+	// songs of the PDF scores: the song begins there in every song whose files agree.
 	static int LeadInTicks(const MidiFile& midiFile);
 
-	// The place of the first note of a song file in its measure (the first measure of the
-	// song, see LeadInTicks): how far it is from the beginning of the measure and from its
-	// end, in quarter notes. False if the file cannot be read or there is no note in it.
+	// The place of the first note of a song file: its measure (0-based, counted from the
+	// beginning of the song, see LeadInTicks; more than 0 if empty measures stand before
+	// it), and how far it is from the beginning of its measure and from its end, in quarter
+	// notes. False if the file cannot be read or there is no note in it.
 	// A song beginning with grace notes has a measure of its own for them: the grace notes
 	// sound at its very end, before the first beat of the first measure of the score.
-	static bool FirstNotePlace(const File& file, double& fromStart, double& toEnd);
+	static bool FirstNotePlace(const File& file, double& fromStart, double& toEnd, int& measure);
 
 	LocalSongPlayer() { ResetMixer(); }
 	~LocalSongPlayer() override;

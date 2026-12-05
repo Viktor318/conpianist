@@ -99,12 +99,10 @@ int LocalSongPlayer::LeadInTicks(const MidiFile& midiFile)
 		return 0;
 	}
 
-	// the time signatures, the first note, and what stands at the end of the first measure
-	// (4/4 unless the file begins with another time signature)
-	struct Signature { int tick; int measureTicks; };
-	std::vector<Signature> signatures;
-	std::vector<int> tempoTicks;
+	// the first note, and the time signature at the beginning of the file (4/4 unless the
+	// file says otherwise)
 	int firstNoteTick = std::numeric_limits<int>::max();
+	int setupTicks = ticksPerQuarter * 4;
 	for (int t = 0; t < midiFile.getNumTracks(); t++)
 	{
 		const MidiMessageSequence* track = midiFile.getTrack(t);
@@ -116,56 +114,28 @@ int LocalSongPlayer::LeadInTicks(const MidiFile& midiFile)
 			{
 				firstNoteTick = std::min(firstNoteTick, tick);
 			}
-			else if (msg.isTimeSignatureMetaEvent())
+			else if (msg.isTimeSignatureMetaEvent() && tick == 0)
 			{
 				int numerator, denominator;
 				msg.getTimeSignatureInfo(numerator, denominator);
-				signatures.push_back({tick, std::max(1, numerator) * std::max(1, ticksPerQuarter * 4 / std::max(1, denominator))});
-			}
-			else if (msg.isTempoMetaEvent())
-			{
-				tempoTicks.push_back(tick);
+				setupTicks = std::max(1, numerator) * std::max(1, ticksPerQuarter * 4 / std::max(1, denominator));
 			}
 		}
 	}
-	std::stable_sort(signatures.begin(), signatures.end(),
-		[](const Signature& a, const Signature& b) { return a.tick < b.tick; });
-	auto measureTicksAt = [&](int tick)
-	{
-		int measureTicks = ticksPerQuarter * 4;
-		for (const Signature& signature : signatures)
-		{
-			if (signature.tick <= tick)
-			{
-				measureTicks = signature.measureTicks;
-			}
-		}
-		return measureTicks;
-	};
-
-	// the setup measure: no note in it, the tempo and the time signature of the song at its end
-	const int setupTicks = measureTicksAt(0);
-	const bool tempo = std::find(tempoTicks.begin(), tempoTicks.end(), setupTicks) != tempoTicks.end();
-	const bool signature = std::any_of(signatures.begin(), signatures.end(),
-		[&](const Signature& s) { return s.tick == setupTicks; });
-	if (firstNoteTick == std::numeric_limits<int>::max() || firstNoteTick < setupTicks || !tempo || !signature)
+	// the first measure without a note: the setup measure (only this one; an empty measure
+	// after it is a measure of the song, as on the piano)
+	if (firstNoteTick == std::numeric_limits<int>::max() || firstNoteTick < setupTicks)
 	{
 		return 0;
 	}
-
-	// the empty measures after it, up to the measure of the first note
-	int leadIn = setupTicks;
-	while (leadIn + measureTicksAt(leadIn) <= firstNoteTick)
-	{
-		leadIn += measureTicksAt(leadIn);
-	}
-	return leadIn;
+	return setupTicks;
 }
 
-bool LocalSongPlayer::FirstNotePlace(const File& file, double& fromStart, double& toEnd)
+bool LocalSongPlayer::FirstNotePlace(const File& file, double& fromStart, double& toEnd, int& measure)
 {
 	fromStart = 0.0;
 	toEnd = 0.0;
+	measure = 0;
 	FileInputStream stream(file);
 	MidiFile midiFile;
 	if (!stream.openedOk() || !ReadMidiFile(stream, midiFile))
@@ -220,12 +190,13 @@ bool LocalSongPlayer::FirstNotePlace(const File& file, double& fromStart, double
 		return measureTicks;
 	};
 
-	// the measure of the first note: the measures are counted from the end of the empty
-	// measures left out (from the beginning of the file if there are none)
+	// the measure of the first note: the measures are counted from the end of the setup
+	// measure left out (from the beginning of the file if there is none)
 	int measureStart = LeadInTicks(midiFile);
 	while (measureStart + measureTicksAt(measureStart) <= firstNoteTick)
 	{
 		measureStart += measureTicksAt(measureStart);
+		measure++;
 	}
 	fromStart = (double)(firstNoteTick - measureStart) / ticksPerQuarter;
 	toEnd = (double)(measureStart + measureTicksAt(measureStart) - firstNoteTick) / ticksPerQuarter;
@@ -248,10 +219,10 @@ bool LocalSongPlayer::Load(const File& file)
 		return false;
 	}
 
-	// The empty measures at the beginning of a song file of Yamaha are left out: their
-	// messages are sent at the beginning of the song, everything else comes earlier by
-	// their length (the last tempo and time signature in them are those of the beginning
-	// of the song).
+	// The setup measure at the beginning of a song file is left out (see LeadInTicks): its
+	// messages are sent at the beginning of the song, everything else comes earlier by its
+	// length (the last tempo and time signature in it are those of the beginning of the
+	// song).
 	const int leadInTicks = LeadInTicks(midiFile);
 
 	Unload();

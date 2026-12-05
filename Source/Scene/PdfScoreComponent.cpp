@@ -29,8 +29,8 @@ namespace
 	const Colour PageBorderColour(0xff4e5b62);
 	const Colour TextColour(167, 172, 176);
 	const Colour ErrorColour(230, 120, 90);
-	const Colour MeasureFillColour(0x33378add);  // the measure being played
-	const Colour MeasureLineColour(0x99185fa5);
+	const Colour MeasureFillColour(0x4db5d4f4);  // the measure being played (a light sky blue)
+	const Colour MeasureLineColour(0x9985b7eb);
 	const Colour BeatLineColour(0xffd85a30);     // the beat being played
 	const Colour MarkColour(0xff1d9e75);         // the A–B marks
 	const Colour ScrollTrackColour(0xff4e5b62);  // zoomed in: where the view is in the score
