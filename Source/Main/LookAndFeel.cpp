@@ -184,12 +184,21 @@ void ::LookAndFeel::drawTickBox(Graphics& gr, Component& component, float x, flo
 // On the iPad the tool windows (OTS, Accompaniment, Recording...) are always on top, which
 // puts them above every other window there: a message box or question would be hidden
 // behind them, and the program would look frozen (it waits for the answer). The message
-// boxes are put on the same level then, above the windows already open.
+// boxes are put on the same level then, above the windows already open. It is done once the
+// box is shown: right after this function JUCE sets the level again from
+// WindowUtils::areThereAnyAlwaysOnTopWindows(), which is always false on iOS.
 auto ::LookAndFeel::createAlertWindowForOptions(const MessageBoxOptions& options) -> std::unique_ptr<AlertWindow>
 {
 	std::unique_ptr<AlertWindow> window = LookAndFeel_V4::createAlertWindowForOptions(options);
 #if JUCE_IOS
-	window->setAlwaysOnTop(true);
+	MessageManager::callAsync([alert = Component::SafePointer<AlertWindow>(window.get())]
+	{
+		if (alert != nullptr)
+		{
+			alert->setAlwaysOnTop(true);
+			alert->toFront(true);
+		}
+	});
 #endif
 	return window;
 }
