@@ -36,10 +36,13 @@ int WheelSteps(const MouseWheelDetails& details, float& rest)
 	{
 		return 0;
 	}
-	// a notch of a mouse wheel is about 0.1 or more; a touchpad sends smaller steps
+	// One step a notch of a mouse wheel. On Windows JUCE gives the same delta for a notch
+	// whatever the number of lines set in Windows (120 / 2 / 256); a touchpad sends smaller
+	// deltas: they are added up, a notch's worth makes a step.
+	const float Notch = 120.0f * 0.5f / 256.0f;
 	rest += details.deltaY;
-	const int steps = (int)(rest / 0.1f);
-	rest -= (float)steps * 0.1f;
+	const int steps = (int)(rest / Notch);
+	rest -= (float)steps * Notch;
 	return jlimit(-3, 3, steps);
 }
 

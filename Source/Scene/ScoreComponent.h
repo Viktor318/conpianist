@@ -28,6 +28,11 @@ class ScoreComponent : public Component
 public:
 	static ScoreComponent* Create(Settings& settings, PianoController& pianoController);
 
+	// The zoom and navigation keys of the score shown (MusicXML or PDF), also when the score
+	// does not have the keyboard focus (the main window passes them on while the Score tab is
+	// shown). Returns true if the key was used.
+	virtual bool HandleKey(const KeyPress&) { return false; }
+
 	// A score is drawn by a separate process before it is shown (so a faulty score cannot
 	// freeze or crash the program): the program is started with this argument, the path of
 	// the score and the path of a result file. CheckScoreFile does the drawing in that

@@ -100,6 +100,7 @@ public:
 	void mouseDoubleClick(const MouseEvent& event) override;
 	void mouseWheelMove(const MouseEvent& event, const MouseWheelDetails& details) override;
 	bool keyPressed(const KeyPress& key) override;
+	bool HandleKey(const KeyPress& key) override;
     void buttonClicked (Button* buttonThatWasClicked) override;
 
 	void PianoStateChanged(PianoController::Aspect aspect, PianoController::Channel channel) override;
@@ -2955,7 +2956,51 @@ bool LomseScoreComponent::keyPressed(const KeyPress& key)
 		case ScoreZoom::Key::none:
 			break;
 	}
+	// the navigation keys, as in the PDF view (a key not used there comes here, to its parent)
+	if (pdfView->isVisible() || !m_presenter || !m_image)
+	{
+		return false;
+	}
+	SpInteractor interactor = m_presenter->get_interactor(0).lock();
+	Pixels x = 0, y = 0;
+	interactor->get_viewport(&x, &y);
+	const int page = roundToInt(float(m_image->getHeight()) * 0.9f);
+	const int line = roundToInt(60.0f * m_scale); // a notch of the mouse wheel
+	if (key == KeyPress::pageDownKey || key == KeyPress::rightKey)
+	{
+		SetViewport(int(y) + page);
+		return true;
+	}
+	if (key == KeyPress::pageUpKey || key == KeyPress::leftKey)
+	{
+		SetViewport(int(y) - page);
+		return true;
+	}
+	if (key == KeyPress::downKey || key == KeyPress::upKey)
+	{
+		SetViewport(int(y) + (key == KeyPress::downKey ? line : -line));
+		return true;
+	}
+	if (key == KeyPress::homeKey)
+	{
+		SetViewport(0);
+		return true;
+	}
+	if (key == KeyPress::endKey)
+	{
+		SetViewport(std::numeric_limits<int>::max() / 2); // limited to the end of the score
+		return true;
+	}
 	return false;
+}
+
+bool LomseScoreComponent::HandleKey(const KeyPress& key)
+{
+	if (!isVisible())
+	{
+		return false;
+	}
+	return pdfView->isVisible() ? pdfView->keyPressed(key) : keyPressed(key);
 }
 
 // Zooms in (+) or out (-) by steps of ScoreZoom::Step, from the zoom shown (it can be between

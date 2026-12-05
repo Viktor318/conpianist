@@ -173,6 +173,9 @@ private:
     ShortcutKeys shortcutKeys;
     Component::SafePointer<Component> shortcutMainWindow; // the main window it was added to
     void addShortcutKeys(Component& window) { window.addKeyListener(&shortcutKeys); }
+    // the zoom and navigation keys of the score, only in the main window, while the Score
+    // tab is shown (also when the score does not have the keyboard focus)
+    ShortcutKeys scoreKeys;
     // the audio input shared by the Recording and the Audio Interface window; created when
     // one of them is first opened (before the windows, so it is deleted after them)
     std::unique_ptr<AudioRecorder> audioRecorder;

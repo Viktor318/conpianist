@@ -522,6 +522,15 @@ SceneComponent::SceneComponent (Settings& settings)
 				dynamic_cast<AccompanimentComponent*>(accompanimentWindow->getContentComponent()) : nullptr;
 			return content != nullptr && content->HandleShortcut(key);
 		};
+	scoreKeys.handler = [this](const KeyPress& key)
+		{
+			// not while a text is typed (e.g. a name in the main window)
+			if (dynamic_cast<TextEditor*>(Component::getCurrentlyFocusedComponent()) != nullptr)
+			{
+				return false;
+			}
+			return scoreComponent != nullptr && scoreComponent->isVisible() && scoreComponent->HandleKey(key);
+		};
 	// the Accompaniment window (not shown) holds the OTS: OTS Link works from the start.
 	// By then this component is in the main window: the shortcuts are added to that too.
 	GuiHelper::CallAsync(this, [this]()
@@ -531,6 +540,7 @@ SceneComponent::SceneComponent (Settings& settings)
 			if (mainWindow != this && shortcutMainWindow == nullptr)
 			{
 				addShortcutKeys(*mainWindow);
+				mainWindow->addKeyListener(&scoreKeys);
 				shortcutMainWindow = mainWindow;
 			}
 		});
@@ -582,6 +592,7 @@ SceneComponent::~SceneComponent()
     if (shortcutMainWindow != nullptr)
     {
         shortcutMainWindow->removeKeyListener(&shortcutKeys);
+        shortcutMainWindow->removeKeyListener(&scoreKeys);
     }
     // the steps of the exit are logged with their time, to find a slow one
     const uint32 exitStart = Time::getMillisecondCounter();
