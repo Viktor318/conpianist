@@ -45,7 +45,7 @@ countries: hu
 "REGISTRATION MEMORY" = "REGISZTRÁCIÓS MEMÓRIA"
 "Load Piano State" = "Zongoraállapot betöltése"
 "Save Piano State" = "Zongoraállapot mentése"
-"LANGUAGE" = "NYELV / LANGUAGE"
+"Language" = "Nyelv / Language"
 "ABOUT" = "NÉVJEGY"
 "Version:" = "Verzió:"
 "Homepage" = "Honlap"
@@ -211,7 +211,7 @@ countries: hu
 "The virtual keyboard and MIDI In 2 sound with the piano's own voices (Voice tab settings); needs the USB connection" = "A virtuális billentyűzet és a MIDI In 2 a zongora saját hangján szól (a Hangszín fül beállításaival); USB-kapcsolat szükséges"
 "Mixer channels" = "Keverő csatornái"
 "The virtual keyboard and MIDI In 2 sound on the Mixer channels chosen for Live Play" = "A virtuális billentyűzet és a MIDI In 2 a Keverőben élő játékra kiválasztott csatornákon szól"
-"About ConPianist..." = "A programról…"
+"About ConPianist" = "A programról"
 
 // Felvétel ablak
 "Recording" = "Felvétel"

@@ -926,14 +926,18 @@ void SceneComponent::showMenu()
 		exportMenu.addSubMenu(TRANS("Save a folder from the piano"), folders, canDownload);
 	}
 	menu.addSubMenu(TRANS("Export"), exportMenu, pianoController.IsConnected() && !networkConnection);
-	menu.addSectionHeader(TRANS("LANGUAGE"));
-	// language names are intentionally not translated: each is shown in its own language
-	menu.addItem(201, "English", true, settings.GetEffectiveLanguage() == "en");
-	menu.addItem(202, "Magyar", true, settings.GetEffectiveLanguage() == "hu");
+	menu.addSeparator();
+	// the languages in a submenu; its name is in both languages in Hungarian ("Nyelv /
+	// Language"), so it can be found in either. The language names are intentionally not
+	// translated: each is shown in its own language.
+	PopupMenu languageMenu;
+	languageMenu.addItem(201, "English", true, settings.GetEffectiveLanguage() == "en");
+	languageMenu.addItem(202, "Magyar", true, settings.GetEffectiveLanguage() == "hu");
+	menu.addSubMenu(TRANS("Language"), languageMenu);
 	menu.addSectionHeader(TRANS("ABOUT"));
 	menu.addItem(998, TRANS("Version:") + " \t" + JUCEApplication::getInstance()->getApplicationVersion(), false, false);
 	menu.addItem(999, TRANS("Homepage"));
-	menu.addItem(997, TRANS("About ConPianist..."));
+	menu.addItem(997, TRANS("About ConPianist"));
 #if JUCE_IOS
 	// the iPad has no close button: the way out that asks about an unsaved recording and
 	// waits for the audio to be saved, like the close button on the computer (closing the
@@ -1891,7 +1895,7 @@ void SceneComponent::loadState()
     	});
 }
 
-// Main menu "About ConPianist...": the purpose and the main functions of the program,
+// Main menu "About ConPianist": the purpose and the main functions of the program,
 // its authors and license, in the language of the user interface.
 void SceneComponent::showAbout()
 {
