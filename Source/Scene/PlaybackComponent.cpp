@@ -148,7 +148,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
     guideButton.reset (new ImageButton ("Guide Button"));
     addAndMakeVisible (guideButton.get());
-    guideButton->setTooltip (TRANS("Guide mode (wait for note)"));
+    guideButton->setTooltip (TRANS("Guide mode (wait for note; only with the piano's own player)"));
     guideButton->setButtonText (TRANS("Guide"));
     guideButton->addListener (this);
 
@@ -168,7 +168,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
                            Image(), 1.000f, Colour (0x00000000));
     lightsButton.reset (new ImageButton ("Lights Button"));
     addAndMakeVisible (lightsButton.get());
-    lightsButton->setTooltip (TRANS("Stream lights on/off"));
+    lightsButton->setTooltip (TRANS("Stream lights on/off (only with the piano's own player)"));
     lightsButton->setButtonText (TRANS("Lights"));
     lightsButton->addListener (this);
 
@@ -272,22 +272,22 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
     networkPlaybackButton.reset (new ToggleButton ("Network Playback Button"));
     addAndMakeVisible (networkPlaybackButton.get());
-    networkPlaybackButton->setTooltip (TRANS("The piano's own player plays the song, uploaded over USB or the network (Stream Lights and Guide are available)"));
-    networkPlaybackButton->setButtonText (TRANS("Via Network"));
+    networkPlaybackButton->setTooltip (TRANS("The piano's own player plays the song (uploaded over USB or the network). Stream Lights and Guide work only with it; the speed cannot be set here."));
+    networkPlaybackButton->setButtonText (TRANS("Piano's own player"));
     networkPlaybackButton->setRadioGroupId (1);
     networkPlaybackButton->addListener (this);
 
     usbPlaybackButton.reset (new ToggleButton ("USB Playback Button"));
     addAndMakeVisible (usbPlaybackButton.get());
-    usbPlaybackButton->setTooltip (TRANS("ConPianist plays the song itself over the MIDI port (USB)"));
-    usbPlaybackButton->setButtonText (TRANS("Via USB"));
+    usbPlaybackButton->setTooltip (TRANS("ConPianist's own player plays the song with the piano's sound (USB). Stream Lights and Guide do not work here."));
+    usbPlaybackButton->setButtonText (TRANS("Own player on the piano"));
     usbPlaybackButton->setRadioGroupId (1);
     usbPlaybackButton->addListener (this);
 
     midiDevicePlaybackButton.reset (new ToggleButton ("MIDI Device Playback Button"));
     addAndMakeVisible (midiDevicePlaybackButton.get());
-    midiDevicePlaybackButton->setTooltip (TRANS("ConPianist plays the song itself on the MIDI device (MIDI Out in the Connection Settings)"));
-    midiDevicePlaybackButton->setButtonText (TRANS("Via MIDI Device"));
+    midiDevicePlaybackButton->setTooltip (TRANS("ConPianist's own player plays the song on the MIDI device (MIDI Out in the Connection Settings). Stream Lights and Guide do not work here."));
+    midiDevicePlaybackButton->setButtonText (TRANS("Own player on MIDI device"));
     midiDevicePlaybackButton->setRadioGroupId (1);
     midiDevicePlaybackButton->addListener (this);
 
@@ -324,7 +324,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
 
     //[Constructor] You can add your own custom stuff here..
-    const String speedTip = TRANS("Speed of the playback via USB or MIDI device compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%");
+    const String speedTip = TRANS("Speed of the own player (on the piano or on a MIDI device) compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%");
     speedTitleLabel.setText(TRANS("Speed"), NotificationType::dontSendNotification);
     speedTitleLabel.setFont(Font(15.00f, Font::plain));
     speedTitleLabel.setJustificationType(Justification::centredLeft);
@@ -1220,7 +1220,7 @@ BEGIN_JUCER_METADATA
               needsCallback="1" radioGroupId="0"/>
   <IMAGEBUTTON name="Guide Button" id="21ab7b81d08c0a5a" memberName="guideButton"
                virtualName="" explicitFocusOrder="0" pos="193 60 40 28" posRelativeX="c7b94b60aa96c6e2"
-               posRelativeY="c7b94b60aa96c6e2" tooltip="Guide mode (wait for note)"
+               posRelativeY="c7b94b60aa96c6e2" tooltip="Guide mode (wait for note; only with the piano's own player)"
                buttonText="Guide" connectedEdges="0" needsCallback="1" radioGroupId="0"
                keepProportions="1" resourceNormal="BinaryData::buttonguide_png"
                opacityNormal="1.0" colourNormal="0" resourceOver="" opacityOver="0.75"
@@ -1234,7 +1234,7 @@ BEGIN_JUCER_METADATA
                resourceDown="" opacityDown="1.0" colourDown="0"/>
   <IMAGEBUTTON name="Lights Button" id="ca510a4be11fdde2" memberName="lightsButton"
                virtualName="" explicitFocusOrder="0" pos="238 60 40 28" posRelativeX="c7b94b60aa96c6e2"
-               posRelativeY="c7b94b60aa96c6e2" tooltip="Stream lights on/off"
+               posRelativeY="c7b94b60aa96c6e2" tooltip="Stream lights on/off (only with the piano's own player)"
                buttonText="Lights" connectedEdges="0" needsCallback="1" radioGroupId="0"
                keepProportions="1" resourceNormal="BinaryData::buttonlights_png"
                opacityNormal="1.0" colourNormal="0" resourceOver="" opacityOver="0.75"
@@ -1301,18 +1301,18 @@ BEGIN_JUCER_METADATA
          kerning="0.0" bold="0" italic="0" justification="33"/>
   <TOGGLEBUTTON name="Network Playback Button" id="8d3e6a4b2c1f5e70" memberName="networkPlaybackButton"
                 virtualName="" explicitFocusOrder="0" pos="10 206 268 24" posRelativeY="c7b94b60aa96c6e2"
-                tooltip="The piano's own player plays the song, uploaded over USB or the network (Stream Lights and Guide are available)"
-                buttonText="Via Network" connectedEdges="0" needsCallback="1"
+                tooltip="The piano's own player plays the song (uploaded over USB or the network). Stream Lights and Guide work only with it; the speed cannot be set here."
+                buttonText="Piano's own player" connectedEdges="0" needsCallback="1"
                 radioGroupId="1" state="1"/>
   <TOGGLEBUTTON name="USB Playback Button" id="e27c9b58f4a0d613" memberName="usbPlaybackButton"
                 virtualName="" explicitFocusOrder="0" pos="10 230 268 24" posRelativeY="c7b94b60aa96c6e2"
-                tooltip="ConPianist plays the song itself over the MIDI port (USB)"
-                buttonText="Via USB" connectedEdges="0" needsCallback="1" radioGroupId="1"
+                tooltip="ConPianist's own player plays the song with the piano's sound (USB). Stream Lights and Guide do not work here."
+                buttonText="Own player on the piano" connectedEdges="0" needsCallback="1" radioGroupId="1"
                 state="0"/>
   <TOGGLEBUTTON name="MIDI Device Playback Button" id="4c9a7e21b6d05f38" memberName="midiDevicePlaybackButton"
                 virtualName="" explicitFocusOrder="0" pos="10 254 268 24" posRelativeY="c7b94b60aa96c6e2"
-                tooltip="ConPianist plays the song itself on the MIDI device (MIDI Out in the Connection Settings)"
-                buttonText="Via MIDI Device" connectedEdges="0" needsCallback="1"
+                tooltip="ConPianist's own player plays the song on the MIDI device (MIDI Out in the Connection Settings). Stream Lights and Guide do not work here."
+                buttonText="Own player on MIDI device" connectedEdges="0" needsCallback="1"
                 radioGroupId="1" state="0"/>
 </JUCER_COMPONENT>
 

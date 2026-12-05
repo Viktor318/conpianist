@@ -220,7 +220,7 @@ public:
 	void RemoveListener(Listener* listener);
 	void SetRemoteIp(const String& remoteIp) { m_remoteIp = remoteIp; }
 	// The piano is connected over its MIDI port (USB): songs are uploaded in system
-	// exclusive messages, with the network upload as a fallback.
+	// exclusive messages (over the network: over TCP).
 	void SetUsbConnection(bool usb) { m_usbConnection = usb; }
 	const String& GetRemoteIp() { return m_remoteIp; }
 	void Connect();
@@ -486,8 +486,8 @@ public:
 	void SuspendOtsLink(int milliseconds) { m_otsLinkSuspendedUntil = Time::getMillisecondCounter() + (uint32)milliseconds; }
 	bool IsOtsLinkSuspended() const { return (int32)(m_otsLinkSuspendedUntil - Time::getMillisecondCounter()) > 0; }
 	bool TakeSkipRegistrationMemory() { const bool skip = m_skipRegistrationMemory; m_skipRegistrationMemory = false; return skip; }
-	// Called (on the message thread) when a song could not be uploaded to the piano
-	// (over USB or the network) and playback switched to ConPianist's own player.
+	// Called (on the message thread) when a song could not be uploaded to the piano over
+	// USB and playback switched to ConPianist's own player.
 	std::function<void()> onSongUploadFailed;
 	// The MIDI file of a song that is not a file (one of the piano's own songs, by the name
 	// the piano reports), for the other player when the player is switched; a non-existing

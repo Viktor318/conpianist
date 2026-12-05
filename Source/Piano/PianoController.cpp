@@ -465,13 +465,8 @@ bool PianoController::UploadSong(const File& file)
 	m_songLoading = true;
 	ClearSentSongVoices(); // the new song sets its own voices
 
-	// over USB the song goes in system exclusive messages; if the piano does not take it
-	// that way, the network upload is tried (the piano may be reachable over Wi-Fi too)
-	bool ok = m_usbConnection && UploadSongSysEx(data, name, file);
-	if (!ok)
-	{
-		ok = UploadSongNetwork(data, name);
-	}
+	// over USB the song goes in system exclusive messages, over the network over TCP
+	const bool ok = m_usbConnection ? UploadSongSysEx(data, name, file) : UploadSongNetwork(data, name);
 
 	m_songLoading &= ok;
 	return ok;
@@ -4159,9 +4154,8 @@ bool PianoController::LoadSongInternal(const File& file)
 		ok = UploadSong(file);
 		if (!ok && m_localPlaybackAvailable)
 		{
-			// the song could not be uploaded to the piano (over USB or the network): continue
-			// with ConPianist's own player until the next start (or until the connection
-			// settings change)
+			// the song could not be uploaded to the piano over USB: continue with
+			// ConPianist's own player until the connection is set up again
 			Logger::writeToLog("Song upload failed, switching to local playback");
 			m_networkPlaybackAvailable = false;
 			ApplyPlaybackSource(psLocal);

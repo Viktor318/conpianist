@@ -44,12 +44,18 @@ Settings::Settings()
 	memoryDirectory = GetDataDirectory().getFullPathName();
 }
 
+String Settings::ConnectionModeName(ConnectionMode mode)
+{
+	return mode == cmUsbOnly ? "usb" : mode == cmNetworkOnly ? "network" : "usb-network";
+}
+
 void Settings::Save()
 {
 	PropertiesFile prop(opt);
 
 	prop.setValue("PianoIp", pianoIp);
 	prop.setValue("MidiPort", midiPort);
+	prop.setValue("Connection", ConnectionModeName(connectionMode));
 	prop.setValue("ZoomUi", zoomUi);
 	prop.setValue("Window.X", windowPos.getX());
 	prop.setValue("Window.Y", windowPos.getY());
@@ -126,6 +132,27 @@ void Settings::Load()
 
 	pianoIp = prop.getValue("PianoIp", pianoIp);
 	midiPort = prop.getValue("MidiPort", midiPort);
+	const String connection = prop.getValue("Connection");
+	if (connection == ConnectionModeName(cmUsbOnly))
+	{
+		connectionMode = cmUsbOnly;
+	}
+	else if (connection == ConnectionModeName(cmNetworkOnly))
+	{
+		connectionMode = cmNetworkOnly;
+	}
+	else if (connection == ConnectionModeName(cmUsbThenNetwork))
+	{
+		connectionMode = cmUsbThenNetwork;
+	}
+#if !JUCE_IOS
+	else if (prop.containsKey("MidiPort"))
+	{
+		// settings of an older version: an empty port was the network connection, which
+		// stays until it is changed; with a port, USB comes first and the network after it
+		connectionMode = midiPort.isEmpty() ? cmNetworkOnly : cmUsbThenNetwork;
+	}
+#endif
 	windowPos.setX(prop.getIntValue("Window.X", windowPos.getX()));
 	windowPos.setY(prop.getIntValue("Window.Y", windowPos.getY()));
 	windowPos.setWidth(prop.getIntValue("Window.Width", windowPos.getWidth()));

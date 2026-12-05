@@ -357,7 +357,6 @@ SceneComponent::SceneComponent (Settings& settings)
     midiDevice.onIncoming = [this](const MidiMessage& message) { pianoController.IncomingMidiDeviceMessage(message); };
     pianoController.onSongUploadFailed = [this]()
     	{
-    		networkReachable = false;
     		usbUploadFailed = true;
     		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist",
     			TRANS("The song could not be uploaded to the piano. Playback continues with ConPianist's own player."));
@@ -802,10 +801,10 @@ void SceneComponent::checkConnection()
 	{
 		midiDevice.Refresh();
 		updatePianoKeyboardPort(false); // the piano may be switched on or plugged in later
+		checkUsbPortAppeared();
 	}
 	updatePlaybackAvailability();
 	checkPianoAvailability(curTime);
-	recheckNetwork(curTime);
 	restoreSongInPiano(curTime);
 
 	if (!pianoController.IsConnected())
@@ -860,7 +859,8 @@ void SceneComponent::checkConnection()
 			// with MIDI device playback the device is shown (the piano is connected too)
 			statusLabel->setText(pianoController.IsMidiDevicePlayback() ?
 				TRANS("MIDI device: NAME").replace("NAME", midiDevice.GetOutputName()) :
-				TRANS("Connected and ready"), NotificationType::dontSendNotification);
+				networkConnection ? TRANS("Connected (Network)") : TRANS("Connected (USB)"),
+				NotificationType::dontSendNotification);
 		}
 		bool stalled = queueSize > 0 && pianoConnector.GetAttempt() > 1 &&
 			(curTime - pianoConnector.GetStallTime()).inSeconds() > IndicateStalledInterval;
@@ -872,11 +872,13 @@ void SceneComponent::applySettings()
 {
 	if (currentPianoIp != settings.pianoIp ||
 		currentMidiPort != settings.midiPort ||
+		currentConnectionMode != settings.connectionMode ||
 		!midiConnector)
 	{
 		resetMidiConnector();
 		currentPianoIp = settings.pianoIp;
 		currentMidiPort = settings.midiPort;
+		currentConnectionMode = settings.connectionMode;
 		updatePlaybackSource();
 	}
 
@@ -933,10 +935,23 @@ void SceneComponent::resetMidiConnector()
 	rtpMidiConnector.reset();
 	localMidiConnector.reset();
 
-	pianoController.SetRemoteIp(settings.pianoIp);
-	pianoController.SetUsbConnection(settings.midiPort != "");
+	// USB comes first, if it is allowed and the piano's port is there; the network is used
+	// if it is allowed and there is no USB; otherwise there is no connection (a USB
+	// connector without a port: the piano is not available until its port appears)
+	const String port = settings.connectionMode != Settings::cmNetworkOnly ? findAvailablePianoPort() : String();
+	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly;
+	usbPort = useNetwork ? String() : port;
+	networkConnection = useNetwork;
+	Logger::writeToLog("Connection (" + Settings::ConnectionModeName(settings.connectionMode) + "): " +
+		(useNetwork ? "network, " + settings.pianoIp :
+		port.isNotEmpty() ? "USB, " + port :
+		"none, the piano's MIDI port " + (settings.midiPort.isEmpty() ? String("(automatic)") : settings.midiPort) +
+		" is not available"));
 
-	if (settings.midiPort == "")
+	pianoController.SetRemoteIp(settings.pianoIp);
+	pianoController.SetUsbConnection(!useNetwork);
+
+	if (useNetwork)
 	{
 		rtpMidiConnector = std::make_unique<RtpMidiConnector>(settings.pianoIp, settings.rtpLogging);
 		midiConnector = rtpMidiConnector.get();
@@ -949,7 +964,7 @@ void SceneComponent::resetMidiConnector()
 		StringArray inputs, outputs;
 		for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
 		for (auto& device : MidiOutput::getAvailableDevices()) outputs.add(device.name);
-		Logger::writeToLog("MIDI port: " + settings.midiPort + "; inputs: " + inputs.joinIntoString(", ") +
+		Logger::writeToLog("MIDI port: " + port + "; inputs: " + inputs.joinIntoString(", ") +
 			"; outputs: " + outputs.joinIntoString(", "));
 
 		// The ports are closed first and opened again: after the USB cable was unplugged
@@ -965,12 +980,12 @@ void SceneComponent::resetMidiConnector()
 		// each; a general MIDI device may have no input)
 		for (auto& device : MidiInput::getAvailableDevices())
 		{
-			audioDeviceManager.setMidiInputDeviceEnabled(device.identifier, device.name == settings.midiPort);
+			audioDeviceManager.setMidiInputDeviceEnabled(device.identifier, port.isNotEmpty() && device.name == port);
 		}
 		String outputId;
 		for (auto& device : MidiOutput::getAvailableDevices())
 		{
-			if (device.name == settings.midiPort)
+			if (port.isNotEmpty() && device.name == port)
 			{
 				outputId = device.identifier;
 			}
@@ -987,17 +1002,17 @@ void SceneComponent::resetMidiConnector()
 	lastResetTime = Time::getCurrentTime();
 }
 
-// The piano's second MIDI port, next to its first one (settings.midiPort). Its name
+// The piano's second MIDI port, next to its first one (the USB port in use). Its name
 // depends on the system and the driver, e.g. "CSP-170" and "CSP-170-2", "CSP-170-1" and
 // "CSP-170-2", "CSP-170" and "MIDIOUT2 (CSP-170)", on the iPad "CSP-170 1 port" and
 // "CSP-170 2 port": the name of the first port without its number ("CSP-170"), followed
 // or enclosed by the number 2.
 String SceneComponent::findPianoKeyboardPort() const
 {
-	const String port = settings.midiPort;
+	const String port = usbPort;
 	if (port == "")
 	{
-		return String(); // network connection: no second port
+		return String(); // network or no connection: no second port
 	}
 
 	String base = port;
@@ -1058,35 +1073,26 @@ void SceneComponent::updatePianoKeyboardPort(bool reopen)
 	if (available != pianoController.IsLivePianoKeyboardAvailable() || reopen)
 	{
 		Logger::writeToLog("Piano keyboard port: " + (name.isEmpty() ? String("not found (piano port: ") +
-			settings.midiPort + ")" : name + (available ? " available" : " cannot be opened")));
+			usbPort + ")" : name + (available ? " available" : " cannot be opened")));
 	}
 	pianoController.SetLivePianoKeyboard(settings.livePlayOnPiano, available);
 }
 
 // Decides which player plays the songs, after the start and after the connection
 // settings were changed. The piano's own player is preferred, because only it supports
-// Stream Lights and Guide. With a network connection it is the only choice; with a MIDI
-// port (USB) the song is uploaded over USB (or over the network, if the piano does not
-// take it over USB and can be reached there), otherwise ConPianist plays it itself.
+// Stream Lights and Guide; the song is uploaded to it over USB or the network.
 void SceneComponent::updatePlaybackSource()
 {
-	networkCheckId++; // results of earlier checks are no longer relevant
-	networkReachable = true; // with a USB connection: assumed until the check is finished
 	usbUploadFailed = false;
 	pianoMissing = false;
-
-	if (settings.midiPort != "")
-	{
-		checkNetworkPlayback();
-	}
 
 	updatePlaybackAvailability();
 	chooseDefaultPlaybackSource();
 }
 
-// Menu "Reset Connection": opens the piano's connection and the MIDI device's ports
-// (MIDI Out, MIDI In 2) again and checks again which outputs are available (the network
-// is checked on the piano's upload port).
+// Menu "Reset Connection": opens the piano's connection (USB or network, see
+// resetMidiConnector) and the MIDI device's ports (MIDI Out, MIDI In 2) again and checks
+// again which outputs are available.
 void SceneComponent::resetConnection()
 {
 	Logger::writeToLog("Reset connection");
@@ -1098,41 +1104,20 @@ void SceneComponent::resetConnection()
 	midiDevice.SetPorts(settings.midiIn2, settings.midiOut);
 	midiDevice.Refresh();
 
-	networkCheckId++;
-	networkReachable = true; // until the check is finished
 	usbUploadFailed = false;
 	pianoMissing = false;
-	if (settings.midiPort != "")
-	{
-		checkNetworkPlayback();
-	}
 
 	lastAvailability = -1;
 	updatePlaybackAvailability();
-}
-
-// With a USB connection: if the piano cannot be reached over the network, it is checked
-// again every few seconds, so network playback becomes available (and is used again, if
-// it was chosen) as soon as the piano's Wi-Fi is up, e.g. after switching the piano on.
-void SceneComponent::recheckNetwork(Time curTime)
-{
-	if (settings.midiPort == "" || networkReachable || !pianoController.IsConnected() ||
-		isNetworkCheckRunning() ||
-		(curTime - lastNetworkCheck).inMilliseconds() < NetworkRecheckIntervalMs)
-	{
-		return;
-	}
-	networkCheckId++;
-	checkNetworkPlayback();
 }
 
 // Which players can be chosen now.
 void SceneComponent::updatePlaybackAvailability()
 {
 	const bool connected = pianoController.IsConnected();
-	const bool usb = connected && settings.midiPort != "";
+	const bool usb = connected && !networkConnection;
 	// the piano's own player: the song is uploaded over the network, or over USB
-	const bool network = connected && (networkReachable || (usb && !usbUploadFailed));
+	const bool network = connected && (networkConnection || !usbUploadFailed);
 	const bool device = midiDevice.IsOutputOpen();
 	const int availability = (network ? 1 : 0) + (usb ? 2 : 0) + (device ? 4 : 0);
 	if (availability != lastAvailability)
@@ -1225,7 +1210,7 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 		pianoMissingSince = curTime;
 	}
 
-	const int delay = settings.midiPort == "" ? PianoMissingDelayNetworkMs :
+	const int delay = networkConnection ? PianoMissingDelayNetworkMs :
 		midiConnector != nullptr && midiConnector->IsConnected() ? PianoMissingDelayUsbMs : PianoMissingDelayUsbNoPortMs;
 	if ((curTime - pianoMissingSince).inMilliseconds() < delay || pianoController.IsMidiDevicePlayback())
 	{
@@ -1235,7 +1220,6 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 	if (midiDevice.IsOutputOpen())
 	{
 		Logger::writeToLog("Piano not available, playing on MIDI device " + midiDevice.GetOutputName());
-		networkCheckId++; // a running network check is no longer relevant
 		pianoController.SetPlaybackSource(PianoController::psMidiDevice, true);
 		loadLastSong();
 		updateSettingsState();
@@ -1248,52 +1232,48 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 	}
 }
 
-// Checks in the background, if the piano accepts connections on its upload port.
-void SceneComponent::checkNetworkPlayback()
+// The chosen port, if it is there; with "(automatic)" the first port of a CSP piano: its
+// name starts with "CSP-" (e.g. "CSP-170", "CSP-170-1", on the iPad "CSP-170 1 port"),
+// and it is not the second port ("CSP-170-2", "CSP-170 2 port"). The piano's port is
+// both an input and an output with the same name.
+String SceneComponent::findAvailablePianoPort() const
 {
-	lastNetworkCheck = Time::getCurrentTime();
-	const int checkId = networkCheckId;
-	networkCheckPendingId = checkId;
-	const String pianoIp = settings.pianoIp;
-	Component::SafePointer<SceneComponent> self(this);
+	StringArray inputs, outputs;
+	for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
+	for (auto& device : MidiOutput::getAvailableDevices()) outputs.add(device.name);
 
-	Thread::launch([self, pianoIp, checkId]()
+	if (settings.midiPort.isNotEmpty())
+	{
+		return outputs.contains(settings.midiPort) ? settings.midiPort : String();
+	}
+
+	for (const String& name : outputs)
+	{
+		const bool secondPort = name.endsWith("-2") || name.endsWithIgnoreCase(" 2 port") ||
+			name.endsWithIgnoreCase(" 2port");
+		if (name.startsWithIgnoreCase("CSP-") && !secondPort && inputs.contains(name))
 		{
-			StreamingSocket socket;
-			const bool reachable = pianoIp.isNotEmpty() &&
-				socket.connect(pianoIp, PianoController::UploadPort, NetworkCheckTimeoutMs);
-			socket.close();
-
-			MessageManager::callAsync([self, reachable, checkId]()
-				{
-					if (self != nullptr)
-					{
-						self->networkCheckFinished(reachable, checkId);
-					}
-				});
-		});
+			return name;
+		}
+	}
+	return String();
 }
 
-void SceneComponent::networkCheckFinished(bool reachable, int checkId)
+// Called every 2 seconds: if USB is allowed but not in use (network, or no connection),
+// the connection is set up again as soon as the piano's port is there.
+void SceneComponent::checkUsbPortAppeared()
 {
-	if (checkId == networkCheckPendingId)
-	{
-		networkCheckPendingId = -1;
-	}
-	if (checkId != networkCheckId || settings.midiPort == "")
+	if (settings.connectionMode == Settings::cmNetworkOnly || usbPort.isNotEmpty())
 	{
 		return;
 	}
-
-	if (reachable != networkReachable || reachable)
+	const String port = findAvailablePianoPort();
+	if (port.isNotEmpty())
 	{
-		// the regular checks while it cannot be reached are not logged every time
-		Logger::writeToLog(String("Piano ") + (reachable ? "can" : "cannot") + " be reached over the network");
+		Logger::writeToLog("The piano's MIDI port " + port + " is available: connecting over USB");
+		resetConnection();
+		updatePlaybackSource();
 	}
-
-	networkReachable = reachable;
-	updatePlaybackAvailability();
-	chooseDefaultPlaybackSource();
 }
 
 // The path of one of the piano's own songs ("/SONG/Popular/Pop/Pop01.S000.mid"; the piano
@@ -1428,13 +1408,12 @@ void SceneComponent::resetSongSettings()
 	}
 }
 
-// With the piano's own player (network), the song of the last state is loaded into the
-// piano at the start, unless the piano still has it. This is done after the piano's
-// state was read and the network was checked.
+// With the piano's own player, the song of the last state is loaded into the piano at the
+// start, unless the piano still has it. This is done after the piano's state was read.
 void SceneComponent::restoreSongInPiano(Time curTime)
 {
 	if (songStateRestored || songRestoreRequested || !pianoController.IsConnected() ||
-		pianoController.IsLocalPlayback() || isNetworkCheckRunning() ||
+		pianoController.IsLocalPlayback() ||
 		pianoConnector.QueueSize() > 0 || (curTime - connectedSince).inMilliseconds() < 1500)
 	{
 		return;

@@ -59,6 +59,10 @@ public:
 private:
     //[UserVariables]   -- You can add your own custom variables in this section.
 	Settings& settings;
+	// how the piano is reached (USB, network), below the IP address
+	std::unique_ptr<Label> connectionLabel;
+	std::unique_ptr<ComboBox> connectionComboBox;
+	void updateEnabledFields();
 	// MIDI device ports (independent of the piano's port)
 	std::unique_ptr<Label> midiIn2Label;
 	std::unique_ptr<ComboBox> midiIn2ComboBox;

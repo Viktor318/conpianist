@@ -72,8 +72,19 @@ public:
 		spLeft
 	};
 
-	String pianoIp = "192.168.0.150";
+	String pianoIp = "192.168.0.79";
+	// The piano's MIDI port (USB); empty: found automatically by its name ("CSP-...").
 	String midiPort;
+	// How the piano is reached: over USB, and over the network if USB is not available
+	// (the default; on the iPad only USB, as the network is too slow there), only over USB,
+	// or only over the network (e.g. while the Smart Pianist uses the piano's USB).
+	enum ConnectionMode { cmUsbThenNetwork, cmUsbOnly, cmNetworkOnly };
+#if JUCE_IOS
+	ConnectionMode connectionMode = cmUsbOnly;
+#else
+	ConnectionMode connectionMode = cmUsbThenNetwork;
+#endif
+	static String ConnectionModeName(ConnectionMode mode);
 	float zoomUi = 1.0;
 	Rectangle<int> windowPos;
 	// the state of the main window as JUCE saves it (position, size, maximised); when it is

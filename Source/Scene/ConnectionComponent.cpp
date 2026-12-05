@@ -53,7 +53,7 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
     pianoIpEdit->setScrollbarsShown (false);
     pianoIpEdit->setCaretVisible (true);
     pianoIpEdit->setPopupMenuEnabled (true);
-    pianoIpEdit->setText (TRANS("192.168.1.235"));
+    pianoIpEdit->setText (TRANS("192.168.0.79"));
 
     midiPortLabel.reset (new Label ("Midi Port Label",
                                     TRANS("Piano Midi Port")));
@@ -80,7 +80,7 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 	midiPortLabel->attachToComponent(midiPortComboBox.get(), true);
 
 	// MIDI device: used when the piano is not available, or when chosen in the
-	// Playback section ("Via MIDI Device")
+	// Playback section ("Own player on MIDI device")
 	auto makeLabel = [this](std::unique_ptr<Label>& label, const String& text)
 		{
 			label.reset(new Label(String(), text));
@@ -88,13 +88,24 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 			label->setFont(Font(15.00f, Font::plain).withTypefaceStyle("Regular"));
 			label->setJustificationType(Justification::centredRight);
 		};
+	makeLabel(connectionLabel, TRANS("Connection"));
+	connectionComboBox.reset(new ComboBox("Connection ComboBox"));
+	addAndMakeVisible(connectionComboBox.get());
+	// the ids are the values of Settings::ConnectionMode plus one
+	connectionComboBox->addItem(TRANS("USB, otherwise network"), Settings::cmUsbThenNetwork + 1);
+	connectionComboBox->addItem(TRANS("USB only"), Settings::cmUsbOnly + 1);
+	connectionComboBox->addItem(TRANS("Network only"), Settings::cmNetworkOnly + 1);
+	connectionComboBox->setTooltip(TRANS("USB, otherwise network: the piano is reached over USB if the cable is plugged in, otherwise at its IP address over Wi-Fi. USB only: without the cable there is no connection. Network only: always over Wi-Fi, also if the cable is plugged in."));
+	connectionComboBox->addListener(this);
+	connectionLabel->attachToComponent(connectionComboBox.get(), true);
+
 	makeLabel(midiIn2Label, TRANS("MIDI In 2"));
 	makeLabel(midiOutLabel, TRANS("MIDI Out"));
 	midiIn2ComboBox.reset(new ComboBox("MIDI In 2 ComboBox"));
 	midiOutComboBox.reset(new ComboBox("MIDI Out ComboBox"));
 	addAndMakeVisible(midiIn2ComboBox.get());
 	addAndMakeVisible(midiOutComboBox.get());
-	midiIn2ComboBox->setTooltip(TRANS("Secondary MIDI input (e.g. a MIDI keyboard): with playback via MIDI device, it is played through to MIDI Out"));
+	midiIn2ComboBox->setTooltip(TRANS("Secondary MIDI input (e.g. a MIDI keyboard): when the own player plays on a MIDI device, it is played through to MIDI Out"));
 	midiOutComboBox->setTooltip(TRANS("MIDI device (e.g. loopMIDI to a software instrument): used for playback when the piano is not available"));
 	midiIn2Label->attachToComponent(midiIn2ComboBox.get(), true);
 	midiOutLabel->attachToComponent(midiOutComboBox.get(), true);
@@ -106,7 +117,7 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 
 
     //[Constructor] You can add your own custom stuff here..
-    setSize (400, 170);
+    setSize (400, 210);
     //[/Constructor]
 }
 
@@ -146,14 +157,22 @@ void ConnectionComponent::resized()
     pianoIpEdit->setBounds (proportionOfWidth (0.3997f), 16, 136, 24);
     midiPortComboBox->setBounds (proportionOfWidth (0.3997f), 56, proportionOfWidth (0.5428f), 24);
     //[UserResized] Add your own custom resize handling here..
-    midiIn2ComboBox->setBounds (proportionOfWidth (0.3997f), 96, proportionOfWidth (0.5428f), 24);
-    midiOutComboBox->setBounds (proportionOfWidth (0.3997f), 136, proportionOfWidth (0.5428f), 24);
+    // the Connection row is below the IP address, the piano's port moves down one row
+    connectionComboBox->setBounds (proportionOfWidth (0.3997f), 56, proportionOfWidth (0.5428f), 24);
+    midiPortComboBox->setBounds (proportionOfWidth (0.3997f), 96, proportionOfWidth (0.5428f), 24);
+    midiIn2ComboBox->setBounds (proportionOfWidth (0.3997f), 136, proportionOfWidth (0.5428f), 24);
+    midiOutComboBox->setBounds (proportionOfWidth (0.3997f), 176, proportionOfWidth (0.5428f), 24);
     //[/UserResized]
 }
 
 void ConnectionComponent::comboBoxChanged (ComboBox* comboBoxThatHasChanged)
 {
     //[UsercomboBoxChanged_Pre]
+	if (comboBoxThatHasChanged == connectionComboBox.get())
+	{
+		updateEnabledFields();
+		return;
+	}
     //[/UsercomboBoxChanged_Pre]
 
     if (comboBoxThatHasChanged == midiPortComboBox.get())
@@ -173,11 +192,16 @@ void ConnectionComponent::save()
 {
 	auto oldPianoIp = settings.pianoIp;
 	auto oldMidiPort = settings.midiPort;
+	auto oldConnectionMode = settings.connectionMode;
 
 	auto oldMidiIn2 = settings.midiIn2;
 	auto oldMidiOut = settings.midiOut;
 
 	settings.pianoIp = pianoIpEdit->getText().trim(); // a pasted address may have spaces
+	if (connectionComboBox->getSelectedId() >= 1)
+	{
+		settings.connectionMode = (Settings::ConnectionMode)(connectionComboBox->getSelectedId() - 1);
+	}
 	// nothing selected (should not happen): the setting is kept, not cleared
 	if (midiPortComboBox->getSelectedId() >= 1)
 	{
@@ -188,6 +212,7 @@ void ConnectionComponent::save()
 
 	if (oldPianoIp != settings.pianoIp ||
 		oldMidiPort != settings.midiPort ||
+		oldConnectionMode != settings.connectionMode ||
 		oldMidiIn2 != settings.midiIn2 ||
 		oldMidiOut != settings.midiOut)
 	{
@@ -198,16 +223,17 @@ void ConnectionComponent::save()
 void ConnectionComponent::load()
 {
 	pianoIpEdit->setText(settings.pianoIp);
+	connectionComboBox->setSelectedId(settings.connectionMode + 1, NotificationType::dontSendNotification);
 
-	midiPortComboBox->addItem(TRANS("Connect via Network"), 1);
+	// "(automatic)": the program finds the piano's port by its name
+	midiPortComboBox->addItem(TRANS("(automatic)"), 1);
 
 	StringArray ports;
 	for (auto& device : MidiInput::getAvailableDevices())
 		ports.add(device.name);
 	// The saved port of the piano is listed and stays selected even if it does not exist
 	// now (the piano is switched off or not plugged in): otherwise nothing would be
-	// selected, and closing the window would clear the setting (the program would look
-	// for the piano on the network from then on).
+	// selected, and closing the window would clear the setting.
 	StringArray pianoPorts(ports);
 	if (settings.midiPort.isNotEmpty())
 	{
@@ -222,6 +248,20 @@ void ConnectionComponent::load()
 		outputs.addIfNotAlreadyThere(device.name);
 	fillPorts(*midiIn2ComboBox, ports, settings.midiIn2);
 	fillPorts(*midiOutComboBox, outputs, settings.midiOut);
+
+	updateEnabledFields();
+}
+
+// The IP address is not used with "USB only", the piano's port not with "Network only".
+void ConnectionComponent::updateEnabledFields()
+{
+	const int mode = connectionComboBox->getSelectedId() - 1;
+	const bool network = mode != Settings::cmUsbOnly;
+	const bool usb = mode != Settings::cmNetworkOnly;
+	pianoIpEdit->setEnabled(network);
+	pianoIpLabel->setEnabled(network);
+	midiPortComboBox->setEnabled(usb);
+	midiPortLabel->setEnabled(usb);
 }
 
 // Item 1 is "(none)"; a port that is not available now is still shown if it is set,
@@ -268,7 +308,7 @@ BEGIN_JUCER_METADATA
          fontsize="15.0" kerning="0.0" bold="0" italic="0" justification="34"/>
   <TEXTEDITOR name="Piano IP Edit" id="83358b622e96ec09" memberName="pianoIpEdit"
               virtualName="" explicitFocusOrder="0" pos="39.972% 16 136 24"
-              initialText="192.168.1.235" multiline="0" retKeyStartsLine="0"
+              initialText="192.168.0.79" multiline="0" retKeyStartsLine="0"
               readonly="0" scrollbars="0" caret="1" popupmenu="1"/>
   <LABEL name="Midi Port Label" id="75ce146a83116b83" memberName="midiPortLabel"
          virtualName="" explicitFocusOrder="0" pos="128 56 144 24" edTextCol="ff000000"

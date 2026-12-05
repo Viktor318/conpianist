@@ -100,14 +100,20 @@ public:
 	void showSongSelector();
 	void resetMidiConnector();
 	void updatePlaybackSource();
-	void checkNetworkPlayback();
-	void networkCheckFinished(bool reachable, int checkId);
+	// The piano's MIDI port that is available now: the chosen one, or (automatic) the
+	// first port of a CSP piano; empty if there is none.
+	String findAvailablePianoPort() const;
+	// the connection in use (see resetMidiConnector): the piano's USB port, or the network
+	String usbPort;
+	bool networkConnection = false;
+	// with the network or without a connection: a USB connection is chosen as soon as
+	// the piano's port appears (the cable is plugged in, the piano is switched on)
+	void checkUsbPortAppeared();
 	void loadLastSong();
 	void updatePlaybackAvailability();
 	void checkPianoAvailability(Time curTime);
 	void chooseDefaultPlaybackSource();
 	PianoController::PlaybackSource getPreferredPlaybackSource() const;
-	bool isNetworkCheckRunning() const { return networkCheckPendingId == networkCheckId; }
 	String getLastStateSong() const;
 	void restorePianoState();
 	void restoreSongState();
@@ -183,21 +189,16 @@ private:
 	MidiConnector* midiConnector = nullptr;
 	String currentPianoIp;
 	String currentMidiPort;
+	Settings::ConnectionMode currentConnectionMode = Settings::cmUsbThenNetwork;
 	Settings& settings;
 	bool keyboardManuallyHidden = false;
 	Time lastResetTime;
 	const static int IndicateStalledInterval = 2; // seconds
 	const static int ResetStalledInterval = 10; // seconds
 	const static int ResetConnectingInterval = 15; // seconds
-	const static int NetworkCheckTimeoutMs = 2000;
-	// while the piano is connected (USB) but cannot be reached over the network (e.g. it
-	// was switched on after the program started and its Wi-Fi is not up yet), the network
-	// is checked again regularly
-	const static int NetworkRecheckIntervalMs = 10000;
 	const static int DefaultKeyboardHeight = 67;
 	const static int KeyboardResizerHeight = 7;
 	std::unique_ptr<Component> keyboardResizer;
-	int networkCheckId = 0; // identifies the latest network check; older results are ignored
 	// MIDI device (MIDI Out, MIDI In 2): used for playback when the piano is not
 	// available for this time (USB / network connection), or when chosen by the user
 	MidiDeviceConnector midiDevice;
@@ -217,9 +218,8 @@ private:
 	const static int PianoMissingDelayUsbNoPortMs = 500;
 	const static int PianoMissingDelayUsbMs = 1500;
 	const static int PianoMissingDelayNetworkMs = 5000;
-	bool networkReachable = true;  // result of the last network check (USB connection)
-	// a song could not be uploaded over USB (and not over the network either): the piano's
-	// player is not offered over USB until the connection is set up again
+	// a song could not be uploaded over USB: the piano's player is not offered until the
+	// connection is set up again
 	bool usbUploadFailed = false;
 	bool pianoMissing = false;
 	Time pianoMissingSince;
@@ -228,9 +228,6 @@ private:
 	String currentMidiIn2;
 	String currentMidiOut;
 	int lastAvailability = -1;
-	int networkCheckPendingId = -1; // the network check whose result is awaited
-	Time lastNetworkCheck;
-	void recheckNetwork(Time curTime);
 	// The state when the program was closed (LastState.conmem) is restored in two parts:
 	// the piano's settings when the piano is connected, the song and its settings when
 	// the song is loaded again.

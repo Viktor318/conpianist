@@ -493,13 +493,13 @@ void SongSelectorComponent::UpdateInfo()
 		switch (pianoController.GetPlaybackSource())
 		{
 			case PianoController::psPiano:
-				text = TRANS("Playback via network: every song of the piano can be chosen.");
+				text = TRANS("Piano's own player: every song of the piano can be chosen.");
 				break;
 			case PianoController::psLocal:
-				text = TRANS("Playback via USB: the grey songs have no MIDI file in their folder.");
+				text = TRANS("Own player on the piano: the grey songs have no MIDI file in their folder.");
 				break;
 			case PianoController::psMidiDevice:
-				text = TRANS("Playback via MIDI device: the grey songs have no MIDI file in their folder.");
+				text = TRANS("Own player on MIDI device: the grey songs have no MIDI file in their folder.");
 				break;
 		}
 		text += "  " + TRANS("Double click = load");
@@ -662,7 +662,7 @@ String SongSelectorComponent::getCellTooltip(int rowNumber, int)
 	const Entry& entry = entries[rowNumber];
 	if (!entry.available)
 	{
-		return TRANS("There is no MIDI file for this song in its folder; the piano's own songs can be played via network");
+		return TRANS("There is no MIDI file for this song in its folder; the piano's own songs can be played with the piano's own player");
 	}
 	if (searchEditor.getText().trim().isNotEmpty())
 	{
