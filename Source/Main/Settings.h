@@ -136,6 +136,11 @@ public:
 	bool scoreShowMidiChannel = true;
 	ScoreFormat scoreFormat = sfMusicXml;
 	int pdfPages = 2; // PDF score: at most this many pages side by side (1 or 2)
+	// The zoom of the score views in percent, independent of the zoom of the user interface:
+	// MusicXML (50..300, multiplied by the zoom of the user interface) and PDF (100: whole
+	// pages, at most until a page is as wide as the view)
+	int scoreZoomMusicXml = 100;
+	int scoreZoomPdf = 100;
 	// The folder used last for opening songs (MIDI files) and scores, and the one for
 	// saving and loading the piano state (.conmem); both are remembered across restarts.
 	String workingDirectory;

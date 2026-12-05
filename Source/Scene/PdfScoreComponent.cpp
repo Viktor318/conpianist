@@ -21,6 +21,8 @@
 #include "PdfScoreComponent.h"
 #include "GuiHelper.h"
 
+#include <cmath>
+
 namespace
 {
 	const Colour BackgroundColour(0xff323e44); // as the main window
@@ -31,6 +33,8 @@ namespace
 	const Colour MeasureLineColour(0x99185fa5);
 	const Colour BeatLineColour(0xffd85a30);     // the beat being played
 	const Colour MarkColour(0xff1d9e75);         // the A–B marks
+	const Colour ScrollTrackColour(0xff4e5b62);  // zoomed in: where the view is in the score
+	const Colour ScrollThumbColour(0xffa7acb0);
 
 	bool Before(PianoController::Position a, PianoController::Position b)
 	{
@@ -43,6 +47,7 @@ PdfScoreComponent::PdfScoreComponent(PianoController& pianoController) :
 {
 	setOpaque(true); // covers the hint text of the score view below it
 	setWantsKeyboardFocus(true);
+	addChildComponent(m_zoomIndicator);
 }
 
 bool PdfScoreComponent::Open(const File& file)
@@ -57,6 +62,7 @@ bool PdfScoreComponent::Open(const File& file)
 		return false;
 	}
 	m_map.Load(file.withFileExtension(".json")); // without it the score is only shown
+	LayoutScrolled();
 	ShowPage(0);
 	UpdateSongState();
 	return true;
@@ -67,12 +73,15 @@ void PdfScoreComponent::Close()
 	m_document.Close();
 	m_map.Clear();
 	m_cache.clear();
+	m_scrolled.clear();
 	m_error = String();
 	m_errorFile = File();
 	m_firstPage = 0;
+	m_scrollY = 0;
 	m_wheel = 0;
 	m_position = {0, 0};
 	m_dragMark = 0;
+	m_dragScroll = false;
 	repaint();
 }
 
@@ -88,6 +97,9 @@ void PdfScoreComponent::SetMaxPages(int pages)
 		}
 	}
 }
+
+//==============================================================================
+// 100%: whole pages
 
 int PdfScoreComponent::PagesPerView() const
 {
@@ -145,6 +157,14 @@ void PdfScoreComponent::ShowPage(int first)
 {
 	const int count = m_document.GetPageCount();
 	first = jlimit(0, jmax(0, count - 1), first);
+	if (IsScrolled())
+	{
+		if (first < (int)m_scrolled.size())
+		{
+			ScrollTo(float(m_scrolled[(size_t)first].getY() - Margin));
+		}
+		return;
+	}
 	m_firstPage = first;
 	// two pages are shown in pairs (1–2, 3–4 ...), so a page keeps its side
 	if (PagesPerView() == 2 || (first % 2 == 1 && LayoutPages(first - 1).size() > 1))
@@ -155,8 +175,159 @@ void PdfScoreComponent::ShowPage(int first)
 	PrefetchNextPages();
 }
 
+//==============================================================================
+// zoomed in: pages one below the other
+
+// The zoom at which the first page is as wide as the view (at 100% it is as high as the view).
+int PdfScoreComponent::MaxZoom() const
+{
+	const juce::Point<float> size = m_document.GetPageSize(0);
+	const float availableWidth = float(getWidth() - 2 * Margin);
+	const float availableHeight = float(getHeight() - Margin - FooterHeight);
+	if (size.x <= 0 || size.y <= 0 || availableWidth <= 0 || availableHeight <= 0)
+	{
+		return 100;
+	}
+	return jmax(100, (int)std::floor(availableWidth / (availableHeight * size.x / size.y) * 100.0f));
+}
+
+int PdfScoreComponent::EffectiveZoom() const
+{
+	return jlimit(100, MaxZoom(), m_zoom);
+}
+
+void PdfScoreComponent::LayoutScrolled()
+{
+	m_scrolled.clear();
+	const int count = m_document.GetPageCount();
+	const float availableWidth = float(getWidth() - 2 * Margin);
+	const float availableHeight = float(getHeight() - Margin - FooterHeight);
+	if (count == 0 || availableWidth <= 0 || availableHeight <= 0)
+	{
+		return;
+	}
+	const float zoom = float(EffectiveZoom()) / 100.0f;
+	float y = float(Margin);
+	for (int page = 0; page < count; page++)
+	{
+		const juce::Point<float> size = m_document.GetPageSize(page);
+		const float aspect = size.y > 0 ? size.x / size.y : 0.7f;
+		const float width = jmin(availableWidth, availableHeight * zoom * aspect);
+		const float height = width / aspect;
+		m_scrolled.push_back(juce::Rectangle<float>((float(getWidth()) - width) / 2, y, width, height).toNearestInt());
+		y += height + PageGap;
+	}
+}
+
+int PdfScoreComponent::ContentHeight() const
+{
+	return m_scrolled.empty() ? 0 : m_scrolled.back().getBottom() + Margin;
+}
+
+void PdfScoreComponent::ScrollTo(float y)
+{
+	const float scroll = jlimit(0.0f, float(jmax(0, ContentHeight() - ViewHeight())), y);
+	if (scroll != m_scrollY)
+	{
+		m_scrollY = scroll;
+		repaint();
+		PrefetchNextPages();
+	}
+}
+
+void PdfScoreComponent::SetZoom(int zoom)
+{
+	m_zoom = jmax(100, zoom);
+	if (m_document.IsOpen())
+	{
+		LayoutScrolled();
+		ShowPage(m_firstPage);
+		repaint();
+	}
+}
+
+void PdfScoreComponent::ZoomBy(int steps, juce::Point<float> anchor)
+{
+	if (steps == 0 || !m_document.IsOpen())
+	{
+		return;
+	}
+	// from a zoom between the steps (after a pinch) to the next step
+	const int current = EffectiveZoom();
+	int zoom = steps > 0 ? (current / ScoreZoom::Step + steps) * ScoreZoom::Step :
+		((current + ScoreZoom::Step - 1) / ScoreZoom::Step + steps) * ScoreZoom::Step;
+	ApplyZoom(jlimit(100, MaxZoom(), zoom), anchor);
+}
+
+void PdfScoreComponent::ResetZoom()
+{
+	ApplyZoom(100, getLocalBounds().getCentre().toFloat());
+}
+
+void PdfScoreComponent::ApplyZoom(int zoom, juce::Point<float> anchor)
+{
+	if (!m_document.IsOpen())
+	{
+		return;
+	}
+	zoom = jlimit(100, MaxZoom(), zoom);
+	m_zoomIndicator.Show(zoom);
+	if (zoom == EffectiveZoom())
+	{
+		return;
+	}
+
+	// the place of the score under the anchor: a page and a point on it
+	juce::Point<float> onPage(0.5f, 0.0f);
+	int page = PageAt(anchor.toInt(), onPage);
+	if (page < 0)
+	{
+		const Array<int> shown = ShownPages();
+		page = shown.isEmpty() ? 0 : shown.getFirst();
+		onPage = {0.5f, 0.0f};
+	}
+
+	m_zoom = zoom;
+	LayoutScrolled();
+	if (IsScrolled() && page < (int)m_scrolled.size())
+	{
+		const juce::Rectangle<int> rect = m_scrolled[(size_t)page];
+		m_scrollY = -1; // (ScrollTo repaints)
+		ScrollTo(float(rect.getY()) + onPage.y * float(rect.getHeight()) - anchor.y);
+	}
+	else
+	{
+		ShowPage(page);
+	}
+
+	// the pages are drawn in the new size when the zooming stops
+	m_zooming = true;
+	startTimer(200);
+	repaint();
+	if (onZoomChanged)
+	{
+		onZoomChanged(m_zoom);
+	}
+}
+
+void PdfScoreComponent::timerCallback()
+{
+	stopTimer();
+	m_zooming = false;
+	repaint();
+	PrefetchNextPages();
+}
+
+//==============================================================================
+// both
+
 void PdfScoreComponent::TurnPage(int direction)
 {
+	if (IsScrolled())
+	{
+		ScrollTo(m_scrollY + float(direction) * float(ViewHeight()) * 0.9f);
+		return;
+	}
 	const int perView = PagesPerView();
 	const int first = m_firstPage + direction * perView;
 	if (first >= 0 && first < m_document.GetPageCount() && first != m_firstPage)
@@ -165,32 +336,61 @@ void PdfScoreComponent::TurnPage(int direction)
 	}
 }
 
+juce::Rectangle<int> PdfScoreComponent::PageRect(int page) const
+{
+	if (IsScrolled())
+	{
+		if (page < 0 || page >= (int)m_scrolled.size())
+		{
+			return {};
+		}
+		const juce::Rectangle<int> rect = m_scrolled[(size_t)page].translated(0, -roundToInt(m_scrollY));
+		return rect.getBottom() > 0 && rect.getY() < ViewHeight() ? rect : juce::Rectangle<int>();
+	}
+	const Array<juce::Rectangle<int>> pages = LayoutPages(m_firstPage);
+	return page >= m_firstPage && page < m_firstPage + pages.size() ? pages[page - m_firstPage] : juce::Rectangle<int>();
+}
+
+Array<int> PdfScoreComponent::ShownPages() const
+{
+	Array<int> shown;
+	const int count = m_document.GetPageCount();
+	for (int page = 0; page < count; page++)
+	{
+		if (!PageRect(page).isEmpty())
+		{
+			shown.add(page);
+		}
+	}
+	return shown;
+}
+
 bool PdfScoreComponent::IsPageShown(int page) const
 {
-	return page >= m_firstPage && page < m_firstPage + LayoutPages(m_firstPage).size();
+	return !PageRect(page).isEmpty();
 }
 
 juce::Rectangle<float> PdfScoreComponent::ToView(const PdfScoreMap::Place& place) const
 {
-	if (!IsPageShown(place.page))
+	const juce::Rectangle<float> page = PageRect(place.page).toFloat();
+	if (page.isEmpty())
 	{
 		return {};
 	}
-	const juce::Rectangle<float> page = LayoutPages(m_firstPage)[place.page - m_firstPage].toFloat();
 	return {page.getX() + place.area.getX() * page.getWidth(), page.getY() + place.area.getY() * page.getHeight(),
 		place.area.getWidth() * page.getWidth(), place.area.getHeight() * page.getHeight()};
 }
 
 int PdfScoreComponent::PageAt(juce::Point<int> point, juce::Point<float>& onPage) const
 {
-	const Array<juce::Rectangle<int>> pages = LayoutPages(m_firstPage);
-	for (int i = 0; i < pages.size(); i++)
+	for (int page : ShownPages())
 	{
-		if (pages[i].contains(point))
+		const juce::Rectangle<int> rect = PageRect(page);
+		if (rect.contains(point))
 		{
-			onPage = {float(point.x - pages[i].getX()) / float(pages[i].getWidth()),
-				float(point.y - pages[i].getY()) / float(pages[i].getHeight())};
-			return m_firstPage + i;
+			onPage = {float(point.x - rect.getX()) / float(rect.getWidth()),
+				float(point.y - rect.getY()) / float(rect.getHeight())};
+			return page;
 		}
 	}
 	return -1;
@@ -221,7 +421,8 @@ void PdfScoreComponent::UpdateSongState()
 	repaint();
 }
 
-// Turns to the page of the beat being played (or of its measure), if it is not shown.
+// Brings the measure being played into view: at 100% the page of its beat (or of the
+// measure) is turned to; zoomed in, the view is scrolled if the measure is not wholly in it.
 void PdfScoreComponent::ShowPlayedMeasure()
 {
 	if (!m_map.IsLoaded())
@@ -229,13 +430,36 @@ void PdfScoreComponent::ShowPlayedMeasure()
 		return;
 	}
 	const PdfScoreMap::Highlight highlight = m_map.GetHighlight(m_position.measure, m_position.beat);
-	const int page = highlight.beatLine.page >= 0 ? highlight.beatLine.page :
-		!highlight.measures.isEmpty() ? highlight.measures.getFirst().page : -1;
-	if (page >= 0 && !IsPageShown(page))
+	const PdfScoreMap::Place place = highlight.beatLine.page >= 0 ? highlight.beatLine :
+		!highlight.measures.isEmpty() ? highlight.measures.getFirst() : PdfScoreMap::Place();
+	if (place.page < 0)
 	{
-		ShowPage(page);
+		return;
+	}
+	if (IsScrolled())
+	{
+		if (place.page >= (int)m_scrolled.size() || m_pinch.IsActive() || m_dragScroll)
+		{
+			return;
+		}
+		const juce::Rectangle<int> page = m_scrolled[(size_t)place.page];
+		const float top = float(page.getY()) + place.area.getY() * float(page.getHeight());
+		const float bottom = top + place.area.getHeight() * float(page.getHeight());
+		const float viewHeight = float(ViewHeight());
+		if (top < m_scrollY + 4.0f || bottom > m_scrollY + viewHeight - 4.0f)
+		{
+			ScrollTo(top - viewHeight * 0.25f);
+		}
+		return;
+	}
+	if (!IsPageShown(place.page))
+	{
+		ShowPage(place.page);
 	}
 }
+
+//==============================================================================
+// A–B marks
 
 PianoController::Position PdfScoreComponent::MarkPosition(int mark) const
 {
@@ -313,42 +537,6 @@ void PdfScoreComponent::SetMarkAt(juce::Point<int> point, bool end)
 	}
 }
 
-juce::Image PdfScoreComponent::GetPageImage(int page, juce::Rectangle<int> area)
-{
-	const float scale = Component::getApproximateScaleFactorForComponent(this);
-	const int width = roundToInt(float(area.getWidth()) * scale);
-	const int height = roundToInt(float(area.getHeight()) * scale);
-	auto cached = m_cache.find(page);
-	if (cached != m_cache.end() && cached->second.getWidth() == width && cached->second.getHeight() == height)
-	{
-		return cached->second;
-	}
-	juce::Image image = m_document.RenderPage(page, width, height);
-	m_cache[page] = image;
-	return image;
-}
-
-// The pages of the next view are drawn after the current ones have been shown, so turning
-// forward does not wait for the drawing. The cache keeps the pages around the current ones.
-void PdfScoreComponent::PrefetchNextPages()
-{
-	GuiHelper::CallAsync(this, [this]()
-	{
-		const int perView = PagesPerView();
-		const int next = m_firstPage + perView;
-		const Array<juce::Rectangle<int>> pages = LayoutPages(next);
-		for (int i = 0; i < pages.size(); i++)
-		{
-			GetPageImage(next + i, pages[i]);
-		}
-		for (auto it = m_cache.begin(); it != m_cache.end();)
-		{
-			const bool keep = it->first >= m_firstPage - perView && it->first < next + perView;
-			it = keep ? std::next(it) : m_cache.erase(it);
-		}
-	});
-}
-
 void PdfScoreComponent::DrawMark(Graphics& g, int mark, const String& label) const
 {
 	const juce::Rectangle<float> line = MarkLine(mark);
@@ -363,6 +551,70 @@ void PdfScoreComponent::DrawMark(Graphics& g, int mark, const String& label) con
 	g.setColour(Colours::white);
 	g.setFont(11.0f);
 	g.drawText(label, box, Justification::centred);
+}
+
+//==============================================================================
+// drawing
+
+juce::Image PdfScoreComponent::GetPageImage(int page, juce::Rectangle<int> area)
+{
+	const float scale = Component::getApproximateScaleFactorForComponent(this);
+	const int width = roundToInt(float(area.getWidth()) * scale);
+	const int height = roundToInt(float(area.getHeight()) * scale);
+	auto cached = m_cache.find(page);
+	if (cached != m_cache.end() && cached->second.isValid() &&
+		(m_zooming || (cached->second.getWidth() == width && cached->second.getHeight() == height)))
+	{
+		return cached->second;
+	}
+	juce::Image image = m_document.RenderPage(page, width, height);
+	m_cache[page] = image;
+	return image;
+}
+
+// The pages after the ones shown are drawn after the current ones have been shown, so turning
+// or scrolling forward does not wait for the drawing. The cache keeps the pages around the
+// ones shown.
+void PdfScoreComponent::PrefetchNextPages()
+{
+	GuiHelper::CallAsync(this, [this]()
+	{
+		if (m_zooming)
+		{
+			return;
+		}
+		const Array<int> shown = ShownPages();
+		if (shown.isEmpty())
+		{
+			return;
+		}
+		const int first = shown.getFirst();
+		const int last = shown.getLast();
+		const int count = m_document.GetPageCount();
+		if (IsScrolled())
+		{
+			if (last + 1 < count)
+			{
+				GetPageImage(last + 1, m_scrolled[(size_t)(last + 1)]);
+			}
+		}
+		else
+		{
+			const int next = m_firstPage + PagesPerView();
+			const Array<juce::Rectangle<int>> pages = LayoutPages(next);
+			for (int i = 0; i < pages.size(); i++)
+			{
+				GetPageImage(next + i, pages[i]);
+			}
+		}
+		const int keepFrom = first - shown.size();
+		const int keepTo = last + shown.size() + 1;
+		for (auto it = m_cache.begin(); it != m_cache.end();)
+		{
+			const bool keep = it->first >= keepFrom && it->first <= keepTo;
+			it = keep ? std::next(it) : m_cache.erase(it);
+		}
+	});
 }
 
 void PdfScoreComponent::paint(Graphics& g)
@@ -382,100 +634,172 @@ void PdfScoreComponent::paint(Graphics& g)
 		return;
 	}
 
-	const Array<juce::Rectangle<int>> pages = LayoutPages(m_firstPage);
-	g.setImageResamplingQuality(Graphics::highResamplingQuality);
-	for (int i = 0; i < pages.size(); i++)
 	{
-		const juce::Image image = GetPageImage(m_firstPage + i, pages[i]);
-		if (image.isValid())
+		Graphics::ScopedSaveState state(g);
+		g.reduceClipRegion(0, 0, getWidth(), ViewHeight());
+		// during a pinch the view is shown enlarged (or reduced) around the fingers
+		if (m_pinchScale != 1.0f)
 		{
-			g.drawImage(image, pages[i].toFloat());
+			g.addTransform(AffineTransform::scale(m_pinchScale, m_pinchScale, m_pinchCentre.x, m_pinchCentre.y));
 		}
-		else
-		{
-			g.setColour(Colours::white);
-			g.fillRect(pages[i]);
-		}
-		g.setColour(PageBorderColour);
-		g.drawRect(pages[i].expanded(1), 1);
-	}
 
-	// the measure and the beat being played, and the A–B marks
-	if (m_map.IsLoaded() && m_position.measure > 0)
-	{
-		const PdfScoreMap::Highlight highlight = m_map.GetHighlight(m_position.measure, m_position.beat);
-		for (const PdfScoreMap::Place& measure : highlight.measures)
+		const Array<int> shown = ShownPages();
+		g.setImageResamplingQuality(Graphics::highResamplingQuality);
+		for (int page : shown)
 		{
-			const juce::Rectangle<float> area = ToView(measure);
-			if (!area.isEmpty())
+			const juce::Rectangle<int> rect = PageRect(page);
+			const juce::Image image = GetPageImage(page, rect);
+			if (image.isValid())
 			{
-				g.setColour(MeasureFillColour);
-				g.fillRect(area);
-				g.setColour(MeasureLineColour);
-				g.drawRect(area, 1.0f);
+				g.drawImage(image, rect.toFloat());
+			}
+			else
+			{
+				g.setColour(Colours::white);
+				g.fillRect(rect);
+			}
+			g.setColour(PageBorderColour);
+			g.drawRect(rect.expanded(1), 1);
+		}
+
+		// the measure and the beat being played, and the A–B marks
+		if (m_map.IsLoaded() && m_position.measure > 0)
+		{
+			const PdfScoreMap::Highlight highlight = m_map.GetHighlight(m_position.measure, m_position.beat);
+			for (const PdfScoreMap::Place& measure : highlight.measures)
+			{
+				const juce::Rectangle<float> area = ToView(measure);
+				if (!area.isEmpty())
+				{
+					g.setColour(MeasureFillColour);
+					g.fillRect(area);
+					g.setColour(MeasureLineColour);
+					g.drawRect(area, 1.0f);
+				}
+			}
+			const juce::Rectangle<float> beat = ToView(highlight.beatLine);
+			if (beat.getHeight() > 0)
+			{
+				g.setColour(BeatLineColour);
+				g.fillRect(beat.getX() - 1.0f, beat.getY(), 2.0f, beat.getHeight());
 			}
 		}
-		const juce::Rectangle<float> beat = ToView(highlight.beatLine);
-		if (beat.getHeight() > 0)
+		if (m_map.IsLoaded())
 		{
-			g.setColour(BeatLineColour);
-			g.fillRect(beat.getX() - 1.0f, beat.getY(), 2.0f, beat.getHeight());
+			DrawMark(g, 1, "A");
+			DrawMark(g, 2, "B");
 		}
 	}
-	if (m_map.IsLoaded())
+
+	// zoomed in: where the view is in the whole score
+	if (IsScrolled() && ContentHeight() > ViewHeight())
 	{
-		DrawMark(g, 1, "A");
-		DrawMark(g, 2, "B");
+		const juce::Rectangle<float> track(float(getWidth() - 7), float(Margin), 4.0f, float(ViewHeight() - 2 * Margin));
+		const float content = float(ContentHeight());
+		const float thumbTop = track.getY() + track.getHeight() * m_scrollY / content;
+		const float thumbHeight = jmax(12.0f, track.getHeight() * float(ViewHeight()) / content);
+		g.setColour(ScrollTrackColour);
+		g.fillRoundedRectangle(track, 2.0f);
+		g.setColour(ScrollThumbColour);
+		g.fillRoundedRectangle(track.getX(), thumbTop, track.getWidth(), jmin(thumbHeight, track.getBottom() - thumbTop), 2.0f);
 	}
 
 	// the page numbers: "1–2 / 6" or "3 / 6"
-	const int count = m_document.GetPageCount();
-	String text(m_firstPage + 1);
-	if (pages.size() > 1)
+	const Array<int> shown = ShownPages();
+	if (!shown.isEmpty())
 	{
-		text << String::fromUTF8("\xe2\x80\x93") << (m_firstPage + 2);
+		String text(shown.getFirst() + 1);
+		if (shown.size() > 1)
+		{
+			text << String::fromUTF8("\xe2\x80\x93") << (shown.getLast() + 1);
+		}
+		text << " / " << m_document.GetPageCount();
+		g.setColour(TextColour);
+		g.setFont(14);
+		g.drawText(text, 0, getHeight() - FooterHeight + 3, getWidth(), FooterHeight - 6, Justification::centred);
 	}
-	text << " / " << count;
-	g.setColour(TextColour);
-	g.setFont(14);
-	g.drawText(text, 0, getHeight() - FooterHeight + 3, getWidth(), FooterHeight - 6, Justification::centred);
 }
 
 void PdfScoreComponent::resized()
 {
 	if (m_document.IsOpen())
 	{
-		ShowPage(m_firstPage); // the number of pages side by side may change
+		// the zoom that fits may change, and with it the layout
+		const Array<int> shown = ShownPages();
+		const int top = shown.isEmpty() ? m_firstPage : shown.getFirst();
+		LayoutScrolled();
+		m_scrollY = 0;
+		ShowPage(top);
 		ShowPlayedMeasure();
 	}
 }
 
+//==============================================================================
+// mouse and keys
+
 void PdfScoreComponent::mouseDown(const MouseEvent& event)
 {
-	grabKeyboardFocus(); // for the page turning keys
+	grabKeyboardFocus(); // for the page turning and zoom keys
+	m_pinch.Down(event);
+	if (m_pinch.IsActive())
+	{
+		// the second finger: a pinch, not dragging
+		m_dragMark = 0;
+		m_dragScroll = false;
+		m_pinchScale = 1.0f;
+		return;
+	}
 	m_dragMark = 0;
-	if (!m_map.IsLoaded() || !event.mods.isLeftButtonDown())
+	m_dragScroll = false;
+	if (!event.mods.isLeftButtonDown())
 	{
 		return;
 	}
-	// Ctrl+click: the A mark there, Ctrl+Shift+click: the B mark there
-	if (event.mods.isCtrlDown())
+	if (m_map.IsLoaded())
 	{
-		SetMarkAt(event.getPosition(), event.mods.isShiftDown());
-		return;
+		// Ctrl+click: the A mark there, Ctrl+Shift+click: the B mark there
+		if (event.mods.isCtrlDown())
+		{
+			SetMarkAt(event.getPosition(), event.mods.isShiftDown());
+			return;
+		}
+		// pressed on an A–B mark: it is dragged
+		m_dragMark = MarkAt(event.getPosition());
+		if (m_dragMark > 0)
+		{
+			m_dragLoop = m_loop;
+			m_dragLoopStart = m_loopStart;
+			m_dragPos = m_dragMark == 1 ? (m_loop.begin.measure > 0 ? m_loop.begin : m_loopStart) : m_loop.end;
+			return;
+		}
 	}
-	// pressed on an A–B mark: it is dragged
-	m_dragMark = MarkAt(event.getPosition());
-	if (m_dragMark > 0)
+	// zoomed in: the pages are dragged (scrolled)
+	if (IsScrolled() && !event.mods.isCtrlDown())
 	{
-		m_dragLoop = m_loop;
-		m_dragLoopStart = m_loopStart;
-		m_dragPos = m_dragMark == 1 ? (m_loop.begin.measure > 0 ? m_loop.begin : m_loopStart) : m_loop.end;
+		m_dragScroll = true;
+		m_dragStartY = event.position.y;
+		m_dragStartScroll = m_scrollY;
 	}
 }
 
 void PdfScoreComponent::mouseDrag(const MouseEvent& event)
 {
+	float scale = 1.0f;
+	juce::Point<float> centre;
+	if (m_pinch.Update(event, scale, centre))
+	{
+		// the zoom is applied when the pinch ends; until then the view is shown enlarged
+		const int zoom = jlimit(100, MaxZoom(), roundToInt(float(EffectiveZoom()) * scale));
+		m_pinchScale = float(zoom) / float(EffectiveZoom());
+		m_pinchCentre = centre;
+		m_zoomIndicator.Show(zoom);
+		repaint();
+		return;
+	}
+	if (m_pinch.IsActive())
+	{
+		return;
+	}
 	if (m_dragMark > 0)
 	{
 		PianoController::Position pos{0, 0};
@@ -484,11 +808,34 @@ void PdfScoreComponent::mouseDrag(const MouseEvent& event)
 			m_dragPos = pos;
 			repaint();
 		}
+		return;
+	}
+	if (m_dragScroll)
+	{
+		ScrollTo(m_dragStartScroll - (event.position.y - m_dragStartY));
 	}
 }
 
 void PdfScoreComponent::mouseUp(const MouseEvent& event)
 {
+	if (m_pinch.Up(event))
+	{
+		// the pinch has ended: the zoom it shows is applied around its centre
+		const int zoom = roundToInt(float(EffectiveZoom()) * m_pinchScale);
+		const juce::Point<float> centre = m_pinchCentre;
+		m_pinchScale = 1.0f;
+		ApplyZoom(zoom, centre);
+		repaint();
+		return;
+	}
+	if (m_dragScroll)
+	{
+		m_dragScroll = false;
+		if (event.mouseWasDraggedSinceMouseDown())
+		{
+			return;
+		}
+	}
 	if (m_dragMark > 0)
 	{
 		// the mark dropped: the new A–B loop (nothing if the loop changed meanwhile)
@@ -523,7 +870,7 @@ void PdfScoreComponent::mouseUp(const MouseEvent& event)
 	}
 	// a click beside the pages turns them back (left half) or forward (right half)
 	juce::Point<float> onPage;
-	if (PageAt(event.getPosition(), onPage) < 0 && event.y < getHeight() - FooterHeight)
+	if (PageAt(event.getPosition(), onPage) < 0 && event.y < ViewHeight())
 	{
 		TurnPage(event.x < getWidth() / 2 ? -1 : 1);
 	}
@@ -550,10 +897,20 @@ void PdfScoreComponent::mouseDoubleClick(const MouseEvent& event)
 	}
 }
 
-// One step of a mouse wheel turns one page (or pair of pages); the small steps of a touchpad
-// are added up first.
-void PdfScoreComponent::mouseWheelMove(const MouseEvent&, const MouseWheelDetails& details)
+// Ctrl+wheel zooms. Otherwise at 100% one step of a mouse wheel turns one page (or pair of
+// pages; the small steps of a touchpad are added up first); zoomed in, the wheel scrolls.
+void PdfScoreComponent::mouseWheelMove(const MouseEvent& event, const MouseWheelDetails& details)
 {
+	if (ScoreZoom::IsZoomWheel(event))
+	{
+		ZoomBy(ScoreZoom::WheelSteps(details, m_zoomWheel), event.position);
+		return;
+	}
+	if (IsScrolled())
+	{
+		ScrollTo(m_scrollY - details.deltaY * 300.0f);
+		return;
+	}
 	if (details.isInertial)
 	{
 		return;
@@ -577,24 +934,51 @@ bool PdfScoreComponent::keyPressed(const KeyPress& key)
 	{
 		return false;
 	}
-	if (key == KeyPress::pageDownKey || key == KeyPress::rightKey || key == KeyPress::downKey)
+	switch (ScoreZoom::KeyOf(key))
+	{
+		case ScoreZoom::Key::zoomIn:
+			ZoomBy(1, getLocalBounds().getCentre().toFloat());
+			return true;
+		case ScoreZoom::Key::zoomOut:
+			ZoomBy(-1, getLocalBounds().getCentre().toFloat());
+			return true;
+		case ScoreZoom::Key::reset:
+			ResetZoom();
+			return true;
+		case ScoreZoom::Key::none:
+			break;
+	}
+	if (key == KeyPress::pageDownKey || key == KeyPress::rightKey)
 	{
 		TurnPage(1);
 		return true;
 	}
-	if (key == KeyPress::pageUpKey || key == KeyPress::leftKey || key == KeyPress::upKey)
+	if (key == KeyPress::pageUpKey || key == KeyPress::leftKey)
 	{
 		TurnPage(-1);
 		return true;
 	}
+	if (key == KeyPress::downKey || key == KeyPress::upKey)
+	{
+		const int direction = key == KeyPress::downKey ? 1 : -1;
+		if (IsScrolled())
+		{
+			ScrollTo(m_scrollY + float(direction) * 60.0f);
+		}
+		else
+		{
+			TurnPage(direction);
+		}
+		return true;
+	}
 	if (key == KeyPress::homeKey)
 	{
-		ShowPage(0);
+		IsScrolled() ? ScrollTo(0) : ShowPage(0);
 		return true;
 	}
 	if (key == KeyPress::endKey)
 	{
-		ShowPage(m_document.GetPageCount() - 1);
+		IsScrolled() ? ScrollTo(float(ContentHeight())) : ShowPage(m_document.GetPageCount() - 1);
 		return true;
 	}
 	return false;

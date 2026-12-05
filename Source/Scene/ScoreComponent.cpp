@@ -61,6 +61,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 #include "GuiHelper.h"
 #include "ScoreComponent.h"
 #include "PdfScoreComponent.h"
+#include "ScoreZoom.h"
 
 using namespace lomse;
 
@@ -98,6 +99,7 @@ public:
 	void mouseDrag(const MouseEvent& event) override;
 	void mouseDoubleClick(const MouseEvent& event) override;
 	void mouseWheelMove(const MouseEvent& event, const MouseWheelDetails& details) override;
+	bool keyPressed(const KeyPress& key) override;
     void buttonClicked (Button* buttonThatWasClicked) override;
 
 	void PianoStateChanged(PianoController::Aspect aspect, PianoController::Channel channel) override;
@@ -120,6 +122,27 @@ private:
 	FragmentMark* loopStartMark = nullptr;
 	FragmentMark* loopEndMark = nullptr;
     std::unique_ptr<PdfScoreComponent> pdfView; // a PDF score, if the song has no MusicXML score
+	// The zoom of the score (percent, independent of the zoom of the user interface): the
+	// score is laid out again for it. While zooming (mouse wheel, keys, pinch) the image drawn
+	// is shown enlarged (or reduced) around the anchor, and the score is laid out again when
+	// the zooming stops.
+	static constexpr int MinZoom = 50;
+	static constexpr int MaxZoom = 300;
+	int m_zoom = 100;
+	int m_pendingZoom = 0;
+	float m_zoomPreview = 1.0f;
+	juce::Point<float> m_zoomAnchor;
+	float m_zoomWheel = 0;
+	ScoreZoom::Pinch m_pinch;
+	ScoreZoom::Indicator m_zoomIndicator;
+	struct ZoomTimer : public Timer
+	{
+		std::function<void()> callback;
+		void timerCallback() override { stopTimer(); if (callback) callback(); }
+	} m_zoomTimer;
+	void ZoomBy(int steps, juce::Point<float> anchor);
+	void SetPendingZoom(int zoom, juce::Point<float> anchor);
+	void ApplyPendingZoom();
     std::unique_ptr<Button> loadButton;
     std::unique_ptr<ImageButton> menuButton;
     std::vector<std::string> m_instrNames;
@@ -269,6 +292,10 @@ LomseScoreComponent::LomseScoreComponent(Settings& settings, PianoController& pi
 	m_lomse.set_notify_callback(this, LomseEventWrapper);
 	m_lomse.set_request_callback(this, LomseRequestWrapper);
 
+	m_zoom = jlimit(MinZoom, MaxZoom, m_settings.scoreZoomMusicXml);
+	m_zoomTimer.callback = [this]() { ApplyPendingZoom(); };
+	setWantsKeyboardFocus(true); // for the zoom keys
+
 	BuildControls();
 
 	pianoController.AddListener(this);
@@ -288,6 +315,12 @@ void LomseScoreComponent::BuildControls()
 	// below the buttons, so the menu stays usable over a PDF score
 	pdfView.reset(new PdfScoreComponent(m_pianoController));
 	pdfView->SetMaxPages(m_settings.pdfPages);
+	pdfView->SetZoom(m_settings.scoreZoomPdf);
+	pdfView->onZoomChanged = [this](int zoom)
+		{
+			m_settings.scoreZoomPdf = zoom;
+			m_settings.Save();
+		};
 	addChildComponent(pdfView.get());
 
     loadButton.reset(new TextButton("Load Button"));
@@ -306,6 +339,8 @@ void LomseScoreComponent::BuildControls()
 		juce::Image(), 0.750f, Colour (0x00000000),
 		juce::Image(), 1.000f, Colour (0x00000000));
     menuButton->setBounds(8, 8, 28, 28);
+
+	addChildComponent(m_zoomIndicator);
 }
 
 // The text of the score in a compressed MusicXML file (.mxl): a zip archive in which
@@ -1270,8 +1305,11 @@ void LomseScoreComponent::PrepareImage()
 		ImoPageInfo* pageInfo = imoDoc->get_page_info();
 
 		imoDoc->set_page_content_scale(1.0); // reset scale
-		pageInfo->set_page_width(ScaledUnits(width));
-		pageInfo->set_page_height(ScaledUnits(height));
+		// the zoom of the score: a narrower page (fewer measures in a system) drawn larger,
+		// so that it is as wide as the view again
+		const float zoom = float(m_zoom) / 100.0f;
+		pageInfo->set_page_width(ScaledUnits(width) / zoom);
+		pageInfo->set_page_height(ScaledUnits(height) / zoom);
 		// the same margins on the odd and the even pages, no binding margin
 		pageInfo->set_top_margin_odd(500);
 		pageInfo->set_left_margin_odd(300);
@@ -1285,6 +1323,7 @@ void LomseScoreComponent::PrepareImage()
 		interactor->on_document_updated();  //This rebuilds GraphicModel
 
 		m_docScale = imoDoc->get_page_content_scale(); // Scale is calculated when rebuliding GraphicModel
+		interactor->set_scale(zoom, 0, 0, false);
 
 		// create image to fit the whole page
 		m_image.reset(new juce::Image(juce::Image::PixelFormat::ARGB,
@@ -1453,6 +1492,14 @@ void LomseScoreComponent::paint(Graphics& g)
 {
 	if (m_presenter && m_image)
 	{
+		Graphics::ScopedSaveState state(g);
+		if (m_zoomPreview != 1.0f)
+		{
+			// zooming: the image drawn, enlarged or reduced around the anchor (laid out again
+			// when the zooming stops)
+			g.fillAll(Colours::white);
+			g.addTransform(AffineTransform::scale(m_zoomPreview, m_zoomPreview, m_zoomAnchor.x, m_zoomAnchor.y));
+		}
 		g.drawImage(*m_image, 0, 0, getWidth(), getHeight(), 0, 0, m_image->getWidth(), m_image->getHeight());
 	}
 	else if (m_presenter && !m_image)
@@ -1555,6 +1602,12 @@ void LomseScoreComponent::LoadScore(const URL& url)
 
 void LomseScoreComponent::mouseDown(const MouseEvent& event)
 {
+	grabKeyboardFocus(); // for the zoom keys
+	m_pinch.Down(event);
+	if (m_pinch.IsActive())
+	{
+		return; // the second finger: a pinch (zoom)
+	}
 	if (!m_presenter || !m_image) return;
 
 	// Ctrl+click: the A mark there, Ctrl+Shift+click: the B mark there
@@ -1582,6 +1635,13 @@ void LomseScoreComponent::mouseDown(const MouseEvent& event)
 
 void LomseScoreComponent::mouseUp(const MouseEvent& event)
 {
+	if (m_pinch.Up(event))
+	{
+		// the pinch has ended: the score is laid out for the zoom it shows
+		m_zoomTimer.stopTimer();
+		ApplyPendingZoom();
+		return;
+	}
 	if (!m_presenter || !m_image) return;
 
 	if (m_dragMark > 0)
@@ -1884,6 +1944,23 @@ int LomseScoreComponent::PlayedMeasure(int scoreMeasure)
 
 void LomseScoreComponent::mouseDrag(const MouseEvent& event)
 {
+	float pinchScale = 1.0f;
+	juce::Point<float> pinchCentre;
+	if (m_pinch.Update(event, pinchScale, pinchCentre))
+	{
+		// pinching: the image is shown enlarged; laid out when the pinch ends
+		const int zoom = jlimit(MinZoom, MaxZoom, roundToInt(float(m_zoom) * pinchScale));
+		m_pendingZoom = zoom;
+		m_zoomAnchor = pinchCentre;
+		m_zoomPreview = float(zoom) / float(m_zoom);
+		m_zoomIndicator.Show(zoom);
+		repaint();
+		return;
+	}
+	if (m_pinch.IsActive())
+	{
+		return;
+	}
 	if (m_dragMark > 0)
 	{
 		// the dragged mark follows the mouse, beat by beat (with Shift: to the beginning
@@ -2095,6 +2172,11 @@ void LomseScoreComponent::SetMarkAtPoint(const MouseEvent& event, bool end)
 
 void LomseScoreComponent::mouseWheelMove(const MouseEvent& event, const MouseWheelDetails& details)
 {
+	if (ScoreZoom::IsZoomWheel(event))
+	{
+		ZoomBy(ScoreZoom::WheelSteps(details, m_zoomWheel), event.position);
+		return;
+	}
 	if (!m_presenter || !m_image) return;
 
 	// the same distance as before, when the wheel was simulated as dragging the view,
@@ -2856,6 +2938,93 @@ void LomseScoreComponent::AddCheckedScore(const File& file)
 	CheckedScoresFile(m_settings).replaceWithText(m_checkedScores.joinIntoString("\n") + "\n");
 }
 
+bool LomseScoreComponent::keyPressed(const KeyPress& key)
+{
+	const juce::Point<float> centre = getLocalBounds().getCentre().toFloat();
+	switch (ScoreZoom::KeyOf(key))
+	{
+		case ScoreZoom::Key::zoomIn:
+			ZoomBy(1, centre);
+			return true;
+		case ScoreZoom::Key::zoomOut:
+			ZoomBy(-1, centre);
+			return true;
+		case ScoreZoom::Key::reset:
+			SetPendingZoom(100, centre);
+			return true;
+		case ScoreZoom::Key::none:
+			break;
+	}
+	return false;
+}
+
+// Zooms in (+) or out (-) by steps of ScoreZoom::Step, from the zoom shown (it can be between
+// the steps after a pinch).
+void LomseScoreComponent::ZoomBy(int steps, juce::Point<float> anchor)
+{
+	if (steps == 0)
+	{
+		return;
+	}
+	const int current = m_pendingZoom > 0 ? m_pendingZoom : m_zoom;
+	const int zoom = steps > 0 ? (current / ScoreZoom::Step + steps) * ScoreZoom::Step :
+		((current + ScoreZoom::Step - 1) / ScoreZoom::Step + steps) * ScoreZoom::Step;
+	SetPendingZoom(zoom, anchor);
+}
+
+void LomseScoreComponent::SetPendingZoom(int zoom, juce::Point<float> anchor)
+{
+	zoom = jlimit(MinZoom, MaxZoom, zoom);
+	m_zoomIndicator.Show(zoom);
+	if (zoom == (m_pendingZoom > 0 ? m_pendingZoom : m_zoom))
+	{
+		return;
+	}
+	m_pendingZoom = zoom;
+	m_zoomAnchor = anchor;
+	m_zoomPreview = float(zoom) / float(m_zoom);
+	repaint();
+	m_zoomTimer.startTimer(200);
+}
+
+// Lays out the score for the new zoom. The place of the score under the anchor stays about
+// where it was: the scroll position keeps its proportion in the height of the score.
+void LomseScoreComponent::ApplyPendingZoom()
+{
+	const int zoom = m_pendingZoom;
+	m_pendingZoom = 0;
+	m_zoomPreview = 1.0f;
+	if (zoom <= 0 || zoom == m_zoom)
+	{
+		repaint();
+		return;
+	}
+	m_settings.scoreZoomMusicXml = zoom;
+	m_settings.Save();
+	if (!m_presenter || !m_image || getHeight() <= 0)
+	{
+		m_zoom = zoom;
+		repaint();
+		return;
+	}
+	SpInteractor interactor = m_presenter->get_interactor(0).lock();
+	Pixels x = 0, y = 0;
+	interactor->get_viewport(&x, &y);
+	const float anchorY = m_zoomAnchor.y * float(m_image->getHeight()) / float(getHeight());
+	const int oldBottom = ScoreBottom();
+
+	m_zoom = zoom;
+	PrepareImage();
+
+	const int newBottom = ScoreBottom();
+	if (m_presenter && m_image && oldBottom > 0 && newBottom > 0)
+	{
+		SetViewport(int((float(y) + anchorY) * float(newBottom) / float(oldBottom) - anchorY));
+		interactor->redraw_bitmap();
+	}
+	repaint();
+}
+
 void LomseScoreComponent::ShowMenu()
 {
 	// the format of the score (if the song has both) and the settings of the score shown:
@@ -2875,6 +3044,15 @@ void LomseScoreComponent::ShowMenu()
 	formatMenu.addItem(401, TRANS("MusicXML score"), hasMusicXml, !pdfChosen);
 	formatMenu.addItem(402, TRANS("PDF score"), hasPdf, pdfChosen);
 	menu.addSubMenu(TRANS("Format"), formatMenu);
+	if (showingPdf)
+	{
+		menu.addSubMenu(TRANS("Zoom"), ScoreZoom::Menu(pdfView->GetZoom(), 601, pdfView->CanZoomIn(), pdfView->CanZoomOut()));
+	}
+	else
+	{
+		const int zoom = m_pendingZoom > 0 ? m_pendingZoom : m_zoom;
+		menu.addSubMenu(TRANS("Zoom"), ScoreZoom::Menu(zoom, 601, zoom < MaxZoom, zoom > MinZoom));
+	}
 
 	if (showingPdf)
 	{
@@ -2936,6 +3114,21 @@ void LomseScoreComponent::ShowMenu()
 			else if (group == 5)
 			{
 				m_settings.pdfPages = result == 501 ? 1 : 2;
+			}
+			else if (group == 6)
+			{
+				const juce::Point<float> centre = getLocalBounds().getCentre().toFloat();
+				if (pdfView->isVisible())
+				{
+					if (result == 603) pdfView->ResetZoom();
+					else pdfView->ZoomBy(result == 601 ? 1 : -1, centre);
+				}
+				else
+				{
+					if (result == 603) SetPendingZoom(100, centre);
+					else ZoomBy(result == 601 ? 1 : -1, centre);
+				}
+				return;
 			}
 
 			if (group == 1 || group == 2 || group == 3 || group == 5)

@@ -339,7 +339,7 @@ SceneComponent::SceneComponent (Settings& settings)
                            Image(), 1.000f, Colour (0x00000000));
     zoomInButton.reset (new ImageButton ("Zoom In UI Button"));
     addAndMakeVisible (zoomInButton.get());
-    zoomInButton->setTooltip (TRANS("Zoom In UI"));
+    zoomInButton->setTooltip (TRANS("Zoom in the user interface (the score has its own zoom: Ctrl+mouse wheel)"));
     zoomInButton->setButtonText (TRANS("Mute"));
     zoomInButton->addListener (this);
 
@@ -349,7 +349,7 @@ SceneComponent::SceneComponent (Settings& settings)
                              Image(), 1.000f, Colour (0x00000000));
     zoomOutButton.reset (new ImageButton ("Zoom Out UI Button"));
     addAndMakeVisible (zoomOutButton.get());
-    zoomOutButton->setTooltip (TRANS("Zoom Out UI"));
+    zoomOutButton->setTooltip (TRANS("Zoom out the user interface (the score has its own zoom: Ctrl+mouse wheel)"));
     zoomOutButton->setButtonText (TRANS("Mute"));
     zoomOutButton->addListener (this);
 
@@ -2558,14 +2558,14 @@ BEGIN_JUCER_METADATA
                colourOver="0" resourceDown="" opacityDown="1.0" colourDown="0"/>
   <IMAGEBUTTON name="Zoom In UI Button" id="8f2ba3f851b38bd8" memberName="zoomInButton"
                virtualName="" explicitFocusOrder="0" pos="10Rr 8 32 28" posRelativeX="c7b94b60aa96c6e2"
-               posRelativeY="c7b94b60aa96c6e2" tooltip="Zoom In UI" buttonText="Mute"
+               posRelativeY="c7b94b60aa96c6e2" tooltip="Zoom in the user interface (the score has its own zoom: Ctrl+mouse wheel)" buttonText="Mute"
                connectedEdges="0" needsCallback="1" radioGroupId="0" keepProportions="1"
                resourceNormal="BinaryData::buttonzoomin_png" opacityNormal="1.0"
                colourNormal="0" resourceOver="" opacityOver="0.75" colourOver="0"
                resourceDown="" opacityDown="1.0" colourDown="0"/>
   <IMAGEBUTTON name="Zoom Out UI Button" id="9c93ecb0c87ce0c4" memberName="zoomOutButton"
                virtualName="" explicitFocusOrder="0" pos="45Rr 8 32 28" posRelativeX="c7b94b60aa96c6e2"
-               posRelativeY="c7b94b60aa96c6e2" tooltip="Zoom Out UI" buttonText="Mute"
+               posRelativeY="c7b94b60aa96c6e2" tooltip="Zoom out the user interface (the score has its own zoom: Ctrl+mouse wheel)" buttonText="Mute"
                connectedEdges="0" needsCallback="1" radioGroupId="0" keepProportions="1"
                resourceNormal="BinaryData::buttonzoomout_png" opacityNormal="1.0"
                colourNormal="0" resourceOver="" opacityOver="0.75" colourOver="0"
