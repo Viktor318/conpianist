@@ -1043,6 +1043,141 @@ static void RemovePartGroups(String& content)
 	content = String::fromUTF8(result.data(), (int)result.size());
 }
 
+// Removes the tuplet marks (<tuplet> in the notations of a note) which have no pair in the
+// same measure: a start without a stop, a stop without a start (in the same part, staff,
+// voice and tuplet number), or a start and a stop in different measures. Such marks are
+// left in a score converted from a PDF where a tuplet was not recognized whole, and they
+// pair up wrongly; Lomse crashes when a tuplet bracket runs on to a following system
+// (Classic28 Impromptu: a tuplet begun in measure 114 is not stopped until measure 168).
+// Only the bracket and the number go: the notes keep their durations (<time-modification>).
+// Returns the number of the marks removed.
+static int RemoveUnpairedTuplets(String& content)
+{
+	if (!content.contains("<tuplet"))
+	{
+		return 0;
+	}
+	const std::string text = content.toStdString();
+	pugi::xml_document doc;
+	if (!doc.load_buffer(text.data(), text.size()))
+	{
+		return 0;
+	}
+
+	// the tuplet marks in the order of the text (the order of the document), and which of
+	// them have no pair
+	std::vector<bool> unpaired;
+	for (pugi::xml_node part : doc.child("score-partwise").children("part"))
+	{
+		// staff/voice/number -> the start not stopped yet, and its measure
+		std::map<std::string, std::pair<size_t, int>> open;
+		int measureIndex = 0;
+		for (pugi::xml_node measure : part.children("measure"))
+		{
+			measureIndex++;
+			for (pugi::xml_node note : measure.children("note"))
+			{
+				const std::string key = std::string(note.child_value("staff")) + "/" + note.child_value("voice");
+				for (pugi::xml_node notations : note.children("notations"))
+				{
+					for (pugi::xml_node tuplet : notations.children("tuplet"))
+					{
+						const std::string type = tuplet.attribute("type").value();
+						const std::string number = tuplet.attribute("number").as_string("1");
+						const std::string id = key + "/" + number;
+						const size_t index = unpaired.size();
+						unpaired.push_back(false);
+						if (type == "start")
+						{
+							auto it = open.find(id);
+							if (it != open.end())
+							{
+								unpaired[it->second.first] = true; // started again
+							}
+							open[id] = { index, measureIndex };
+						}
+						else if (type == "stop")
+						{
+							auto it = open.find(id);
+							if (it == open.end())
+							{
+								unpaired[index] = true;
+							}
+							else
+							{
+								if (it->second.second != measureIndex)
+								{
+									unpaired[it->second.first] = true; // over a bar line
+									unpaired[index] = true;
+								}
+								open.erase(it);
+							}
+						}
+					}
+				}
+			}
+		}
+		for (const auto& left : open)
+		{
+			unpaired[left.second.first] = true; // not stopped until the end of the part
+		}
+	}
+	if (std::find(unpaired.begin(), unpaired.end(), true) == unpaired.end())
+	{
+		return 0;
+	}
+
+	// the same marks in the text (searched in its bytes, see ChordSymbolsAsWords)
+	const TextRanges ignored = IgnoredRanges(text);
+	std::string result;
+	result.reserve(text.size());
+	size_t position = 0; // the text before this position is in the result
+	size_t index = 0;
+	int removed = 0;
+	for (size_t start = FindTag(text, "<tuplet", 0, ignored); start != std::string::npos;
+		start = FindTag(text, "<tuplet", start + 1, ignored))
+	{
+		const char next = start + 7 < text.size() ? text[start + 7] : '>';
+		if (next != ' ' && next != '/' && next != '>' && next != '\t' && next != '\r' && next != '\n')
+		{
+			continue; // <tuplet-actual> etc.
+		}
+		if (index >= unpaired.size())
+		{
+			break;
+		}
+		if (!unpaired[index++] || start < position)
+		{
+			continue;
+		}
+		const size_t tagEnd = text.find('>', start);
+		if (tagEnd == std::string::npos)
+		{
+			break;
+		}
+		size_t end = tagEnd + 1;
+		if (text[tagEnd - 1] != '/')
+		{
+			const size_t close = text.find("</tuplet>", tagEnd);
+			if (close == std::string::npos)
+			{
+				break;
+			}
+			end = close + strlen("</tuplet>");
+		}
+		result.append(text, position, start - position);
+		position = end;
+		removed++;
+	}
+	if (removed == 0)
+	{
+		return 0;
+	}
+	result.append(text, position, std::string::npos);
+	content = String::fromUTF8(result.data(), (int)result.size());
+	return removed;
+}
+
 // The text of a score file; a compressed MusicXML (.mxl) is unpacked (empty if it has no
 // score in it). The file is read only once: the text is checked, prepared (see
 // PrepareScoreText) and passed to Lomse as text, so Lomse does not open the file itself
@@ -1060,7 +1195,9 @@ static String ReadScoreText(const File& file)
 //   the text as words above the staff (see ChordSymbolsAsWords);
 // - a note of a chord has no voice (Sibelius): it is added (see AddVoiceToChordNotes).
 // - the side of the fingerings is given by their position (MuseScore): it is written into
-//   them (see SetFingeringPlacement).
+//   them (see SetFingeringPlacement);
+// - a tuplet mark has no pair (a score converted from a PDF): it is removed (see
+//   RemoveUnpairedTuplets).
 static void PrepareScoreText(String& content)
 {
 	if (content.contains("<harmony"))
@@ -1069,6 +1206,7 @@ static void PrepareScoreText(String& content)
 	}
 	AddVoiceToChordNotes(content);
 	SetFingeringPlacement(content);
+	RemoveUnpairedTuplets(content);
 	if (content.contains("<part-group"))
 	{
 		RemovePartGroups(content);
