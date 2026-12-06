@@ -169,7 +169,9 @@ namespace ScoreSync
 		}
 		const int ticksPerQuarter = midiFile.getTimeFormat();
 		song.ticksPerQuarter = ticksPerQuarter;
-		song.leadInMeasure = LocalSongPlayer::LeadInTicks(midiFile) > 0 ? 1 : 0;
+		const LocalSongPlayer::LeadIn leadIn = LocalSongPlayer::GetLeadIn(midiFile);
+		song.leadInMeasure = leadIn.measures;
+		song.dataStart = leadIn.setup ? 1 : 0;
 
 		struct RawNote { int tick; int channel; int pitch; };
 		std::vector<RawNote> notes;
@@ -431,7 +433,7 @@ namespace ScoreSync
 			{
 				fits.push_back(start);
 			}
-			if (start == song.leadInMeasure)
+			if (start == song.dataStart)
 			{
 				leadInProblem = problem;
 				leadInProblemText = problemText;
@@ -442,9 +444,9 @@ namespace ScoreSync
 		{
 			result.start = fits[0];
 		}
-		else if (std::find(fits.begin(), fits.end(), song.leadInMeasure) != fits.end())
+		else if (std::find(fits.begin(), fits.end(), song.dataStart) != fits.end())
 		{
-			result.start = song.leadInMeasure;
+			result.start = song.dataStart;
 		}
 		else if (!fits.empty())
 		{
@@ -583,7 +585,7 @@ namespace ScoreSync
 		String text = "[SYNC] beginning of the song: measure " + String(song.leadInMeasure + 1) + " of the file";
 		if (yamaha.checked)
 		{
-			if (yamaha.start == song.leadInMeasure)
+			if (yamaha.start == song.dataStart)
 			{
 				text += " (agrees with the Yamaha score data)";
 			}
@@ -691,7 +693,7 @@ namespace ScoreSync
 		if (yamaha.checked)
 		{
 			text << TRANS("Yamaha score data:") << " " << TRANS("NUMBER played measures").replace("NUMBER", String(yamaha.playedMeasures)) << "; ";
-			if (yamaha.start == song.leadInMeasure)
+			if (yamaha.start == song.dataStart)
 			{
 				text << TRANS("it agrees with the beginning of the song");
 			}

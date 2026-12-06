@@ -20,6 +20,7 @@
 
 #include "PdfScoreComponent.h"
 #include "GuiHelper.h"
+#include "LocalSongPlayer.h"
 
 #include <cmath>
 
@@ -109,7 +110,9 @@ bool PdfScoreComponent::Open(const File& file)
 		repaint();
 		return false;
 	}
-	m_map.Load(file.withFileExtension(".json")); // without it the score is only shown
+	// without the JSON file the score is only shown; the empty measures at the beginning of
+	// the song are known from the song file beside it
+	m_map.Load(file.withFileExtension(".json"), LocalSongPlayer::EmptyLeadMeasures(file.withFileExtension(".mid")));
 	LayoutScrolled();
 	ShowPage(0);
 	UpdateSongState();

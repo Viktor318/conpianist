@@ -28,9 +28,10 @@
 // song (the menu item "Check Score" of the score window: the check runs only when the user
 // asks for it, and nothing is changed in the playback). Two things are worked out:
 // - the beginning of the song: the measure of the file where measure 1 of the piano is
-//   (see LocalSongPlayer::LeadInTicks); checked against the Yamaha score data (JSON) of
-//   a PDF score: the number and the lengths of the measures, the beats not in the score
-//   are silent;
+//   (see LocalSongPlayer::GetLeadIn); the Yamaha score data (JSON) of a PDF score is
+//   checked against it: the number and the lengths of the measures, the beats not in the
+//   score are silent (the data begins after the setup measure, with the empty measures
+//   that the piano leaves out as measures not in the score);
 // - the place of a MusicXML score in the song: in which measure of the song the score
 //   begins (the measures before it are lead measures, see ScoreComponent), found by
 //   comparing the notes measure by measure in the playback order.
@@ -55,7 +56,8 @@ namespace ScoreSync
 	struct Song
 	{
 		int ticksPerQuarter = 0;
-		int leadInMeasure = 0;             // 1 if the setup measure is left out (LeadInTicks)
+		int leadInMeasure = 0;             // the measures left out at the beginning (GetLeadIn)
+		int dataStart = 0;                 // where the Yamaha score data begins: 1 after a setup measure
 		int firstNoteMeasure = -1;
 		bool guideChannels = false;        // the notes are those of channels 15 and 16
 		std::vector<Measure> measures;     // the notes compared with the score (see ReadSong)
@@ -73,7 +75,7 @@ namespace ScoreSync
 		int start = -1;           // the measure of the file where it fits; -1 if nowhere
 		int candidates = 0;       // how many beginnings fit (more than 1: not decided)
 		int playedMeasures = 0;
-		String problem;           // why the beginning of the song (leadInMeasure) does not fit
+		String problem;           // why the beginning of the data (dataStart) does not fit
 		String problemText;       // the same for the user (translated)
 	};
 

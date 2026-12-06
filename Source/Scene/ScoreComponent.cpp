@@ -2069,14 +2069,14 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 	// the beginning of the song
 	if (yamaha.checked)
 	{
-		if (yamaha.start == midi.leadInMeasure)
+		if (yamaha.start == midi.dataStart)
 		{
 			rows.add({ Kind::ok, TRANS("The beginning of the song agrees with the Yamaha score data."), {} });
 		}
 		else if (yamaha.start >= 0)
 		{
 			rows.add({ Kind::difference, TRANS("By the Yamaha score data the song begins in measure FITS of the MIDI file, the program begins it in measure USED.")
-				.replace("FITS", String(yamaha.start + 1)).replace("USED", String(midi.leadInMeasure + 1)),
+				.replace("FITS", String(yamaha.start + 1)).replace("USED", String(midi.dataStart + 1)),
 				TRANS("The score may be followed inaccurately.") });
 		}
 		else
@@ -2262,21 +2262,19 @@ void LomseScoreComponent::CheckScore()
 		});
 }
 
-// The measures at the beginning of a song which are not in its score (lead measures). The
-// piano and the player of the program both play them (see LocalSongPlayer::LeadInTicks),
-// so the first measure of the score is a later measure of the song. They are put at the
-// beginning of the playback order (shown at the first measure of the score, where the
-// position line waits, see UpdateTempoLine): every measure after them is shown in its
-// place. They are recognized from the song file beside the score (the same name, .mid):
-// - empty measures before the first note (e.g. in some songs of the 50 Classics, which
-//   the Yamaha score data has as measures not in the score); if the score begins with
-//   empty measures too, those are its own;
-// - a measure of grace notes: in the song file of Yamaha (and in the piano's own copy) a
-//   song beginning with grace notes has them at the very end of a measure of their own,
-//   before the first beat. The first note sounds in the last half quarter of its measure,
-//   while the first measure of the score is a whole measure (not a pickup) beginning with
-//   a note. A real pickup (it is in the score) and a song beginning with a rest are not
-//   such measures.
+// The measure at the beginning of a song which is not in its score (lead measure): a
+// measure of grace notes. In the song file of Yamaha (and in the piano's own copy) a song
+// beginning with grace notes has them at the very end of a measure of their own, before
+// the first beat; the piano and the player of the program both play it (it is the measure
+// of the first note, see LocalSongPlayer::GetLeadIn), so the first measure of the score is
+// the second measure of the song. It is put at the beginning of the playback order (shown
+// at the first measure of the score, where the position line waits, see UpdateTempoLine):
+// every measure after it is shown in its place. It is recognized from the song file beside
+// the score (the same name, .mid): the first note sounds in the last half quarter of its
+// measure, while the first measure of the score is a whole measure (not a pickup)
+// beginning with a note. A real pickup (it is in the score) and a song beginning with a
+// rest are not such measures. Empty measures before the first note (e.g. in some songs of
+// the 50 Classics) are not lead measures: the piano leaves them out (see GetLeadIn).
 void LomseScoreComponent::ReadLeadMeasure(const File& file)
 {
 	m_leadMeasures = 0;
@@ -2316,14 +2314,13 @@ void LomseScoreComponent::ReadLeadMeasure(const File& file)
 		return; // no note in the score
 	}
 
-	const int empty = std::max(0, noteMeasure - firstNoteMeasure);
-	const bool graces = firstNoteMeasure == 0 && firstNote <= 1.0 && PickupMissingTime(score) <= 0.0 &&
-		toEnd < 0.5 && fromStart >= 0.5;
-	const int lead = empty + (graces ? 1 : 0);
-	if (lead == 0)
+	const bool graces = noteMeasure == 0 && firstNoteMeasure == 0 && firstNote <= 1.0 &&
+		PickupMissingTime(score) <= 0.0 && toEnd < 0.5 && fromStart >= 0.5;
+	if (!graces)
 	{
 		return;
 	}
+	const int lead = 1;
 
 	if (m_playOrder.empty())
 	{
@@ -2349,8 +2346,7 @@ void LomseScoreComponent::ReadLeadMeasure(const File& file)
 	}
 	m_splitMeasures = splitMeasures;
 	m_leadMeasures = lead;
-	juce::Logger::writeToLog("[SCORE] The song begins with " + String(lead) + " measure(s) not in the score (" +
-		String(empty) + " empty" + (graces ? ", 1 of grace notes)" : ")"));
+	juce::Logger::writeToLog("[SCORE] The song begins with a measure of grace notes, not in the score");
 }
 
 // The end of the score in the song (see PianoController::SetScoreEnd): the last beat of

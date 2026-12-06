@@ -4,7 +4,8 @@ Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az er
 
 ## 5.2.1 (fejlesztés alatt)
 
-- Még nincs változás.
+### Javítva
+- **A követővonal és a PDF-kotta kiemelése egy ütemmel késett 13 Classics-dalnál a zongora lejátszójával.** Ezeknek a daloknak a MIDI-fájljában a beállító ütem után egy üres ütem áll az első hang előtt (Classic07 Wiegenlied, 08 Grande Valse Brillante, 10 La Campanella, 12 From the New World, 21 Prelude, 29 Frühlingslied, 30 Fantaisie-Impromptu, 35 Nocturne, 37 Barcarolle, 38 La prière d'une Vierge, 41 Humoresque, 42 Arietta, 43 Tango). Az 5.2 úgy kezelte, hogy a zongora ezt az üres ütemet is lejátssza, és 1. ütemnek számolja (a Yamaha-kotta adataiban így szerepel), ezért a kotta elején egy ütemig várt. A zongorán kipróbálva (Viktor, december 6., Prelude): a zongora az első hang előtti összes hang nélküli ütemet kihagyja, a dal azonnal indul, és az első hangos ütem az 1. ütem. Most a program is így számol: a saját lejátszó is kihagyja ezeket az ütemeket (így a két lejátszó ütemszámai, az A–B jelek és a mentett pozíciók megint egyeznek), a MusicXML-kottán a vonal nem vár, a PDF-kottánál a kotta adatainak elején álló üres ütem kimarad, és a kotta ellenőrzése is ezzel a szabállyal dolgozik. Az előkés bevezető ütem (például Czerny100 55) marad, mert abban szól az előke. A 383 PDF-kottás dalból csak ez a 13 változik; a Lesson- és a Bonus-dalokat nem érinti.
 
 ## 5.2 (fork) – 2026. december 6.
 
