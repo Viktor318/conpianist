@@ -29,9 +29,20 @@ namespace
 	const Colour PageBorderColour(0xff4e5b62);
 	const Colour TextColour(167, 172, 176);
 	const Colour ErrorColour(230, 120, 90);
-	const Colour MeasureFillColour(0x4db5d4f4);  // the measure being played (a light sky blue)
-	const Colour MeasureLineColour(0x9985b7eb);
-	const Colour BeatLineColour(0xffd85a30);     // the beat being played
+	// The measure being played: small light blue corner marks around it, and the beat being
+	// played: a line through the staves, the same as the position line of a MusicXML score
+	// (orange, half transparent, 1 mm wide on the page). Nothing covers the score, so it
+	// stays as readable as without them.
+	const Colour MeasureMarkColour(0xff85b7eb);
+	const Colour BeatLineColour(0x80eb5a0f);
+	const float MeasureMarkThickness = 2.0f;
+	const float MeasureMarkSideGap = 2.0f;
+	const float BeatLineMillimetres = 1.0f;
+	// Their sizes follow the height of the measure (the zoom), within limits: above and
+	// below the staves the marks stand farther out, where notes on ledger lines may reach;
+	// at the sides they stay near the bar lines, off the neighbouring measures.
+	float MeasureMarkGap(float height) { return jlimit(6.0f, 28.0f, height * 0.15f); }
+	float MeasureMarkLength(float height) { return jlimit(5.0f, 12.0f, height * 0.075f); }
 	const Colour MarkColour(0xff1d9e75);         // the A–B marks
 	const Colour ScrollTrackColour(0xff4e5b62);  // zoomed in: where the view is in the score
 	const Colour ScrollThumbColour(0xffa7acb0);
@@ -39,6 +50,28 @@ namespace
 	bool Before(PianoController::Position a, PianoController::Position b)
 	{
 		return a.measure < b.measure || (a.measure == b.measure && a.beat < b.beat);
+	}
+
+	// the four corners of a measure, a little outside it (a short measure: shorter marks)
+	void DrawMeasureCorners(Graphics& g, juce::Rectangle<float> area)
+	{
+		const juce::Rectangle<float> r = area.expanded(MeasureMarkSideGap, MeasureMarkGap(area.getHeight()));
+		const float length = jmin(MeasureMarkLength(area.getHeight()), r.getWidth() / 3, r.getHeight() / 3);
+		Path corners;
+		corners.startNewSubPath(r.getX(), r.getY() + length);
+		corners.lineTo(r.getX(), r.getY());
+		corners.lineTo(r.getX() + length, r.getY());
+		corners.startNewSubPath(r.getRight() - length, r.getY());
+		corners.lineTo(r.getRight(), r.getY());
+		corners.lineTo(r.getRight(), r.getY() + length);
+		corners.startNewSubPath(r.getRight(), r.getBottom() - length);
+		corners.lineTo(r.getRight(), r.getBottom());
+		corners.lineTo(r.getRight() - length, r.getBottom());
+		corners.startNewSubPath(r.getX() + length, r.getBottom());
+		corners.lineTo(r.getX(), r.getBottom());
+		corners.lineTo(r.getX(), r.getBottom() - length);
+		g.setColour(MeasureMarkColour);
+		g.strokePath(corners, PathStrokeType(MeasureMarkThickness, PathStrokeType::mitered, PathStrokeType::square));
 	}
 }
 
@@ -671,17 +704,20 @@ void PdfScoreComponent::paint(Graphics& g)
 				const juce::Rectangle<float> area = ToView(measure);
 				if (!area.isEmpty())
 				{
-					g.setColour(MeasureFillColour);
-					g.fillRect(area);
-					g.setColour(MeasureLineColour);
-					g.drawRect(area, 1.0f);
+					DrawMeasureCorners(g, area);
 				}
 			}
 			const juce::Rectangle<float> beat = ToView(highlight.beatLine);
 			if (beat.getHeight() > 0)
 			{
+				// from the upper corner marks to the lower ones; its width: 1 mm on the page
+				const float gap = MeasureMarkGap(beat.getHeight());
+				const juce::Point<float> pageSize = m_document.GetPageSize(highlight.beatLine.page);
+				const float pageWidth = float(PageRect(highlight.beatLine.page).getWidth());
+				const float width = pageSize.x > 0.0f ?
+					jmax(1.0f, BeatLineMillimetres * 72.0f / 25.4f * pageWidth / pageSize.x) : 3.0f;
 				g.setColour(BeatLineColour);
-				g.fillRect(beat.getX() - 1.0f, beat.getY(), 2.0f, beat.getHeight());
+				g.fillRect(beat.getX() - width / 2, beat.getY() - gap, width, beat.getHeight() + 2 * gap);
 			}
 		}
 		if (m_map.IsLoaded())
