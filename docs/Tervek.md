@@ -171,6 +171,16 @@ Döntés (november 17.): az 5.1 kiadása után indul. Az eredeti hugbug-program 
 - **Kipróbálandó:** USB-n látszik-e a zongora mindkét MIDI-portja; külső MIDI-billentyűzet és MIDI-kimenet; a zongora mint hangbemenet.
 - Munka: a próbafordítás néhány munkamenet (a felhős körök miatt lassú); az átalakításra csak utána adható becslés.
 
+### Az iPad-felület után – Visszajelzés a lenyomott hangokról
+
+Felvéve: december 6. (Viktor ötlete, a Segéd próbája közben: egy oktávval lejjebb játszott, és a zongora a „Helyes billentyű” módban nem lépett tovább, de ezt semmi nem jelezte). Ütemezés (Viktor döntése, december 6.): az iPad-felület után, három lépésben. Felületi munka előtt skicc.
+
+- **Feltételek, kipróbálva (december 6.):** USB-n a zongora billentyűinek hangja a Segéd közben is megérkezik a programhoz (a virtuális billentyűzet mutatja); a zongora lejátszójánál a dal hangjai nem érkeznek meg, csak a billentyűké, így a beérkező hang mindig a játékosé. A lenyomandó hangok a dal MIDI-fájljából, a szólamok csatornájából (a zongora jelenti) és a lejátszás pozíciójából adódnak; ha a Segéd vár, a pozíció áll, és az a hang a jó, amelyre a zongora vár. Segéd nélkül a gyakorolt szólamnak az a hangja, amely kb. ±150 ms-on belül szól (a tűrés kipróbálandó).
+- **1. lépés, a virtuális billentyűzeten** (Kö): a következő lenyomandó hangok jelölése (például kék kerettel), a lenyomott billentyű zöld, ha jó, piros, ha rossz. MusicXML- és PDF-kottánál egyformán működik.
+- **2. lépés, a MusicXML-kottán** (Kö–N): zöld vagy piros kör a kottafej fölött, rajzolt rétegként, mint a követővonal (a kotta átszínezése minden leütésnél újratördelést kérne). A MIDI hangjait a kotta hangjegyeihez kell párosítani (alapja a kotta ellenőrzésében megvan). PDF-kottánál nem megy, mert a JSON-ból csak az ütemek és az ütések helye ismert; ott legfeljebb az ütemjelölés villanhat pirosan. Hibás MusicXML-kottánál félrevezető lehet.
+- **3. lépés, értékelés a végén** (Kö; Viktor ötlete, december 6.): a dal végén a program kiértékeli a játékot: hány hang volt helyes és hány rontott, százalékosan. A részletek (például ütemenként, a rontott ütemek listája, mentés) skiccel, később.
+- **Később:** a saját lejátszóval is (ott a program maga várna a helyes billentyűre, mint a Segéd).
+
 ### 5.3 – Akkordmenet-lejátszó
 
 A kíséret előre megírt akkordokkal és átmenetekkel szól, a zongora beépített stílusaival. Kipróbálandó előfeltétele nincs: a zongora elfogadja a második portra küldött akkordhangokat, küldi a stílus ütempozícióját, és a Keverő csatornáin játszott hangok nem zavarják a stílust (tesztelve).
