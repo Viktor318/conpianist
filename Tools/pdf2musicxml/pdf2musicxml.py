@@ -17,6 +17,7 @@ Opcionalis: Tesseract OCR (a cim, szerzo es tempo kiolvasasahoz; nelkule a fajln
 import argparse
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -304,6 +305,17 @@ def finish_part(measures, systems, sp):
     """Measure lengths, voices, pickup, curves, voltas for one part."""
     time = (4, 4, None)
     for i, m in enumerate(measures):
+        # a time signature not recognized in the PDF (e.g. drawn as outlines in the Bonus Songs): from the json
+        # file, where it begins or changes (only the numbers; a C or cut C symbol is not known from there).
+        # The first one recognized with other numbers than in the json file is a misreading (Czerny 88: 12/8 read as
+        # 2/1). A later one is kept: around the zero-length bars of the json file (where a new piece begins, Beyer 1
+        # and 2) the bars of the json file may belong to the measures one off
+        jt = getattr(m, 'jtime', None)
+        if i == 0 and m.time is not None and jt and tuple(jt) != tuple(m.time[:2]):
+            m.time_misread = m.time
+            m.time = (jt[0], jt[1], None)
+        if m.time is None and jt and (i == 0 or tuple(jt) != tuple(time[:2])):
+            m.time = (jt[0], jt[1], None)
         if m.time: time = m.time
         nominal = F(time[0] * 4, time[1])
         jl = getattr(m, 'jlen', None)
@@ -399,7 +411,12 @@ def convert(pdf, out_dir, args):
                     log(f"tempo-sor OCR: {t!r}")
                     mm = re.search(r'[=:]\s*([0-9]{2,3})', t) or re.search(r'([0-9]{2,3})\s*\)?\s*$', t)
                     word = re.match(r'[A-Za-z][A-Za-z .]+', t)
-                    if meta['bpm'] is None and mm: meta['bpm'] = int(mm.group(1))
+                    if meta['bpm'] is None and mm:
+                        meta['bpm'] = int(mm.group(1))
+                        # the note of the metronome mark is not read: set_tempos chooses it with the MIDI file. Without
+                        # a "=" read, a three-digit number may hold the "≈" sign read as a digit ("(♩.≈60)" -> "(360)")
+                        meta['bpm_ocr'] = [meta['bpm']] + ([int(mm.group(1)[1:])] if '=' not in t and ':' not in t
+                                                           and len(mm.group(1)) == 3 else [])
                     if not meta['tempo_text'] and word: meta['tempo_text'] = re.sub(r'\s+[A-Za-z]$', '', word.group(0).strip())
                     for g in c['g']: g.used = True
                 elif len(re.findall(r'[A-Za-z0-9]', t)) >= 2:
@@ -451,6 +468,10 @@ def convert(pdf, out_dir, args):
         for k in pkeys:
             if len(part_measures[k]) != jreal:
                 log(f"  ! {part_names.get(k, k + 1)}: {len(part_measures[k])} utem, a json szerint {jreal}")
+        for i, m in enumerate(measures):
+            if getattr(m, 'time_misread', None):
+                log(f"  ! {i + 1}. utem: a kottabol olvasott {m.time_misread[0]}/{m.time_misread[1]} utemmutato helyett"
+                    f" a json szerinti {m.time[0]}/{m.time[1]}")
     if len(set(counts)) > 1:
         log(f"  ! a szolamok utemszama elter: {counts}")
     t0 = next((m.time for m in measures if m.time), (4, 4, None))
@@ -671,6 +692,33 @@ def beat_unit(time):
     return {2: ('half', False, 2.0), 8: ('eighth', False, 0.5), 16: ('16th', False, 0.25)}.get(bottom, ('quarter', False, 1.0))
 
 
+def choose_beat_unit(meta, time, q, tempo_lines):
+    """The note of a metronome mark read from the score: only its number is read, the note is not. The note used so
+    far (a dotted quarter in compound time, otherwise a quarter) stays, unless in an x/8 time signature an eighth gives
+    a tempo much nearer to the one of the MIDI file (q: quarters per minute), e.g. in 12/8 "Andante (♪=132)". Of the
+    numbers read (see the tempo line OCR) the one nearest to the MIDI tempo is kept."""
+    bottom, top = (time[1], time[0]) if time else (4, 4)
+    # the first one is the note used so far: a dotted quarter in compound time (6/8, 9/8, 12/8), otherwise a quarter.
+    # Only an eighth is tried besides: in other time signatures the MIDI tempo of an arrangement may differ from the
+    # mark too much (Grande Valse Brillante: "(𝅗𝅥.≈92)", the MIDI file plays a quarter = 186, as if a half were meant)
+    units = [('quarter', True, 1.5) if bottom == 8 and top % 3 == 0 else ('quarter', False, 1.0)]
+    if bottom == 8: units.append(('eighth', False, 0.5))
+    if not q:
+        return
+    off = lambda c: abs(math.log(c[0] * c[1][2] / q))
+    cands = [(n, u) for n in meta['bpm_ocr'] for u in units]
+    best = min(cands, key=off)
+    first = cands[0]               # the number read with the note of the time signature
+    if off(first) <= math.log(1.25) or off(best) >= off(first) - math.log(1.25):
+        best = first
+    n, (name, dot, _) = best
+    meta['bpm'], meta['beat_unit'], meta['beat_dot'] = n, name, dot
+    if best != first:
+        unit = {'half': 'fel', 'quarter': 'negyed', 'eighth': 'nyolcad'}[name]
+        tempo_lines.append(f"  a metronomjel hangjegye a MIDI tempojahoz (negyed = {q:.1f}) igazitva: "
+                           f"{'pontozott ' if dot else ''}{unit} = {n}")
+
+
 def set_tempos(meta, ms, md, stats, tempo_lines):
     """The tempo of the beginning of the piece and of the tempo marks in it. The tempo of the beginning is always
     written: the metronome mark of the score, otherwise the median of the first six measures of the MIDI file (see
@@ -704,7 +752,10 @@ def set_tempos(meta, ms, md, stats, tempo_lines):
             acc += d
             if acc >= half:
                 typical = v; break
-    name, dot, quarters = beat_unit(ms[order[0]].time if ms[order[0]].time else ms[0].time)
+    time0 = ms[order[0]].time if ms[order[0]].time else ms[0].time
+    name, dot, quarters = beat_unit(time0)
+    if meta.get('bpm') and meta.get('bpm_ocr'):
+        choose_beat_unit(meta, time0, tempo_at(order[0]), tempo_lines)
     if meta.get('bpm'):
         base = meta['bpm'] * (1.5 if meta.get('beat_dot') else 1) * {'half': 2, 'eighth': 0.5, '16th': 0.25}.get(meta.get('beat_unit', 'quarter'), 1)
         tempo_lines.append(f"  kezdo tempo: {meta['bpm']} (a kottabol)")

@@ -489,6 +489,8 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                 x0 = jb[k - 1]['x0']           # the preceding zero-length part (clef/key signature) belongs to this measure
             m = Measure(x0, b['x1'])
             m.jlen, m.jid = b['len'], b.get('idx', b['id'])
+            if b.get('timeSignatureTop') and b.get('timeSignatureBottom'):
+                m.jtime = (b['timeSignatureTop'], b['timeSignatureBottom'])
             lk, rk = kind_at(b['x0']), kind_at(b['x1'])
             if lk in ('repeat-start', 'repeat-both'): m.left_bar = 'repeat-start'
             if rk in ('repeat-end', 'repeat-both'): m.right_bar = 'repeat-end'

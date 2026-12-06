@@ -168,7 +168,8 @@ Nyomkövetés a fejlesztéshez: `P2M_DEBUG=mappa` (a felismert alakzatok képe o
 
 ## Amit felismer
 
-Kulcsok (soronként, kulcsváltással), előjegyzés, ütemmutató (számok és C), hangok és akkordok (szekund-akkordok is),
+Kulcsok (soronként, kulcsváltással), előjegyzés, ütemmutató (számok és C; ha a kottában nem találja, például a
+Bonus dalok körvonalas számjegyeinél, a JSON-fájlból veszi, ott csak a számokat), hangok és akkordok (szekund-akkordok is),
 pontozás, gerendák, zászlók, szünetek (egésztől tizenhatodig), módosítójelek, két szólam soronként,
 ujjrend (fent/lent, akkordra halmozva is), dinamika (ppp–ff, sf), crescendo-villák,
 pedál (a kottában Ped. felirat és vonal, lásd lent), átkötések és kötőívek (rendszerhatáron át is),
@@ -199,7 +200,10 @@ nem veszi eltérésnek, a jelentés külön sorban adja meg a számukat.
 az első hat ütem középértéke (medián, az idővel súlyozva): a felvételek szabadon játszottak, szinte minden ütésen
 más tempó áll, a középérték az, ami köré a többi csoportosul, és a lassú indítás vagy a frázis végi lassítás nem
 húzza el úgy, mint az átlagot. A jel hangértéke az ütemmutató nevezője: 6/8-ban nyolcad, 3/4-ben és 4/4-ben
-negyed, 2/2-ben fél. A darab közben álló új tempófelirat (Allegro, Più lento,
+negyed, 2/2-ben fél. A kotta metronómjelének csak a számát olvassa, a hangjegyét nem: összetett ütemben (6/8, 9/8,
+12/8) pontozott negyednek, egyébként negyednek veszi; nyolcados ütemmutatónál nyolcadnak, ha az sokkal közelebb van
+a MIDI tempójához („Andante (♪=132)” 12/8-ban). „=” nélkül olvasott háromjegyű számnál az első jegy lehet a „≈”
+jel („(♩.≈60)” → „(360)”): a kettő közül a MIDI tempójához közelebbit veszi. A darab közben álló új tempófelirat (Allegro, Più lento,
 Tempo di Valse) félkövér, és megkapja a MIDI ottani tempóját; az „a tempo” az előtte érvényes, a „Tempo I” a kezdő
 tempót. Ezek csak lejátszási adatok (`<sound tempo>`), számként nem látszanak. A jelentés „Tempo” része felsorolja
 a beírt értékeket és a forrásukat. A Finale-kották félkövér feliratai (tempó, Thema, Var.) szövegként olvashatók.
