@@ -161,6 +161,16 @@ private:
 	void PlaybackChanged();
 	void SetPendingZoom(int zoom, juce::Point<float> anchor);
 	void ApplyPendingZoom();
+	// The horizontal spacing of the notes (Settings::scoreSpacing, in tenths): the fixed
+	// steps of the menu, and the window for a value of its own.
+	static constexpr int MinSpacing = 14;
+	static constexpr int MaxSpacing = 24;
+	void ApplySpacing();
+	void SetSpacing(int tenths, bool save);
+	void ShowCustomSpacing();
+	String SpacingText(int tenths) const;
+	class CustomSpacing;
+	void RelayoutKeepingPlace(float anchorY);
     std::unique_ptr<Button> loadButton;
     std::unique_ptr<ImageButton> menuButton;
     std::vector<std::string> m_instrNames;
@@ -1410,6 +1420,8 @@ void LomseScoreComponent::LoadDocument(String content)
 		// empty document
 		m_presenter.reset(m_lomse.new_document(lomse::k_view_vertical_book));
 	}
+
+	ApplySpacing(); // (laid out in PrepareImage)
 
 	//get the pointer to the interactor and register for receiving desired events
 	//(the rendering buffer is set in PrepareImage, when the image is created)
@@ -3664,13 +3676,22 @@ void LomseScoreComponent::ApplyPendingZoom()
 		repaint();
 		return;
 	}
+	m_zoom = zoom;
+	RelayoutKeepingPlace(m_zoomAnchor.y * float(m_image->getHeight()) / float(getHeight()));
+	ScrolledByHand();
+	repaint();
+}
+
+// Lays out the score again (for a new zoom or spacing). The place of the score at anchorY
+// (in image pixels from the top of the view) stays about where it was: the scroll position
+// keeps its proportion in the height of the score.
+void LomseScoreComponent::RelayoutKeepingPlace(float anchorY)
+{
 	SpInteractor interactor = m_presenter->get_interactor(0).lock();
 	Pixels x = 0, y = 0;
 	interactor->get_viewport(&x, &y);
-	const float anchorY = m_zoomAnchor.y * float(m_image->getHeight()) / float(getHeight());
 	const int oldBottom = ScoreBottom();
 
-	m_zoom = zoom;
 	PrepareImage();
 
 	const int newBottom = ScoreBottom();
@@ -3679,9 +3700,153 @@ void LomseScoreComponent::ApplyPendingZoom()
 		SetViewport(int((float(y) + anchorY) * float(newBottom) / float(oldBottom) - anchorY));
 		interactor->redraw_bitmap();
 	}
-	ScrolledByHand();
+}
+
+// The horizontal spacing of the notes, for Lomse: the optimum force of the proportional
+// spacing (Render.SpacingFopt, 1.4 by default). The larger it is, the more room the notes
+// get, and the fewer measures fit in a system; the size of the notes does not change (as
+// it does with the zoom).
+void LomseScoreComponent::ApplySpacing()
+{
+	ImoScore* score = GetScore();
+	ImoOptionInfo* option = score != nullptr ? score->get_option("Render.SpacingFopt") : nullptr;
+	if (option != nullptr)
+	{
+		option->set_float_value(float(jlimit(MinSpacing, MaxSpacing, m_settings.scoreSpacing)) / 10.0f);
+	}
+}
+
+// Sets the spacing and lays out the score again (save: it is remembered).
+void LomseScoreComponent::SetSpacing(int tenths, bool save)
+{
+	tenths = jlimit(MinSpacing, MaxSpacing, tenths);
+	const bool changed = tenths != m_settings.scoreSpacing;
+	m_settings.scoreSpacing = tenths;
+	if (save)
+	{
+		m_settings.Save();
+	}
+	if (!changed || !m_presenter || !m_image || getHeight() <= 0)
+	{
+		return;
+	}
+	ApplySpacing();
+	RelayoutKeepingPlace(float(m_image->getHeight()) * 0.5f);
 	repaint();
 }
+
+// A spacing in words, e.g. "1.7" ("1,7" in Hungarian).
+String LomseScoreComponent::SpacingText(int tenths) const
+{
+	const String separator = m_settings.GetEffectiveLanguage() == "hu" ? "," : ".";
+	return String(tenths / 10) + separator + String(tenths % 10);
+}
+
+// The window for a spacing of one's own: the value can be typed (with a comma or a point)
+// or stepped by tenths with the -/+ buttons; the score is laid out again at once. OK keeps
+// it, Cancel brings back the spacing it had before.
+class LomseScoreComponent::CustomSpacing : public Component
+{
+public:
+	CustomSpacing(LomseScoreComponent& owner) : m_owner(owner), m_value(owner.m_settings.scoreSpacing)
+	{
+		m_label.setText(TRANS("Spacing"), dontSendNotification);
+		addAndMakeVisible(m_label);
+		m_minus.setButtonText(String(CharPointer_UTF8("\xe2\x88\x92")));
+		m_minus.onClick = [this] { Step(-1); };
+		addAndMakeVisible(m_minus);
+		m_plus.setButtonText("+");
+		m_plus.onClick = [this] { Step(1); };
+		addAndMakeVisible(m_plus);
+		m_editor.setJustification(Justification::centred);
+		m_editor.setInputRestrictions(3, "0123456789.,");
+		m_editor.setText(m_owner.SpacingText(m_value), false);
+		m_editor.onTextChange = [this] { Typed(); };
+		m_editor.onReturnKey = [this]
+			{
+				if (AlertWindow* window = findParentComponentOfClass<AlertWindow>())
+				{
+					window->exitModalState(1);
+				}
+			};
+		addAndMakeVisible(m_editor);
+		m_hint.setText(TRANS("between MIN and MAX, in tenths").replace("MIN", m_owner.SpacingText(MinSpacing))
+			.replace("MAX", m_owner.SpacingText(MaxSpacing)), dontSendNotification);
+		m_hint.setColour(Label::textColourId, m_hint.findColour(Label::textColourId).withMultipliedAlpha(0.7f));
+		addAndMakeVisible(m_hint);
+		setSize(260, 62);
+	}
+
+	int GetValue() const { return m_value; }
+
+	void resized() override
+	{
+		const int rowHeight = 28;
+		m_label.setBounds(0, 0, 70, rowHeight);
+		m_minus.setBounds(m_label.getRight() + 4, 0, rowHeight, rowHeight);
+		m_editor.setBounds(m_minus.getRight() + 4, 0, 56, rowHeight);
+		m_plus.setBounds(m_editor.getRight() + 4, 0, rowHeight, rowHeight);
+		m_hint.setBounds(m_label.getRight(), rowHeight + 6, getWidth() - m_label.getRight(), 24);
+	}
+
+private:
+	LomseScoreComponent& m_owner;
+	int m_value;
+	Label m_label;
+	TextButton m_minus;
+	TextButton m_plus;
+	TextEditor m_editor;
+	Label m_hint;
+
+	void Step(int direction)
+	{
+		Set(jlimit(MinSpacing, MaxSpacing, m_value + direction));
+		m_editor.setText(m_owner.SpacingText(m_value), false);
+	}
+
+	// a value typed: used when it is a number within the limits (rounded to tenths)
+	void Typed()
+	{
+		const String text = m_editor.getText().replaceCharacter(',', '.').trim();
+		if (!text.containsAnyOf("0123456789"))
+		{
+			return;
+		}
+		const int tenths = roundToInt(text.getDoubleValue() * 10.0);
+		if (tenths >= MinSpacing && tenths <= MaxSpacing)
+		{
+			Set(tenths);
+		}
+	}
+
+	void Set(int tenths)
+	{
+		m_value = tenths;
+		m_owner.SetSpacing(tenths, false);
+	}
+};
+
+void LomseScoreComponent::ShowCustomSpacing()
+{
+	const int before = m_settings.scoreSpacing;
+	auto* content = new CustomSpacing(*this);
+	auto* window = new AlertWindow(TRANS("Custom Spacing"), String(), MessageBoxIconType::NoIcon);
+	window->addCustomComponent(content);
+	window->addButton(TRANS("OK"), 1, KeyPress(KeyPress::returnKey));
+	window->addButton(TRANS("Cancel"), 0, KeyPress(KeyPress::escapeKey));
+	window->enterModalState(true, ModalCallbackFunction::create(
+		[this, self = Component::SafePointer<Component>(this), content, before](int result)
+		{
+			const int value = content->GetValue();
+			delete content; // (not owned by the window)
+			if (self == nullptr)
+			{
+				return;
+			}
+			SetSpacing(result == 1 ? value : before, true);
+		}), true);
+}
+
 
 void LomseScoreComponent::ShowMenu()
 {
@@ -3710,6 +3875,21 @@ void LomseScoreComponent::ShowMenu()
 	{
 		const int zoom = m_pendingZoom > 0 ? m_pendingZoom : m_zoom;
 		menu.addSubMenu(TRANS("Zoom"), ScoreZoom::Menu(zoom, 601, zoom < MaxZoom, zoom > MinZoom));
+
+		// the horizontal spacing of the notes: four steps, or a value of one's own
+		const int spacing = m_settings.scoreSpacing;
+		const int steps[] = { 14, 17, 20, 24 };
+		const char* names[] = { "Tight", "Normal", "Wide", "Very Wide" };
+		PopupMenu spacingMenu;
+		bool custom = true;
+		for (int i = 0; i < 4; i++)
+		{
+			spacingMenu.addItem(801 + i, TRANS(names[i]) + " (" + SpacingText(steps[i]) + ")", true, spacing == steps[i]);
+			custom = custom && spacing != steps[i];
+		}
+		spacingMenu.addSeparator();
+		spacingMenu.addItem(805, custom ? TRANS("Custom") + " (" + SpacingText(spacing) + ")" : TRANS("Custom"), true, custom);
+		menu.addSubMenu(TRANS("Spacing"), spacingMenu);
 	}
 
 	if (showingPdf)
@@ -3756,6 +3936,15 @@ void LomseScoreComponent::ShowMenu()
 			else if (result == 701)
 			{
 				CheckScore();
+			}
+			else if (result >= 801 && result <= 804)
+			{
+				const int steps[] = { 14, 17, 20, 24 };
+				SetSpacing(steps[result - 801], true);
+			}
+			else if (result == 805)
+			{
+				ShowCustomSpacing();
 			}
 			else if (group == 1)
 			{
