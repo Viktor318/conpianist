@@ -456,6 +456,16 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     rdots = [g for g in glyphs if g.name == 'dot' and (g.w > 0.42 * sp or finale_page) and
              any(abs(g.cy - (st.ys[1] + st.ys[2]) / 2) < 0.2 * sp or abs(g.cy - (st.ys[2] + st.ys[3]) / 2) < 0.2 * sp
                  for st in S)]
+    # small repeat dots (the Bonus Songs: as small as the dot of a note) count only as a pair, one above the other
+    # in the two middle spaces of a staff
+    sdots = [g for g in glyphs if g.name == 'dot' and g not in rdots]
+    for st in S:
+        up = [g for g in sdots if abs(g.cy - (st.ys[1] + st.ys[2]) / 2) < 0.2 * sp]
+        low = [g for g in sdots if abs(g.cy - (st.ys[2] + st.ys[3]) / 2) < 0.2 * sp]
+        for g in up:
+            for o in low:
+                if abs(g.cx - o.cx) < 0.1 * sp:
+                    rdots += [d for d in (g, o) if d not in rdots]
     binfo = []
     for grp in groups:
         x = sum(b.x0 for b in grp) / len(grp)

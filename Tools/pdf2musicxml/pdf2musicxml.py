@@ -335,6 +335,27 @@ def finish_part(measures, systems, sp):
             last.length = end; last.warnings = [w for w in last.warnings if 'rovidebb' not in w and 'utemhossz' not in w]
     link_curves(systems, measures)
     join_wedges(measures)
+    # a volta bracket without a recognized number (the Bonus Songs: the first bracket has none, the "2." is drawn
+    # in a text font): the bracket ending at a repeat sign is the first one, the one beginning after it the second
+    # (not if a numbered first bracket is still open: the line of a long bracket is drawn only over its first and
+    # last systems, Classic03)
+    cur = None; open_first = False
+    for i, m in enumerate(measures):
+        v = m.volta
+        if isinstance(v, int):
+            cur = v
+            if v == 1: open_first = True
+        elif v == 'cont':
+            after_repeat = i > 0 and measures[i - 1].right_bar == 'repeat-end'
+            if cur is None and not open_first:
+                j = i
+                while j + 1 < len(measures) and measures[j + 1].volta == 'cont' and measures[j].right_bar != 'repeat-end': j += 1
+                if measures[j].right_bar == 'repeat-end': m.volta = cur = 1
+            elif cur == 1 and after_repeat:
+                m.volta = cur = 2
+        else:
+            cur = None
+        if m.right_bar == 'repeat-end': open_first = False
     cur = None
     for i, m in enumerate(measures):
         v = m.volta
