@@ -43,6 +43,10 @@ namespace
 	// at the sides they stay near the bar lines, off the neighbouring measures.
 	float MeasureMarkGap(float height) { return jlimit(6.0f, 28.0f, height * 0.15f); }
 	float MeasureMarkLength(float height) { return jlimit(5.0f, 12.0f, height * 0.075f); }
+	// Following the playback (zoomed in): the room left above and below the row of the
+	// measure, in its height (see ShowPlayedMeasure)
+	const float ScrollRoomAbove = 0.35f;
+	const float ScrollRoomBelow = 0.2f;
 	const Colour MarkColour(0xff1d9e75);         // the A–B marks
 	const Colour ScrollTrackColour(0xff4e5b62);  // zoomed in: where the view is in the score
 	const Colour ScrollThumbColour(0xffa7acb0);
@@ -475,13 +479,32 @@ void PdfScoreComponent::ShowPlayedMeasure()
 		{
 			return;
 		}
+		// The row of the measure is shown with some room above it (for notes on ledger lines
+		// and the corner marks) and below it. If more than half of it is shown and only its
+		// bottom is out of the view, it is moved up just so far that its bottom is shown;
+		// otherwise (and if it is higher than the view) it goes to the top of the view.
 		const juce::Rectangle<int> page = m_scrolled[(size_t)place.page];
 		const float top = float(page.getY()) + place.area.getY() * float(page.getHeight());
-		const float bottom = top + place.area.getHeight() * float(page.getHeight());
+		const float height = place.area.getHeight() * float(page.getHeight());
+		const float bottom = top + height;
+		const float roomAbove = height * ScrollRoomAbove;
+		const float roomBelow = height * ScrollRoomBelow;
 		const float viewHeight = float(ViewHeight());
-		if (top < m_scrollY + 4.0f || bottom > m_scrollY + viewHeight - 4.0f)
+		const float viewTop = m_scrollY;
+		const float viewBottom = m_scrollY + viewHeight;
+		if (top - roomAbove >= viewTop && bottom + roomBelow <= viewBottom)
 		{
-			ScrollTo(top - viewHeight * 0.25f);
+			return; // shown with its room
+		}
+		const float shown = jmax(0.0f, jmin(bottom, viewBottom) - jmax(top, viewTop));
+		const bool fits = roomAbove + height + roomBelow <= viewHeight;
+		if (fits && top - roomAbove >= viewTop && shown > height * 0.5f)
+		{
+			ScrollTo(bottom + roomBelow - viewHeight);
+		}
+		else
+		{
+			ScrollTo(top - roomAbove);
 		}
 		return;
 	}

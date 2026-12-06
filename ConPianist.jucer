@@ -257,6 +257,14 @@
               file="Source/Scene/ScoreZoom.cpp"/>
         <FILE id="ScZm7r" name="ScoreZoom.h" compile="0" resource="0"
               file="Source/Scene/ScoreZoom.h"/>
+        <FILE id="ScSy3n" name="ScoreSync.cpp" compile="1" resource="0"
+              file="Source/Scene/ScoreSync.cpp"/>
+        <FILE id="ScSy8d" name="ScoreSync.h" compile="0" resource="0"
+              file="Source/Scene/ScoreSync.h"/>
+        <FILE id="ScCw5k" name="ScoreCheckWindow.cpp" compile="1" resource="0"
+              file="Source/Scene/ScoreCheckWindow.cpp"/>
+        <FILE id="ScCw2t" name="ScoreCheckWindow.h" compile="0" resource="0"
+              file="Source/Scene/ScoreCheckWindow.h"/>
         <FILE id="suW9jU" name="VoiceComponent.cpp" compile="1" resource="0"
               file="Source/Scene/VoiceComponent.cpp"/>
         <FILE id="h8d4eQ" name="VoiceComponent.h" compile="0" resource="0"

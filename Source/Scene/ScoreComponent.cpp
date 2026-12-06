@@ -50,6 +50,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 #include <lomse_gm_basic.h>
 #include <lomse_graphical_model.h>
 #include <lomse_im_measures_table.h>
+#include <lomse_im_note.h>
 #include <lomse_midi_table.h>
 #include <pugixml/pugixml.hpp>
 #include <functional>
@@ -62,6 +63,8 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 #include "ScoreComponent.h"
 #include "PdfScoreComponent.h"
 #include "ScoreZoom.h"
+#include "ScoreSync.h"
+#include "ScoreCheckWindow.h"
 
 using namespace lomse;
 
@@ -158,6 +161,7 @@ private:
 	String m_error;
 	String m_scoreSongName; // the song whose score was looked for last (see LoadSong)
 	File m_chosenScore; // score chosen by the user, shown when its song has been loaded
+	File m_shownScore; // the MusicXML score shown (see CheckScore)
 	// Checking a score before it is shown (see ScoreCheck): the score being checked, the
 	// number of the check (a result of an earlier check is dropped) and the last faulty score.
 	class ScoreCheck;
@@ -216,6 +220,7 @@ private:
 	int PlayedMeasure(int scoreMeasure);
 	void UpdateScoreEnd();
 	void ReadLeadMeasure(const File& file);
+	void CheckScore();
 	void SetViewport(int y);
 	void LimitViewport();
 	int ScoreBottom();
@@ -1913,6 +1918,227 @@ bool LomseScoreComponent::FollowsPlaybackOrder()
 	return std::abs(length - (int)m_playOrder.size()) < std::abs(length - m_scoreMeasures);
 }
 
+// The notes of a score for the check of the song file (see ScoreSync), measure by measure:
+// pitch and beginning (in quarter notes from the beginning of the measure). Rests, grace
+// notes and the tied continuations of notes are left out.
+static void ReadScoreNotes(ImoScore* score, std::vector<ScoreSync::Measure>& measures)
+{
+	measures.clear();
+	ColStaffObjs* staffObjs = score != nullptr ? score->get_staffobjs_table() : nullptr;
+	ImMeasuresTable* table = score != nullptr && score->get_num_instruments() > 0 ?
+		score->get_instrument(0)->get_measures_table() : nullptr;
+	if (staffObjs == nullptr || table == nullptr || table->num_entries() <= 0)
+	{
+		return;
+	}
+	const int count = table->num_entries();
+	const double quarter = double(k_duration_quarter);
+	std::vector<TimeUnits> starts((size_t)count, 0.0);
+	for (int i = 0; i < count; i++)
+	{
+		starts[(size_t)i] = table->get_measure(i)->get_timepos();
+	}
+	measures.resize((size_t)count);
+	TimeUnits end = starts.back();
+	for (ColStaffObjsEntry* entry = staffObjs->front(); entry != nullptr; entry = entry->get_next())
+	{
+		end = std::max(end, entry->time() + entry->imo_object()->get_duration());
+		if (!entry->imo_object()->is_regular_note())
+		{
+			continue;
+		}
+		ImoNote* note = static_cast<ImoNote*>(entry->imo_object());
+		const int measure = entry->measure();
+		if (note->is_tied_prev() || measure < 0 || measure >= count)
+		{
+			continue;
+		}
+		measures[(size_t)measure].notes.push_back({ (entry->time() - starts[(size_t)measure]) / quarter,
+			int(note->get_midi_pitch()) });
+	}
+	for (int i = 0; i < count; i++)
+	{
+		const TimeUnits next = i + 1 < count ? starts[(size_t)i + 1] : end;
+		measures[(size_t)i].length = std::max(0.0, (next - starts[(size_t)i]) / quarter);
+	}
+}
+
+// The findings of the check of a score (see CheckScore) in words, for the window.
+static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, const ScoreSync::YamahaResult& yamaha,
+	const ScoreSync::ScoreResult& place, bool pdf, bool hasJson, bool hasPdf, int currentLeadMeasures)
+{
+	using Kind = ScoreCheckWindow::Kind;
+	Array<ScoreCheckWindow::Row> rows;
+
+	// the beginning of the song
+	if (yamaha.checked)
+	{
+		if (yamaha.start == midi.leadInMeasure)
+		{
+			rows.add({ Kind::ok, TRANS("The beginning of the song agrees with the Yamaha score data."), {} });
+		}
+		else if (yamaha.start >= 0)
+		{
+			rows.add({ Kind::difference, TRANS("By the Yamaha score data the song begins in measure FITS of the MIDI file, the program begins it in measure USED.")
+				.replace("FITS", String(yamaha.start + 1)).replace("USED", String(midi.leadInMeasure + 1)),
+				TRANS("The score may be followed inaccurately.") });
+		}
+		else
+		{
+			rows.add({ Kind::difference, TRANS("The MIDI file and the Yamaha score data do not fit together."),
+				TRANS("The score may be followed inaccurately.") });
+		}
+	}
+	if (pdf && !hasJson)
+	{
+		rows.add({ Kind::advice, TRANS("There are no measure data (JSON) for the PDF score: it cannot be followed."), {} });
+	}
+
+	// the place of a MusicXML score in the song, and its notes
+	if (place.checked && !place.certain)
+	{
+		rows.add({ Kind::advice, TRANS("The check could not decide clearly where the score begins in the song."), {} });
+	}
+	else if (place.checked)
+	{
+		if (place.leadMeasures == currentLeadMeasures)
+		{
+			rows.add({ Kind::ok, TRANS("The score follows the MIDI file from measure NUMBER of the song.")
+				.replace("NUMBER", String(place.leadMeasures + 1)), {} });
+		}
+		else
+		{
+			rows.add({ Kind::difference, TRANS("The notes of the score agree with the MIDI file from measure FOUND of the song; the program follows the score from measure USED.")
+				.replace("FOUND", String(place.leadMeasures + 1)).replace("USED", String(currentLeadMeasures + 1)), {} });
+		}
+
+		const int byScore = place.playedMeasures + place.leadMeasures;
+		const bool countDiffers = byScore != place.songMeasures;
+		const bool lasting = place.longestRun >= 4 || (countDiffers && place.differingMeasures >= 2);
+		if (lasting)
+		{
+			const int from = place.longestRun >= 2 ? place.longestRunStart : place.firstMismatch;
+			const int length = place.longestRun >= 2 ? place.longestRun : place.differingMeasures;
+			rows.add({ Kind::difference, TRANS("From measure NUMBER the notes of the score and of the MIDI file differ (for COUNT measures).")
+				.replace("NUMBER", String(from)).replace("COUNT", String(length)),
+				countDiffers ? TRANS("By the score SCORE measures are played, the MIDI file has SONG. Probable cause: different repeats in the score.")
+					.replace("SCORE", String(byScore)).replace("SONG", String(place.songMeasures)) :
+					TRANS("The notes differ in COUNT of TOTAL measures.")
+					.replace("COUNT", String(place.differingMeasures)).replace("TOTAL", String(place.comparedMeasures)) });
+			if (hasPdf)
+			{
+				rows.add({ Kind::advice, TRANS("The MusicXML score is faulty. Use the PDF score: it is the original score of Yamaha, it is followed accurately."), {} });
+			}
+		}
+		else if (place.differingMeasures > 0)
+		{
+			rows.add({ Kind::advice, TRANS("In a few measures (COUNT) the notes differ; this does not disturb the following of the score.")
+				.replace("COUNT", String(place.differingMeasures)), {} });
+		}
+		else
+		{
+			rows.add({ Kind::ok, TRANS("The notes of the score agree with the MIDI file all through."), {} });
+		}
+	}
+	if (rows.isEmpty())
+	{
+		rows.add({ Kind::advice, TRANS("There is nothing to compare the MIDI file with for this score."), {} });
+	}
+
+	return rows;
+}
+
+// The check of the score shown against the song file (the menu item "Check Score", see
+// ScoreSync). It runs only when the user asks for it, and nothing is changed in the
+// playback: the findings are shown in a window (see ScoreCheckWindow), in words; the
+// details can be saved into a text file (in the data folder: Score checks/<song>.txt).
+// - The song file: the song loaded if it is a MIDI file on this computer, otherwise the
+//   MIDI file beside the score.
+// - A PDF score: the beginning of the song against the Yamaha score data (the score is
+//   followed by these data).
+// - A MusicXML score: also the place of the score in the song (and whether the program
+//   follows it from there), and the measures whose notes differ. A long run of them (4 or
+//   more), or a different number of measures, is a difference; a few measures only a
+//   remark. If the MusicXML score differs and the song has a PDF score too, the PDF score
+//   is advised (it is the original score of Yamaha).
+void LomseScoreComponent::CheckScore()
+{
+	using Kind = ScoreCheckWindow::Kind;
+	const bool pdf = pdfView->isVisible();
+	const File score = pdf ? pdfView->GetFile() : m_shownScore;
+	const File pdfFile = pdf ? pdfView->GetFile() : FindPdfScore();
+	const String songName = m_pianoController.GetSongName();
+	File song;
+	if (File::isAbsolutePath(songName) && File(songName).existsAsFile() && File(songName).hasFileExtension(".mid;.midi"))
+	{
+		song = File(songName);
+	}
+	else if (score != File())
+	{
+		song = score.withFileExtension(".mid");
+		if (!song.existsAsFile())
+		{
+			song = score.withFileExtension(".midi");
+		}
+	}
+	const String songTitle = song.existsAsFile() ? song.getFileNameWithoutExtension() :
+		score != File() ? score.getFileNameWithoutExtension() : File::createFileWithoutCheckingPath(songName).getFileNameWithoutExtension();
+	const String subtitle = songTitle + String(CharPointer_UTF8(" \xc2\xb7 ")) + (pdf ? TRANS("PDF score") : TRANS("MusicXML score"));
+	Array<ScoreCheckWindow::Row> rows;
+
+	ScoreSync::Song midi;
+	if (!song.existsAsFile() || !ScoreSync::ReadSong(song, midi))
+	{
+		rows.add({ Kind::advice, song.existsAsFile() ? TRANS("The MIDI file could not be read.") :
+			TRANS("No MIDI file was found for the song: there is nothing to compare the score with."),
+			song.existsAsFile() ? song.getFullPathName() : String() });
+		ScoreCheckWindow::Show(TRANS("Check Score"), subtitle, rows, nullptr);
+		return;
+	}
+
+	const File json = pdfFile != File() ? pdfFile.withFileExtension(".json") : File();
+	const ScoreSync::YamahaResult yamaha = json.existsAsFile() ? ScoreSync::CheckYamahaData(midi, json) : ScoreSync::YamahaResult();
+	ScoreSync::ScoreResult place;
+	ImoScore* imoScore = !pdf && m_presenter != nullptr ? GetScore() : nullptr;
+	if (imoScore != nullptr)
+	{
+		std::vector<ScoreSync::Measure> notes;
+		ReadScoreNotes(imoScore, notes);
+		// the playback order without the lead measures (see ReadLeadMeasure), if the score is
+		// followed by it (otherwise straight through)
+		std::vector<int> order;
+		if (FollowsPlaybackOrder())
+		{
+			order.assign(m_playOrder.begin() + std::min((size_t)m_leadMeasures, m_playOrder.size()), m_playOrder.end());
+		}
+		place = ScoreSync::FindScorePlace(midi, notes, order, 4);
+	}
+	rows = CheckScoreRows(midi, yamaha, place, pdf, json.existsAsFile(), pdfFile.existsAsFile() && PdfDocument::IsAvailable(),
+		m_leadMeasures);
+
+	const String summary = ScoreSync::Summary(midi, yamaha, place, m_leadMeasures);
+	juce::Logger::writeToLog(summary + " (" + song.getFileName() + ")");
+	String details = "ConPianist score check - " + Time::getCurrentTime().toString(true, true, false, true) + "\n\n";
+	details << "Song file: " << song.getFullPathName() << "\n";
+	if (score != File())
+	{
+		details << "Score: " << score.getFullPathName() << "\n";
+	}
+	if (json.existsAsFile())
+	{
+		details << "Yamaha score data: " << json.getFullPathName() << "\n";
+	}
+	details << "\n" << ScoreSync::Details(midi, yamaha, place, m_leadMeasures);
+	const File folder = m_settings.GetDataDirectory().getChildFile(TRANS("Score checks"));
+	ScoreCheckWindow::Show(TRANS("Check Score"), subtitle, rows,
+		[details, folder, songTitle]()
+		{
+			const File file = folder.getChildFile(File::createLegalFileName(songTitle) + ".txt");
+			const bool written = folder.createDirectory().wasOk() && file.replaceWithText(details, false, false, "\r\n");
+			return written ? file : File();
+		});
+}
+
 // The measures at the beginning of a song which are not in its score (lead measures). The
 // piano and the player of the program both play them (see LocalSongPlayer::LeadInTicks),
 // so the first measure of the score is a later measure of the song. They are put at the
@@ -2578,6 +2804,7 @@ void LomseScoreComponent::UpdateABMarks(bool force)
 void LomseScoreComponent::LoadSong()
 {
 	m_scoreSongName = m_pianoController.GetSongName();
+	m_shownScore = File();
 	HidePdfScore();
 	Cleanup();
 	m_pianoController.SetScoreEnd({0,0}); // until the score of the song is shown
@@ -2995,6 +3222,7 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 	}
 	ReadLeadMeasure(file);
 	UpdateScoreEnd();
+	m_shownScore = m_presenter != nullptr ? file : File();
 
 	loadButton->setVisible(m_presenter == nullptr);
 	repaint();
@@ -3261,6 +3489,9 @@ void LomseScoreComponent::ShowMenu()
 		pagesMenu.addItem(501, TRANS("One page"), true, m_settings.pdfPages == 1);
 		pagesMenu.addItem(502, TRANS("Two pages side by side"), true, m_settings.pdfPages == 2);
 		menu.addSubMenu(TRANS("Pages"), pagesMenu);
+
+		menu.addSeparator();
+		menu.addItem(701, TRANS("Check Score"));
 	}
 	else
 	{
@@ -3279,7 +3510,8 @@ void LomseScoreComponent::ShowMenu()
 		menu.addSubMenu(TRANS("Instrument Names"), namesMenu);
 
 		menu.addSeparator();
-		menu.addItem(201, TRANS("Show MIDI-Channel"), true, m_settings.scoreShowMidiChannel);
+		menu.addItem(201, TRANS("Show MIDI Channels"), true, m_settings.scoreShowMidiChannel);
+		menu.addItem(701, TRANS("Check Score"), m_presenter != nullptr);
 	}
 
 	GuiHelper::ShowMenuAsync(menu, menuButton.get(),
@@ -3291,6 +3523,10 @@ void LomseScoreComponent::ShowMenu()
 			if (result == 1)
 			{
 				ChooseScoreFile();
+			}
+			else if (result == 701)
+			{
+				CheckScore();
 			}
 			else if (group == 1)
 			{
