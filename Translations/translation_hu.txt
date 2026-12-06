@@ -556,7 +556,7 @@ countries: hu
 "There are no measure data (JSON) for the PDF score: it cannot be followed." = "A PDF-kottához nincsenek ütemadatok (JSON), ezért nem követhető."
 "The check could not decide clearly where the score begins in the song." = "Az ellenőrzés nem tudta egyértelműen eldönteni, hol kezdődik a kotta a dalban."
 "The notes of the score hardly agree with the MIDI file anywhere." = "A kotta hangjai szinte sehol nem egyeznek a MIDI-fájllal."
-"Probably the score is faulty (e.g. its rhythm was converted wrongly)." = "Valószínűleg a kotta hibás (például rosszul alakult át a ritmusa)."
+"Probably the score is faulty." = "Valószínűleg a kotta hibás."
 "The score follows the MIDI file from measure NUMBER of the song." = "A kotta a dal NUMBER. ütemétől követi a MIDI-fájlt."
 "The notes of the score agree with the MIDI file from measure FOUND of the song; the program follows the score from measure USED." = "A kotta hangjai a dal FOUND. ütemétől egyeznek a MIDI-fájllal, a program most a USED. ütemtől követi."
 "From measure NUMBER the notes of the score and of the MIDI file differ (for COUNT measures)." = "A NUMBER. ütemtől a kotta és a MIDI-fájl hangjai nem egyeznek (COUNT ütemen át)."

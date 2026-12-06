@@ -2000,7 +2000,7 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 		// hardly a note agrees anywhere: the score itself is wrong (e.g. converted wrongly
 		// from the PDF: Czerny100 99, whose triplets were read as eighths)
 		rows.add({ Kind::difference, TRANS("The notes of the score hardly agree with the MIDI file anywhere."),
-			TRANS("Probably the score is faulty (e.g. its rhythm was converted wrongly).") });
+			TRANS("Probably the score is faulty.") });
 		if (hasPdf)
 		{
 			rows.add({ Kind::advice, TRANS("The MusicXML score is faulty. Use the PDF score: it is the original score of Yamaha, it is followed accurately."), {} });
@@ -2062,7 +2062,8 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 // The check of the score shown against the song file (the menu item "Check Score", see
 // ScoreSync). It runs only when the user asks for it, and nothing is changed in the
 // playback: the findings are shown in a window (see ScoreCheckWindow), in words; the
-// details can be saved into a text file (in the data folder: Score checks/<song>.txt).
+// details can be saved into a text file (in the data folder: Score checks/<song> (xml).txt,
+// or (pdf).txt for the PDF score).
 // - The song file: the song loaded if it is a MIDI file on this computer, otherwise the
 //   MIDI file beside the score.
 // - A PDF score: the beginning of the song against the Yamaha score data (the score is
@@ -2142,10 +2143,12 @@ void LomseScoreComponent::CheckScore()
 	}
 	details << "\n" << ScoreSync::Details(midi, yamaha, place, m_leadMeasures);
 	const File folder = m_settings.GetDataDirectory().getChildFile(TRANS("Score checks"));
+	// the checks of the MusicXML and of the PDF score of a song in two files
+	const String fileName = File::createLegalFileName(songTitle + (pdf ? " (pdf)" : " (xml)")) + ".txt";
 	ScoreCheckWindow::Show(TRANS("Check Score"), subtitle, rows,
-		[details, folder, songTitle]()
+		[details, folder, fileName]()
 		{
-			const File file = folder.getChildFile(File::createLegalFileName(songTitle) + ".txt");
+			const File file = folder.getChildFile(fileName);
 			const bool written = folder.createDirectory().wasOk() && file.replaceWithText(details, false, false, "\r\n");
 			return written ? file : File();
 		});
