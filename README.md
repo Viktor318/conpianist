@@ -74,6 +74,9 @@ Ez a változat saját, magáncélú felhasználásra készül egy Yamaha CSP-170
 - saját és gyári OTS a stílusokhoz, külön OTS ablakkal; a gyári OTS a Yamaha CVP, Genos és PSR hangszerek stílusfájljaiból, gyári OTS-enként választható, melyik hangszer változata legyen a gombon;
 - kíséret keverő a kíséret nyolc szólamához, a kíséret részei (Dob, Basszus, Egyéb) a Kíséret ablakban, és nyitva tartható Hangerőegyensúly ablak Stílus csíkkal; szintjelző a Keverő csatornáin; nyitva tartható Piano Room;
 - a kotta követi az ismétléseket, dupla kattintással ugrás az ütemre, az A–B jelek egérrel mozgathatók, akkordjelölések és ujjrend a kottában, tömörített MusicXML (`.mxl`), védelem hibás kottafájl ellen; frissebb kottamegjelenítő (Lomse 0.30);
+- PDF-kotta a Kotta fülön (a Yamaha-kották és a Bonus dalok PDF-je, vagy egy MIDI-fájl melletti PDF), a kotta JSON-fájlja alapján ütemkövetéssel, lapozással, ismétlésekkel, ugrással és A–B jelekkel;
+- a kotta nagyítása a felülettől függetlenül, állítható hangjegy-térköz, görgetés lejátszás közben (visszaugrás a lejátszott sorra), és a kotta ellenőrzése a dal MIDI-fájljához (az eltérő ütemek listájával);
+- a zongora beépített dalainak kimentése MIDI-fájlba (saját használatra), a Bonus dalok eredeti címmel és zeneszerzővel a Dalválasztóban;
 - a felvett MIDI-fájlba bekerül a hangnem, az akkordok, a tempóváltások és a sávok hangszínneve;
 - a zongora XG, GM2 és GS hangszínei a Keverő menüjében, pontos névvel;
 - a zongora billentyűzetének külön transzponálása a Piano Roomban;
@@ -87,4 +90,4 @@ A részletes változáslista a [CHANGELOG.md](CHANGELOG.md) fájlban található
 
 A `Tools` mappában segédprogram van a zongora dalaiból mentett MIDI-fájlokhoz: törli az üres kezdő ütemeket (a beállító ütemet és az utána esetleg következő üres ütemeket), hogy a fájl, a kotta és a zongora dala ütemre egyezzen (leírás: [Tools/README.md](Tools/README.md)). A `Tools/pdf2musicxml` szkript a zongora dalaihoz tartozó kotta-PDF-ekből (vektoros és képként tárolt oldalakból is) MusicXML-kottát készít a kottanézethez, és a dal MIDI-fájljával összeveti (leírás: [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md)).
 
-**Tervezett fejlesztés:** a következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.1 a tesztek befejezése előtt jelent meg; a tesztekből adódó javítások az 5.1.1-be kerülnek. Most iPad-változat készül, majd az akkordmenet-lejátszó (5.2), a MIDI áthangszerelő (5.3) és a kottakezelés fejlesztése (5.4). Párhuzamosan készül egy magyar kézikönyv (PDF).
+**Tervezett fejlesztés:** a következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.2 után folytatódik az iPad-változat (a felület érintésre alakítása), majd az akkordmenet-lejátszó (5.3), a MIDI áthangszerelő és az élő játék a Keverőn (5.4), és a kottakezelés fejlesztése (5.5); az 5.2 tesztjeiből adódó javítások az 5.2.1-be kerülnek. Párhuzamosan készül egy magyar kézikönyv (PDF).

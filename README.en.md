@@ -5,7 +5,7 @@
 > **New in this fork** (see [CHANGELOG.md](CHANGELOG.md), in Hungarian):
 > - bilingual user interface (English/Hungarian), switchable in the main menu (LANGUAGE);
 > - the voices of the song's MIDI channels can be changed in the mixer, and they are saved in the registration memory (`.conmem`);
-> - songs can also be played over USB without Wi-Fi, using ConPianist's own player; the player (the piano's own via the network, or ConPianist's via USB) can be chosen in the Playback section of the left panel;
+> - connection over USB without Wi-Fi too: the piano's own player (Stream Lights, Guide) works over USB as well (the song is uploaded in system exclusive messages), and ConPianist's own player can be chosen too; the player is chosen in the Playback section of the left panel, the connection mode (USB, otherwise network / USB only / Network only) in Connection Settings;
 > - songs can also be played on another MIDI device (MIDI Out, e.g. via loopMIDI to a software instrument such as Cantabile) – automatically when the piano is not available, or chosen in the Playback section; the mixer then uses standard MIDI controllers and General MIDI voices, and a secondary input (MIDI In 2) is played through to MIDI Out;
 > - a Song Selector (top bar icon or the song name in the left panel) for the piano's built-in songs (in the folder structure of Smart Pianist) and the MIDI files of the user's folders, with a search; with network playback the piano loads its own song without a file, over USB and on a MIDI device the MIDI file in the song's folder is played; the score of a song is loaded from its folder;
 > - with ConPianist's own player (USB, MIDI device) a speed control relative to the song's own tempo (the tempo changes of the song are kept);
@@ -19,6 +19,9 @@
 > - a level meter on the mixer channels shows the notes played (grey on a muted channel);
 > - the Balance window and Piano Room stay open like the other windows; the Balance window has a Style strip for the whole accompaniment;
 > - the score follows repeats (repeat signs, voltas, D.C., D.S., Fine, Coda), a double click on a measure jumps there, the song ends with the last measure of the score (also if the MIDI file goes on), chord symbols and fingerings are shown, the A–B loop marks can be dragged with the mouse or set with Ctrl+click (B: Ctrl+Shift+click), compressed MusicXML (`.mxl`) is accepted, and a faulty score file cannot freeze the program; newer score renderer (Lomse 0.30);
+> - PDF scores in the Score tab (the PDFs of the Yamaha scores and the Bonus songs, or a PDF next to a MIDI file), with bar following from the score's JSON file: page turning, repeats, jumps and A–B marks;
+> - score zoom independent of the user interface, adjustable note spacing, scrolling during playback (back to the row being played), and a check of the score against the song's MIDI file (with the list of differing measures);
+> - saving the piano's built-in songs to MIDI files (for personal use), the Bonus songs with their original titles and composers in the Song Selector;
 > - the XG, GM2 and GS voices of the piano can be chosen in the mixer channel menu, with their exact names;
 > - a separate transpose setting for the piano's keyboard in Piano Room;
 > - in the mixer channel menu: take the voice and settings of a keyboard part (Main / Layer / Left) from the Voice tab, and reset a channel;
@@ -32,7 +35,7 @@
 >
 > The `Tools` folder has a script for the MIDI files saved from the piano's songs: it removes the empty measures at the beginning (the setup measure and any empty measures after it), so that the file, the score and the piano's song have the same measures (see [Tools/README.md](Tools/README.md), in Hungarian). The `Tools/pdf2musicxml` script makes MusicXML scores for the score view from the score PDFs of the piano's songs (vector and image pages), and checks them against the song's MIDI file (see [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md), in Hungarian).
 >
-> **Planned:** the plan of the next versions is in [docs/Tervek.md](docs/Tervek.md) (in Hungarian). 5.1 was released before its tests were finished; fixes found by the tests go into 5.1.1. Next an iPad version, then a chord progression player (5.2), a MIDI setup editor (5.3) and improvements of the score display (5.4). A user manual (PDF, in Hungarian) is written in parallel.
+> **Planned:** the plan of the next versions is in [docs/Tervek.md](docs/Tervek.md) (in Hungarian). After 5.2 the iPad version goes on (a touch-friendly user interface), then a chord progression player (5.3), a MIDI setup editor and live play on the mixer (5.4), and improvements of the score display (5.5); fixes found by the tests of 5.2 go into 5.2.1. A user manual (PDF, in Hungarian) is written in parallel.
 
 **ConPianist** or **Connected Pianist** is an app to control Yamaha digital pianos of CSP (Clavinova Smart Piano) series. This is an alternative to Yamaha's own app "Smart Pianist". Unlike Smart Pianist, which works on iOS and Android, Connected Pianist is designed for desktop systems - macOS, Windows and Linux. It works on iPad too though.
 
