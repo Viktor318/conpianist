@@ -792,6 +792,23 @@ void SystemLayouter::move_staves_to_avoid_collisions(GmoBoxSystem* pPrevBoxSyste
     //determine shapes limits to know free space at system top an bottom
     LUnits maxLimit = m_pVProfile->get_max_limit(numStaves-1);
     LUnits  minLimit = m_pVProfile->get_min_limit(0);
+
+    //ConPianist: a staff without any shape (e.g. an empty left hand staff in the whole
+    //system) leaves its limit at the 'impossible' value. Then the free space at the
+    //system bottom is huge, the system 'fits' in any page after removing it, and its
+    //height becomes invalid (the tempo line covers the page, and no scrolling to it).
+    //Use the staff lines as limits instead, as VerticalProfile does for the distances.
+    if (maxLimit == LOMSE_PAPER_LOWER_LIMIT)
+    {
+        int iInstr = m_pScore->get_num_instruments() - 1;
+        InstrumentEngraver* pEngrv = m_pPartsEngraver->get_engraver_for(iInstr);
+        maxLimit = pEngrv->get_bottom_line_of_staff(pEngrv->get_num_staves() - 1);
+    }
+    if (minLimit == LOMSE_PAPER_UPPER_LIMIT)
+    {
+        InstrumentEngraver* pEngrv = m_pPartsEngraver->get_engraver_for(0);
+        minLimit = pEngrv->get_top_line_of_staff(0);
+    }
     m_pBoxSystem->set_top_limit(minLimit);      //AWARE: can be negative if shapes above
     m_pBoxSystem->set_bottom_limit(maxLimit);   //AWARE: can be negative if shapes below
 
