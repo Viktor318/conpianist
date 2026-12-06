@@ -41,7 +41,7 @@ Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az er
 - **MusicXML-kotta: a kotta elején vár a vonal, amíg a dal üres bevezető ütemei szólnak.** A 13 érintett Classics-dal MusicXML-kottájából hiányzik az üres bevezető ütem; a vonal eddig a zongora lejátszójával egy ütemmel lemaradt. A program a dal MIDI-fájljából ismeri fel ezeket az ütemeket (ugyanúgy, mint az előkés bevezető ütemet); ha a kotta maga is üres ütemekkel kezdődik, azokat a kottáéinak veszi.
 
 ### Egyéb
-- **Az iPad-változat próbaváltozat** (`ios` ág): a kiadás Windowsra készül; az iPaden a program fut, de a felülete még nincs érintésre átalakítva.
+- **Az iPad-változat próbaváltozat** (`ios` ág): a Windows-változat mellett külön letölthető (`ConPianist-5.2-iPad-preview.zip`, aláíratlan `.ipa`, a saját Apple ID-val telepíthető, például a Sideloadlyval); a program fut, de a felülete még nincs érintésre átalakítva.
 
 ## 5.1 (fork) – 2026. december 2.
 
