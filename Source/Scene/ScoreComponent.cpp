@@ -49,6 +49,8 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 #include <lomse_fragment_mark.h>
 #include <lomse_gm_basic.h>
 #include <lomse_graphical_model.h>
+#include <lomse_box_system.h>
+#include <lomse_shape_staff.h>
 #include <lomse_im_measures_table.h>
 #include <lomse_im_note.h>
 #include <lomse_midi_table.h>
@@ -145,6 +147,18 @@ private:
 		void timerCallback() override { stopTimer(); if (callback) callback(); }
 	} m_zoomTimer;
 	void ZoomBy(int steps, juce::Point<float> anchor);
+	// Scrolling by hand while the song plays (mouse wheel, keys, dragging, zoom): meanwhile
+	// the view does not follow the playback; it returns to the row being played when the
+	// dragging ends, or ReturnDelay after the last wheel step, key or zoom (see ShowPlayedRow).
+	static constexpr int ReturnDelay = 1000; // ms
+	// room above a row scrolled to the top of the view (and below the bottom row), in pixels
+	// (an empirical value, see ShowPlayedRow)
+	static constexpr int RowMargin = 19;
+	ZoomTimer m_returnTimer; // (the same kind of timer)
+	bool m_viewDragged = false;
+	void ScrolledByHand();
+	bool IsScrollingByHand() const { return m_viewDragged || m_returnTimer.isTimerRunning(); }
+	void PlaybackChanged();
 	void SetPendingZoom(int zoom, juce::Point<float> anchor);
 	void ApplyPendingZoom();
     std::unique_ptr<Button> loadButton;
@@ -199,6 +213,8 @@ private:
 	LUnits ScaledUnits(int pixels);
 	unsigned GetMouseFlags(const MouseEvent& event);
 	void UpdateTempoLine(bool scroll);
+	bool PlayedPlace(int& measure, TimeUnits& location);
+	void ShowPlayedRow();
 	static TimeUnits BeatLocation(ImoScore* score, int measure, int beat);
 	static TimeUnits BeatTimepos(ImoScore* score, int measure, int beat);
 	int MeasureAtPoint(SpInteractor& interactor, ImoScore* score, int x, int y);
@@ -300,6 +316,13 @@ LomseScoreComponent::LomseScoreComponent(Settings& settings, PianoController& pi
 
 	m_zoom = jlimit(MinZoom, MaxZoom, m_settings.scoreZoomMusicXml);
 	m_zoomTimer.callback = [this]() { ApplyPendingZoom(); };
+	m_returnTimer.callback = [this]()
+		{
+			if (m_pianoController.GetPlaying() && !m_viewDragged && !m_pinch.IsActive())
+			{
+				ShowPlayedRow();
+			}
+		};
 	setWantsKeyboardFocus(true); // for the zoom keys
 
 	BuildControls();
@@ -1520,8 +1543,7 @@ void LomseScoreComponent::LomseEvent(SpEventInfo event)
 	{
 		SpEventUpdateViewport viewportEvent(static_pointer_cast<EventUpdateViewport>(event));
 		SpInteractor interactor = m_presenter->get_interactor(0).lock();
-		const int OFFSET_CORRECTION = 19; // empirical value
-		SetViewport(viewportEvent->get_new_viewport_y() - OFFSET_CORRECTION);
+		SetViewport(viewportEvent->get_new_viewport_y() - RowMargin);
 	}
 }
 
@@ -1747,6 +1769,7 @@ void LomseScoreComponent::LoadScore(const URL& url)
 void LomseScoreComponent::mouseDown(const MouseEvent& event)
 {
 	grabKeyboardFocus(); // for the zoom keys
+	m_viewDragged = false;
 	m_pinch.Down(event);
 	if (m_pinch.IsActive())
 	{
@@ -1824,6 +1847,16 @@ void LomseScoreComponent::mouseUp(const MouseEvent& event)
 	SpInteractor interactor = m_presenter->get_interactor(0).lock();
 	interactor->on_mouse_button_up(int(event.getMouseDownScreenX() * m_scale),
 		int(event.getScreenY() * m_scale), GetMouseFlags(event));
+	if (m_viewDragged)
+	{
+		// the dragging has ended: while the song plays, back to the row being played
+		m_viewDragged = false;
+		if (m_pianoController.GetPlaying())
+		{
+			m_returnTimer.stopTimer();
+			ShowPlayedRow();
+		}
+	}
 }
 
 void LomseScoreComponent::mouseMove(const MouseEvent& event)
@@ -2385,6 +2418,7 @@ void LomseScoreComponent::mouseDrag(const MouseEvent& event)
 	{
 		return; // (see mouseDown)
 	}
+	m_viewDragged = true;
 	mouseMove(event);
 	LimitViewport();
 }
@@ -2585,6 +2619,7 @@ void LomseScoreComponent::mouseWheelMove(const MouseEvent& event, const MouseWhe
 	Pixels x = 0, y = 0;
 	interactor->get_viewport(&x, &y);
 	SetViewport(int(y) - int(scrollY * m_scale));
+	ScrolledByHand();
 }
 
 unsigned LomseScoreComponent::GetMouseFlags(const MouseEvent& event)
@@ -2604,6 +2639,10 @@ void LomseScoreComponent::PianoStateChanged(PianoController::Aspect aspect, Pian
 	if (aspect == PianoController::apPosition || aspect == PianoController::apLoop)
 	{
 		GuiHelper::CallAsync(this, [=](){UpdateSongState();});
+	}
+	else if (aspect == PianoController::apPlayback)
+	{
+		GuiHelper::CallAsync(this, [=](){PlaybackChanged();});
 	}
 	else if (aspect == PianoController::apLength)
 	{
@@ -2670,14 +2709,35 @@ void LomseScoreComponent::UpdateSongState()
 void LomseScoreComponent::UpdateTempoLine(bool scroll)
 {
 	// highlight playback position
+	int measure = 0;
+	TimeUnits location = 0.0;
+	if (!PlayedPlace(measure, location))
+	{
+		return;
+	}
 	SpInteractor interactor = m_presenter->get_interactor(0).lock();
+	interactor->move_tempo_line(m_scoreId, measure, location);
+	if (scroll && !IsScrollingByHand())
+	{
+		ShowPlayedRow();
+	}
+}
+
+// The place of the playback position in the score: the measure of the score (0..) and the
+// time in it.
+bool LomseScoreComponent::PlayedPlace(int& measure, TimeUnits& location)
+{
+	if (!m_presenter)
+	{
+		return false;
+	}
 	PianoController::Position songPosition = m_pianoController.GetPosition();
 	Document* doc = m_presenter->get_document_raw_ptr();
 	ImoScore* score = dynamic_cast<ImoScore*>(doc->get_im_root()->get_content_item(0));
-	int measure = ScoreMeasure(songPosition.measure - 1);
+	measure = ScoreMeasure(songPosition.measure - 1);
 	// (during a lead measure the line waits at the beginning of the score, see ReadLeadMeasure)
 	const bool lead = songPosition.measure - 1 < m_leadMeasures && FollowsPlaybackOrder();
-	TimeUnits location = BeatLocation(score, measure, lead ? 0 : songPosition.beat - 1);
+	location = BeatLocation(score, measure, lead ? 0 : songPosition.beat - 1);
 	// a played measure made of two incomplete measures of the score (see ReadPlaybackOrder):
 	// its last beats are shown in the second one
 	const auto split = m_splitMeasures.find(songPosition.measure - 1);
@@ -2693,13 +2753,98 @@ void LomseScoreComponent::UpdateTempoLine(bool scroll)
 			location = std::max(0.0, time - split->second.second);
 		}
 	}
-	if (scroll)
+	return score != nullptr;
+}
+
+// Brings the row (system) being played into view. The rules of Lomse are kept (they were
+// used until now through move_tempo_line_and_scroll_if_necessary): the row is scrolled to
+// if its top is out of the view, or its bottom is out of the view and the row fits in it;
+// then the top of the row goes to the top of the view (the row includes the room above
+// its staves, up to the row above), RowMargin below it. Added: if the row is the bottom
+// one and any part of its staves is shown (it can be clicked), it is moved up only so far
+// that its bottom (with the room below the staves) is RowMargin above the bottom of the
+// view; it goes to the top only if none of its staves is shown.
+// (Lomse remembers the place it scrolled to last and asks for it only if it is another
+// one, so after scrolling by hand it did not return to the same row.)
+void LomseScoreComponent::ShowPlayedRow()
+{
+	if (pdfView->isVisible() || !m_presenter || !m_image)
 	{
-		interactor->move_tempo_line_and_scroll_if_necessary(m_scoreId, measure, location);
+		return;
+	}
+	int measure = 0;
+	TimeUnits location = 0.0;
+	ImoScore* score = GetScore();
+	if (score == nullptr || !PlayedPlace(measure, location))
+	{
+		return;
+	}
+	SpInteractor interactor = m_presenter->get_interactor(0).lock();
+	GraphicModel* model = interactor->get_graphic_model();
+	const TimeUnits timepos = ScoreAlgorithms::get_timepos_for(score, MeasureLocator(0, measure, location));
+	GmoBoxSystem* system = model != nullptr ? model->get_system_for(m_scoreId, timepos) : nullptr;
+	if (system == nullptr)
+	{
+		return;
+	}
+	// in pixels from the top of the view
+	const int page = system->get_page_number();
+	auto toView = [&](LUnits y)
+		{
+			double px = 0.0;
+			double py = double(y);
+			interactor->model_point_to_device(&px, &py, page);
+			return int(py);
+		};
+	const int top = toView(system->get_top());
+	const int bottom = toView(system->get_bottom());
+	std::vector<GmoShapeStaff*>& staves = system->get_staff_shapes();
+	const int stavesTop = staves.empty() ? top : toView(staves.front()->get_top());
+	const int height = m_image->getHeight();
+
+	const bool fits = bottom - top < height;
+	if (top >= 0 && top <= height && (bottom <= height || !fits))
+	{
+		return; // shown (or its top shown, if it is higher than the view)
+	}
+	Pixels viewX = 0, viewY = 0;
+	interactor->get_viewport(&viewX, &viewY);
+	if (top >= 0 && stavesTop < height && bottom > height && bottom - top + 2 * RowMargin <= height)
+	{
+		SetViewport(int(viewY) + bottom + RowMargin - height);
 	}
 	else
 	{
-		interactor->move_tempo_line(m_scoreId, measure, location);
+		SetViewport(int(viewY) + top - RowMargin);
+	}
+}
+
+// Scrolled (or zoomed) by hand: while the song plays, the view returns to the row being
+// played a little later (see ShowPlayedRow).
+void LomseScoreComponent::ScrolledByHand()
+{
+	if (m_pianoController.GetPlaying())
+	{
+		m_returnTimer.startTimer(ReturnDelay);
+	}
+}
+
+// The playback has started (or stopped): when it starts, the row being played is shown,
+// even if it was scrolled away only a little.
+void LomseScoreComponent::PlaybackChanged()
+{
+	if (!m_pianoController.GetPlaying())
+	{
+		return;
+	}
+	m_returnTimer.stopTimer();
+	if (pdfView->isVisible())
+	{
+		pdfView->PlaybackStarted();
+	}
+	else if (!m_viewDragged)
+	{
+		ShowPlayedRow();
 	}
 }
 
@@ -3368,26 +3513,31 @@ bool LomseScoreComponent::keyPressed(const KeyPress& key)
 	if (key == KeyPress::pageDownKey || key == KeyPress::rightKey)
 	{
 		SetViewport(int(y) + page);
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::pageUpKey || key == KeyPress::leftKey)
 	{
 		SetViewport(int(y) - page);
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::downKey || key == KeyPress::upKey)
 	{
 		SetViewport(int(y) + (key == KeyPress::downKey ? line : -line));
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::homeKey)
 	{
 		SetViewport(0);
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::endKey)
 	{
 		SetViewport(std::numeric_limits<int>::max() / 2); // limited to the end of the score
+		ScrolledByHand();
 		return true;
 	}
 	return false;
@@ -3466,6 +3616,7 @@ void LomseScoreComponent::ApplyPendingZoom()
 		SetViewport(int((float(y) + anchorY) * float(newBottom) / float(oldBottom) - anchorY));
 		interactor->redraw_bitmap();
 	}
+	ScrolledByHand();
 	repaint();
 }
 

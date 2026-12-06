@@ -44,7 +44,9 @@
 // dragged (as in the MusicXML score).
 //
 // Turning or scrolling by hand: the mouse wheel, the PageUp/PageDown, arrow, Home and End
-// keys, clicking beside the pages, and when zoomed in also dragging the pages. The page
+// keys, clicking beside the pages, and when zoomed in also dragging the pages. While the
+// song plays, the view returns to the measure being played a second after the last wheel
+// step or key (after dragging: when it ends), and when the playback starts. The page
 // numbers are shown at the bottom.
 class PdfScoreComponent : public Component, private Timer
 {
@@ -63,6 +65,9 @@ public:
 	void SetMaxPages(int pages);
 	// The playback position or the A–B loop has changed.
 	void UpdateSongState();
+	// The playback has started: the measure being played is shown, even if it was scrolled
+	// away only a little.
+	void PlaybackStarted();
 
 	// The zoom in percent: 100 shows whole pages; at most until a page is as wide as the
 	// view. The zoom set is kept; in a narrower view the zoom used can be smaller.
@@ -121,6 +126,7 @@ private:
 	int PageAt(juce::Point<int> point, juce::Point<float>& onPage) const;
 	bool PositionAt(juce::Point<int> point, PianoController::Position& position) const;
 	void ShowPlayedMeasure();
+	void ScrolledByHand();
 
 	// A–B marks: the position of mark 1 (A) or 2 (B), shown where it is dragged
 	PianoController::Position MarkPosition(int mark) const;
@@ -158,6 +164,11 @@ private:
 	float m_pinchScale = 1;                         // during a pinch: the view is shown enlarged
 	juce::Point<float> m_pinchCentre;
 	ScoreZoom::Indicator m_zoomIndicator;
+	struct ReturnTimer : public Timer                // see ScrolledByHand
+	{
+		std::function<void()> callback;
+		void timerCallback() override { stopTimer(); if (callback) callback(); }
+	} m_returnTimer;
 
 	PianoController::Position m_position{0, 0};
 	PianoController::Loop m_loop{{0, 0}, {0, 0}};

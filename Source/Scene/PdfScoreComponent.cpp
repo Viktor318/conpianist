@@ -44,9 +44,13 @@ namespace
 	float MeasureMarkGap(float height) { return jlimit(6.0f, 28.0f, height * 0.15f); }
 	float MeasureMarkLength(float height) { return jlimit(5.0f, 12.0f, height * 0.075f); }
 	// Following the playback (zoomed in): the room left above and below the row of the
-	// measure, in its height (see ShowPlayedMeasure)
-	const float ScrollRoomAbove = 0.35f;
-	const float ScrollRoomBelow = 0.4f;  // the pedal marks and the fingering below the staves
+	// measure, in its height (see ShowPlayedMeasure): for the notes on ledger lines and the
+	// fingering above, the pedal marks and the fingering below the staves
+	const float ScrollRoomAbove = 0.5f;
+	const float ScrollRoomBelow = 0.5f;
+	// Scrolling (or turning, zooming) by hand while the song plays: the view returns to the
+	// measure being played this long after the last wheel step or key (see ScrolledByHand)
+	const int ReturnDelay = 1000; // ms
 	const Colour MarkColour(0xff1d9e75);         // the A–B marks
 	const Colour ScrollTrackColour(0xff4e5b62);  // zoomed in: where the view is in the score
 	const Colour ScrollThumbColour(0xffa7acb0);
@@ -85,6 +89,13 @@ PdfScoreComponent::PdfScoreComponent(PianoController& pianoController) :
 	setOpaque(true); // covers the hint text of the score view below it
 	setWantsKeyboardFocus(true);
 	addChildComponent(m_zoomIndicator);
+	m_returnTimer.callback = [this]()
+		{
+			if (m_pianoController.GetPlaying() && !m_dragScroll && !m_pinch.IsActive())
+			{
+				ShowPlayedMeasure();
+			}
+		};
 }
 
 bool PdfScoreComponent::Open(const File& file)
@@ -340,6 +351,7 @@ void PdfScoreComponent::ApplyZoom(int zoom, juce::Point<float> anchor)
 	// the pages are drawn in the new size when the zooming stops
 	m_zooming = true;
 	startTimer(200);
+	ScrolledByHand();
 	repaint();
 	if (onZoomChanged)
 	{
@@ -462,9 +474,9 @@ void PdfScoreComponent::UpdateSongState()
 // measure) is turned to; zoomed in, the view is scrolled if the measure is not wholly in it.
 void PdfScoreComponent::ShowPlayedMeasure()
 {
-	if (!m_map.IsLoaded())
+	if (!m_map.IsLoaded() || m_returnTimer.isTimerRunning())
 	{
-		return;
+		return; // (scrolled by hand a moment ago: see ScrolledByHand)
 	}
 	const PdfScoreMap::Highlight highlight = m_map.GetHighlight(m_position.measure, m_position.beat);
 	const PdfScoreMap::Place place = highlight.beatLine.page >= 0 ? highlight.beatLine :
@@ -480,9 +492,10 @@ void PdfScoreComponent::ShowPlayedMeasure()
 			return;
 		}
 		// The row of the measure is shown with some room above it (for notes on ledger lines
-		// and the corner marks) and below it. If more than half of it is shown and only its
-		// bottom is out of the view, it is moved up just so far that its bottom is shown;
-		// otherwise (and if it is higher than the view) it goes to the top of the view.
+		// and the corner marks) and below it. If the row is the bottom one and any part of
+		// it is shown (it can be clicked), it is moved up just so far that it is shown with
+		// the room below it; otherwise (and if it is higher than the view) it goes to the top
+		// of the view.
 		const juce::Rectangle<int> page = m_scrolled[(size_t)place.page];
 		const float top = float(page.getY()) + place.area.getY() * float(page.getHeight());
 		const float height = place.area.getHeight() * float(page.getHeight());
@@ -496,9 +509,8 @@ void PdfScoreComponent::ShowPlayedMeasure()
 		{
 			return; // shown with its room
 		}
-		const float shown = jmax(0.0f, jmin(bottom, viewBottom) - jmax(top, viewTop));
 		const bool fits = roomAbove + height + roomBelow <= viewHeight;
-		if (fits && top - roomAbove >= viewTop && shown > height * 0.5f)
+		if (fits && top >= viewTop && top < viewBottom)
 		{
 			ScrollTo(bottom + roomBelow - viewHeight);
 		}
@@ -512,6 +524,31 @@ void PdfScoreComponent::ShowPlayedMeasure()
 	{
 		ShowPage(place.page);
 	}
+}
+
+// Scrolled, turned or zoomed by hand: while the song plays, the view returns to the
+// measure being played ReturnDelay later (after dragging: when the dragging ends).
+void PdfScoreComponent::ScrolledByHand()
+{
+	if (m_pianoController.GetPlaying())
+	{
+		m_returnTimer.startTimer(ReturnDelay);
+	}
+}
+
+void PdfScoreComponent::PlaybackStarted()
+{
+	if (!m_document.IsOpen())
+	{
+		return;
+	}
+	m_returnTimer.stopTimer();
+	m_position = m_pianoController.GetPosition();
+	if (!m_dragScroll && !m_pinch.IsActive())
+	{
+		ShowPlayedMeasure();
+	}
+	repaint();
 }
 
 //==============================================================================
@@ -892,6 +929,12 @@ void PdfScoreComponent::mouseUp(const MouseEvent& event)
 		m_dragScroll = false;
 		if (event.mouseWasDraggedSinceMouseDown())
 		{
+			// the dragging has ended: while the song plays, back to the measure being played
+			if (m_pianoController.GetPlaying())
+			{
+				m_returnTimer.stopTimer();
+				ShowPlayedMeasure();
+			}
 			return;
 		}
 	}
@@ -932,6 +975,7 @@ void PdfScoreComponent::mouseUp(const MouseEvent& event)
 	if (PageAt(event.getPosition(), onPage) < 0 && event.y < ViewHeight())
 	{
 		TurnPage(event.x < getWidth() / 2 ? -1 : 1);
+		ScrolledByHand();
 	}
 }
 
@@ -968,6 +1012,7 @@ void PdfScoreComponent::mouseWheelMove(const MouseEvent& event, const MouseWheel
 	if (IsScrolled())
 	{
 		ScrollTo(m_scrollY - details.deltaY * 300.0f);
+		ScrolledByHand();
 		return;
 	}
 	if (details.isInertial)
@@ -979,11 +1024,13 @@ void PdfScoreComponent::mouseWheelMove(const MouseEvent& event, const MouseWheel
 	{
 		m_wheel = 0;
 		TurnPage(1);
+		ScrolledByHand();
 	}
 	else if (m_wheel >= 0.1f)
 	{
 		m_wheel = 0;
 		TurnPage(-1);
+		ScrolledByHand();
 	}
 }
 
@@ -1010,11 +1057,13 @@ bool PdfScoreComponent::keyPressed(const KeyPress& key)
 	if (key == KeyPress::pageDownKey || key == KeyPress::rightKey)
 	{
 		TurnPage(1);
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::pageUpKey || key == KeyPress::leftKey)
 	{
 		TurnPage(-1);
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::downKey || key == KeyPress::upKey)
@@ -1028,16 +1077,19 @@ bool PdfScoreComponent::keyPressed(const KeyPress& key)
 		{
 			TurnPage(direction);
 		}
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::homeKey)
 	{
 		IsScrolled() ? ScrollTo(0) : ShowPage(0);
+		ScrolledByHand();
 		return true;
 	}
 	if (key == KeyPress::endKey)
 	{
 		IsScrolled() ? ScrollTo(float(ContentHeight())) : ShowPage(m_document.GetPageCount() - 1);
+		ScrolledByHand();
 		return true;
 	}
 	return false;
