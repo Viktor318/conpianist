@@ -87,45 +87,6 @@ GmoShape* TupletEngraver::create_first_or_intermediate_shape(const RelObjEngravi
 }
 
 //---------------------------------------------------------------------------------------
-//ConPianist: the fingerings are engraved before the tuplets (see the engraving order in
-//lomse_system_layouter.cpp) and stand next to their notes. If a fingering reaches beyond
-//the reference line of the tuplet (the beam or the noteheads), the tuplet is moved
-//beyond the fingerings, keeping its slant. Other shapes do not move it: the layout of
-//the scores without fingerings does not change.
-static void conpianist_tuplet_beyond_fingerings(VerticalProfile* pVProfile, int idxStaff,
-                                                bool fAbove, LUnits xLeft, LUnits xRight,
-                                                LUnits& yStart, LUnits& yEnd)
-{
-    if (pVProfile == nullptr || idxStaff < 0 || xRight < xLeft)
-        return;
-
-    std::pair<LUnits, GmoShape*> limit = (fAbove ? pVProfile->get_min_for(xLeft, xRight, idxStaff)
-                                                 : pVProfile->get_max_for(xLeft, xRight, idxStaff));
-    GmoShape* pShape = limit.second;
-    if (pShape == nullptr || !(pShape->is_shape_fingering() || pShape->is_shape_fingering_box()))
-        return;
-
-    if (fAbove)
-    {
-        LUnits shift = min(yStart, yEnd) - limit.first;
-        if (shift > 0.0f)
-        {
-            yStart -= shift;
-            yEnd -= shift;
-        }
-    }
-    else
-    {
-        LUnits shift = limit.first - max(yStart, yEnd);
-        if (shift > 0.0f)
-        {
-            yStart += shift;
-            yEnd += shift;
-        }
-    }
-}
-
-//---------------------------------------------------------------------------------------
 GmoShape* TupletEngraver::create_last_shape(const RelObjEngravingContext& ctx)
 {
     GmoShapeNote* pStart = get_first_note();
@@ -143,12 +104,19 @@ GmoShape* TupletEngraver::create_last_shape(const RelObjEngravingContext& ctx)
     if (m_fDrawNumber || m_fDrawBracket)
     {
         compute_y_coordinates(pStart, pEnd);
-        conpianist_tuplet_beyond_fingerings(m_pVProfile, m_idxStaff, m_fAbove,
-                                            pStart->get_left(), pEnd->get_right(),
-                                            m_yStart, m_yEnd);
         create_shape();
         set_shape_details();
         m_numShapes = 1;
+
+        //ConPianist: the notes know their tuplet. The fingerings are engraved after the
+        //tuplets (see the engraving order in lomse_system_layouter.cpp), and a fingering
+        //on the side of the tuplet goes beyond it (see FingeringEngraver::create_shape)
+        std::list< pair<ImoNoteRest*, GmoShape*> >::iterator it;
+        for (it = m_noteRests.begin(); it != m_noteRests.end(); ++it)
+        {
+            if ((*it).second->is_shape_note())
+                (*it).second->add_related_shape(m_pTupletShape);
+        }
     }
     else
         m_numShapes = 0;
@@ -212,6 +180,22 @@ void TupletEngraver::determine_tuplet_text()
 //---------------------------------------------------------------------------------------
 void TupletEngraver::decide_tuplet_placement()
 {
+    //ConPianist: the tuplet belongs to the beam: if notes of the tuplet are beamed, it is
+    //on the side of their beam (the side of their stems), whatever the placement in the
+    //score is; e.g. in a tuplet of a flagged note with a down stem and two beamed notes
+    //with up stems it is above the beam
+    std::list< pair<ImoNoteRest*, GmoShape*> >::iterator it;
+    for (it = m_noteRests.begin(); it != m_noteRests.end(); ++it)
+    {
+        ImoNoteRest* pNR = (*it).first;
+        if (pNR->is_note() && static_cast<ImoNote*>(pNR)->is_beamed()
+            && (*it).second->is_shape_note())
+        {
+            m_fAbove = static_cast<GmoShapeNote*>((*it).second)->is_up();
+            return;
+        }
+    }
+
     GmoShapeNote* pStart = get_first_note();
     bool fNotesUp = (pStart ? pStart->is_up() : true);
     int placement = m_pTuplet->get_placement();
@@ -236,27 +220,7 @@ void TupletEngraver::compute_y_coordinates(GmoShapeNote* pStart, GmoShapeNote* p
     GmoShapeBeam* pBeamShapeEnd = static_cast<GmoShapeBeam*>(
                                     pEnd->find_related_shape(GmoObj::k_shape_beam) );
 
-    if ((pBeamShapeStart || pBeamShapeEnd) && m_fAbove != pStart->is_up())
-    {
-        //ConPianist: the tuplet is on the side of the noteheads, not on the side of the
-        //stems and the beam (its placement is given in the score, e.g. above the notes of
-        //a lower voice): the beam is not the reference, the bracket is horizontal, just
-        //beyond the noteheads
-        LUnits y = (m_fAbove ? pStart->get_top() : pStart->get_bottom());
-        std::list< pair<ImoNoteRest*, GmoShape*> >::iterator it;
-        for (it = m_noteRests.begin(); it != m_noteRests.end(); ++it)
-        {
-            if ((*it).second->is_shape_note())
-            {
-                GmoShape* pShape = (*it).second;
-                y = (m_fAbove ? min(y, pShape->get_top()) : max(y, pShape->get_bottom()));
-            }
-        }
-        m_yStart = y;
-        m_yEnd = y;
-    }
-
-    else if (pBeamShapeStart && pBeamShapeStart == pBeamShapeEnd)
+    if (pBeamShapeStart && pBeamShapeStart == pBeamShapeEnd)
     {
         //tuplet encloses a whole beamed group. Use the beam as reference
         UPoint pos = pBeamShapeStart->get_outer_left_reference_point();

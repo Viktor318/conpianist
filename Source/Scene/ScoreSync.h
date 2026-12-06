@@ -74,6 +74,7 @@ namespace ScoreSync
 		int candidates = 0;       // how many beginnings fit (more than 1: not decided)
 		int playedMeasures = 0;
 		String problem;           // why the beginning of the song (leadInMeasure) does not fit
+		String problemText;       // the same for the user (translated)
 	};
 
 	// Checks the beginnings from the beginning of the file to the measure of the first note
@@ -98,6 +99,8 @@ namespace ScoreSync
 		int longestRunStart = -1;     // the longest run of measures in a row whose notes
 		int longestRun = 0;           // differ much (its first measure as firstMismatch)
 		std::vector<double> agreements; // for each played measure (-1: no notes on either)
+		std::vector<int> scoreMeasures; // for each played measure: its measure in the score
+		                                // (0..; -1: beyond the end of the score)
 	};
 
 	// Finds the place of a score in the song. score: the measures of the score with their
@@ -109,7 +112,19 @@ namespace ScoreSync
 	// A one-line summary for the log.
 	String Summary(const Song& song, const YamahaResult& yamaha, const ScoreResult& score, int currentLeadMeasures);
 
-	// The results in detail (a text file for the user, in English as the log): the summary,
-	// the problem found in the Yamaha score data, and the agreement of every played measure.
-	String Details(const Song& song, const YamahaResult& yamaha, const ScoreResult& score, int currentLeadMeasures);
+	// The measures of the score (0.., each once, in order) whose notes differ much from the
+	// song in a played measure.
+	std::vector<int> DifferingScoreMeasures(const ScoreResult& score);
+
+	// The measures in words, e.g. "1, 3, 5, 7–12, 15": three or more in a row as a range.
+	// labels: the numbers of the measures in the score (measure + 1 if missing); at most
+	// maxItems items (0: all), then "… and N more".
+	String MeasureList(const std::vector<int>& measures, const StringArray& labels, int maxItems);
+
+	// The results in detail, for the user (a text file, translated): the beginning of the
+	// song, the Yamaha score data, the place of the score, the measures of the score whose
+	// notes differ, and the agreement of every played measure. measureLabels: the numbers
+	// of the measures in the score (see MeasureList).
+	String Details(const Song& song, const YamahaResult& yamaha, const ScoreResult& score, int currentLeadMeasures,
+		const StringArray& measureLabels);
 }

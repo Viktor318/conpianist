@@ -767,7 +767,21 @@ void MeasuresTableBuilder::build(ImoScore* pScore)
         if (m_curMeasure[iInstr] == nullptr
             || pCsoEntry->measure() > m_curMeasure[iInstr]->get_start_entry()->measure())
         {
-            start_new_measure(iInstr, pCsoEntry);
+            //ConPianist: the clefs, keys and time signatures at the start of a measure are
+            //moved before the barline of the previous measure (see finish_current_measure).
+            //With more than one of them (e.g. a clef change on both staves) every one of
+            //them started a new measure: the table had a measure more for each, and every
+            //measure after it was found in the wrong place (the position line one measure
+            //off, e.g. Cakewalk from measure 35). The measure is started only once.
+            ImMeasuresTableEntry* pLast = m_tables[iInstr]->back();
+            if (pLast != nullptr && pLast != m_curMeasure[iInstr]
+                && pLast->get_start_entry()->measure() >= pCsoEntry->measure())
+            {
+                if (m_curMeasure[iInstr] == nullptr)
+                    m_curMeasure[iInstr] = pLast;
+            }
+            else
+                start_new_measure(iInstr, pCsoEntry);
         }
 
         //if Time Signature update beat duration

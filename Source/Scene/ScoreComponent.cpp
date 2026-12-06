@@ -1996,10 +1996,61 @@ static void ReadScoreNotes(ImoScore* score, std::vector<ScoreSync::Measure>& mea
 	}
 }
 
+// The numbers of the measures of a score as they are written in it (in the MusicXML file),
+// e.g. "0" for a pickup, for each measure of the score (0..; empty if it has no number):
+// the check of the score names the measures so, as they are found in a score editor (see
+// CheckScore). A measure divided by a barline inside it is two measures with the same
+// number.
+static StringArray ReadMeasureLabels(ImoScore* score)
+{
+	StringArray labels;
+	ColStaffObjs* staffObjs = score != nullptr ? score->get_staffobjs_table() : nullptr;
+	if (staffObjs == nullptr || score->get_num_instruments() == 0)
+	{
+		return labels;
+	}
+	auto set = [&labels](int measure, TypeMeasureInfo* info)
+		{
+			if (measure < 0 || info == nullptr)
+			{
+				return;
+			}
+			while (labels.size() <= measure)
+			{
+				labels.add(String());
+			}
+			labels.set(measure, String(CharPointer_UTF8(info->number.c_str())));
+		};
+	for (ColStaffObjsEntry* entry = staffObjs->front(); entry != nullptr; entry = entry->get_next())
+	{
+		if (entry->num_instrument() == 0 && entry->imo_object()->is_barline())
+		{
+			set(entry->measure(), static_cast<ImoBarline*>(entry->imo_object())->get_measure_info());
+		}
+	}
+	// the last measure, if no barline closes it
+	ImoInstrument* instrument = score->get_instrument(0);
+	if (instrument != nullptr && instrument->get_last_measure_info() != nullptr && staffObjs->back() != nullptr)
+	{
+		const int last = staffObjs->back()->measure();
+		if (last >= labels.size() || labels[last].isEmpty())
+		{
+			set(last, instrument->get_last_measure_info());
+		}
+	}
+	return labels;
+}
+
 // The findings of the check of a score (see CheckScore) in words, for the window.
 static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, const ScoreSync::YamahaResult& yamaha,
-	const ScoreSync::ScoreResult& place, bool pdf, bool hasJson, bool hasPdf, int currentLeadMeasures)
+	const ScoreSync::ScoreResult& place, bool pdf, bool hasJson, bool hasPdf, int currentLeadMeasures,
+	const StringArray& measureLabels)
 {
+	// the measures of the score whose notes differ, as many as fit in the window (all of
+	// them in the details)
+	const int MaxListedMeasures = 10;
+	const String list = ScoreSync::MeasureList(ScoreSync::DifferingScoreMeasures(place), measureLabels, MaxListedMeasures);
+	const String differing = list.isEmpty() ? String() : TRANS("Differing measures of the score:") + " " + list;
 	using Kind = ScoreCheckWindow::Kind;
 	Array<ScoreCheckWindow::Row> rows;
 
@@ -2068,7 +2119,8 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 				countDiffers ? TRANS("By the score SCORE measures are played, the MIDI file has SONG. Probable cause: different repeats in the score.")
 					.replace("SCORE", String(byScore)).replace("SONG", String(place.songMeasures)) :
 					TRANS("The notes differ in COUNT of TOTAL measures.")
-					.replace("COUNT", String(place.differingMeasures)).replace("TOTAL", String(place.comparedMeasures)) });
+					.replace("COUNT", String(place.differingMeasures)).replace("TOTAL", String(place.comparedMeasures))
+				+ (differing.isEmpty() ? String() : "\n" + differing) });
 			if (hasPdf)
 			{
 				rows.add({ Kind::advice, TRANS("The MusicXML score is faulty. Use the PDF score: it is the original score of Yamaha, it is followed accurately."), {} });
@@ -2077,7 +2129,7 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 		else if (place.differingMeasures > 0)
 		{
 			rows.add({ Kind::advice, TRANS("In a few measures (COUNT) the notes differ; this does not disturb the following of the score.")
-				.replace("COUNT", String(place.differingMeasures)), {} });
+				.replace("COUNT", String(place.differingMeasures)), differing });
 		}
 		else
 		{
@@ -2159,22 +2211,33 @@ void LomseScoreComponent::CheckScore()
 		}
 		place = ScoreSync::FindScorePlace(midi, notes, order, 4);
 	}
+	const StringArray labels = ReadMeasureLabels(imoScore);
 	rows = CheckScoreRows(midi, yamaha, place, pdf, json.existsAsFile(), pdfFile.existsAsFile() && PdfDocument::IsAvailable(),
-		m_leadMeasures);
+		m_leadMeasures, labels);
 
 	const String summary = ScoreSync::Summary(midi, yamaha, place, m_leadMeasures);
 	juce::Logger::writeToLog(summary + " (" + song.getFileName() + ")");
-	String details = "ConPianist score check - " + Time::getCurrentTime().toString(true, true, false, true) + "\n\n";
-	details << "Song file: " << song.getFullPathName() << "\n";
+	String details = TRANS("ConPianist score check") + " - " + Time::getCurrentTime().toString(true, true, false, true) + "\n\n";
+	details << TRANS("MIDI file:") << " " << song.getFullPathName() << "\n";
 	if (score != File())
 	{
-		details << "Score: " << score.getFullPathName() << "\n";
+		details << TRANS("Score:") << " " << score.getFullPathName() << "\n";
 	}
 	if (json.existsAsFile())
 	{
-		details << "Yamaha score data: " << json.getFullPathName() << "\n";
+		details << TRANS("Yamaha score data:") << " " << json.getFullPathName() << "\n";
 	}
-	details << "\n" << ScoreSync::Details(midi, yamaha, place, m_leadMeasures);
+	details << "\n";
+	// the findings of the window first, then the details
+	for (const ScoreCheckWindow::Row& row : rows)
+	{
+		details << "- " << row.text << "\n";
+		if (row.detail.isNotEmpty())
+		{
+			details << "  " << row.detail.replace("\n", "\n  ") << "\n";
+		}
+	}
+	details << "\n" << ScoreSync::Details(midi, yamaha, place, m_leadMeasures, labels);
 	const File folder = m_settings.GetDataDirectory().getChildFile(TRANS("Score checks"));
 	// the checks of the MusicXML and of the PDF score of a song in two files
 	const String fileName = File::createLegalFileName(songTitle + (pdf ? " (pdf)" : " (xml)")) + ".txt";

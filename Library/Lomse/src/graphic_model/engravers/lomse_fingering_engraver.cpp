@@ -36,6 +36,38 @@ FingeringEngraver::FingeringEngraver(const EngraverContext& ctx)
 }
 
 //---------------------------------------------------------------------------------------
+//ConPianist: a fingering on the side of the tuplet of its note goes beyond the tuplet
+//(its number and bracket stand next to the beam or the notes): the fingerings of the
+//notes of a tuplet stand in a row of their own beyond it, also if there is only one.
+//The tuplets are engraved before the fingerings (see the engraving order in
+//lomse_system_layouter.cpp) and the notes know their tuplet (see
+//TupletEngraver::create_last_shape). A fingering on the other side, or of a note not in
+//a tuplet, stays next to its note.
+static void conpianist_fingering_beyond_tuplet(GmoShape* pParentShape, GmoShape* pMainShape,
+                                               bool fAbove, LUnits space)
+{
+    if (!pParentShape || !pMainShape || !pParentShape->is_shape_note())
+        return;
+    GmoShape* pTuplet = pParentShape->find_related_shape(GmoObj::k_shape_tuplet);
+    if (!pTuplet)
+        return;
+
+    GmoShapeNote* pNote = static_cast<GmoShapeNote*>(pParentShape);
+    if (fAbove && pTuplet->get_bottom() <= pNote->get_notehead_top())
+    {
+        LUnits limit = pTuplet->get_top() - space;
+        if (pMainShape->get_bottom() > limit)
+            pMainShape->shift_origin(USize(0.0f, limit - pMainShape->get_bottom()));
+    }
+    else if (!fAbove && pTuplet->get_top() >= pNote->get_notehead_bottom())
+    {
+        LUnits limit = pTuplet->get_bottom() + space;
+        if (pMainShape->get_top() < limit)
+            pMainShape->shift_origin(USize(0.0f, limit - pMainShape->get_top()));
+    }
+}
+
+//---------------------------------------------------------------------------------------
 GmoShapeFingeringContainer* FingeringEngraver::create_shape(ImoFingering* pFingering,
                                                             UPoint pos, Color UNUSED(color),
                                                             GmoShape* pParentShape)
@@ -52,6 +84,8 @@ GmoShapeFingeringContainer* FingeringEngraver::create_shape(ImoFingering* pFinge
     add_fingering_shapes();
     center_on_parent();
     shift_shape_if_collision();
+    conpianist_fingering_beyond_tuplet(m_pParentShape, m_pMainShape, m_fAbove,
+                        tenths_to_logical(LOMSE_FINGERING_SPACING_STACKED_ARTICULATIONS));
     add_voice();
 
     return m_pMainShape;

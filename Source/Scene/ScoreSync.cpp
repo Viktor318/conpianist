@@ -307,9 +307,11 @@ namespace ScoreSync
 		const int count = (int)played.size();
 		std::vector<int> fits;
 		String leadInProblem;
+		String leadInProblemText;
 		for (int start = 0; start <= song.firstNoteMeasure; start++)
 		{
 			String problem;
+			String problemText; // the same, for the user
 			auto measureAt = [&song, start](int i) -> const Measure*
 				{
 					const int m = start + i;
@@ -341,6 +343,7 @@ namespace ScoreSync
 			if (first == nullptr || !HasNoteIn(*first, scoreOffset - 0.01, first->length))
 			{
 				problem = "no note where the score begins";
+				problemText = TRANS("no note where the score begins");
 			}
 
 			// the lengths of the measures
@@ -368,6 +371,9 @@ namespace ScoreSync
 				{
 					problem = "measure " + String(i + 1) + ": " + String(measure->length, 2) + " quarters in the song, " +
 						String(length, 2) + " in the score data";
+					problemText = TRANS("measure NUMBER: SONG quarters in the song, DATA in the score data")
+						.replace("NUMBER", String(i + 1)).replace("SONG", String(measure->length, 2))
+						.replace("DATA", String(length, 2));
 				}
 			}
 
@@ -396,6 +402,8 @@ namespace ScoreSync
 							(i < scoreMeasure ? !(i == scoreMeasure - 1 && note.onset >= measure->length - GraceTolerance && scoreOffset <= 0.0) : note.onset < limit))
 						{
 							problem = "a note in a beat not in the score (measure " + String(i + 1) + ")";
+							problemText = TRANS("a note in a beat not in the score (measure NUMBER)")
+								.replace("NUMBER", String(i + 1));
 							break;
 						}
 					}
@@ -414,6 +422,8 @@ namespace ScoreSync
 				if (tail < 0 || tail > MaxTailMeasures)
 				{
 					problem = String(lastPlayed) + " measures in the song, " + String(count) + " in the score data";
+					problemText = TRANS("SONG measures in the song, DATA in the score data")
+						.replace("SONG", String(lastPlayed)).replace("DATA", String(count));
 				}
 			}
 
@@ -424,6 +434,7 @@ namespace ScoreSync
 			if (start == song.leadInMeasure)
 			{
 				leadInProblem = problem;
+				leadInProblemText = problemText;
 			}
 		}
 		result.candidates = (int)fits.size();
@@ -440,6 +451,7 @@ namespace ScoreSync
 			result.start = fits[0];
 		}
 		result.problem = leadInProblem;
+		result.problemText = leadInProblemText;
 		return result;
 	}
 
@@ -526,6 +538,10 @@ namespace ScoreSync
 		// the measures which differ much: the first two in a row, and the longest run (a
 		// measure without notes on either side does not break a run)
 		result.agreements = agreements[(size_t)result.leadMeasures];
+		for (size_t p = 0; p < result.agreements.size(); p++)
+		{
+			result.scoreMeasures.push_back(p < order.size() ? order[p] : -1);
+		}
 		int runStart = -1;
 		int run = 0;
 		for (int p = 0; p < (int)result.agreements.size(); p++)
@@ -605,33 +621,136 @@ namespace ScoreSync
 		return text;
 	}
 
-	String Details(const Song& song, const YamahaResult& yamaha, const ScoreResult& score, int currentLeadMeasures)
+	std::vector<int> DifferingScoreMeasures(const ScoreResult& score)
 	{
-		String text = Summary(song, yamaha, score, currentLeadMeasures).fromFirstOccurrenceOf("] ", false, false) + "\n\n";
-		text << "The notes compared: " << (song.guideChannels ? "channels 15 and 16 (the copy of the score)" :
-			"every channel but 10") << "\n";
+		std::vector<int> measures;
+		for (size_t p = 0; p < score.agreements.size() && p < score.scoreMeasures.size(); p++)
+		{
+			const double agreement = score.agreements[p];
+			if (agreement >= 0.0 && agreement < MismatchAgreement && score.scoreMeasures[p] >= 0)
+			{
+				measures.push_back(score.scoreMeasures[p]);
+			}
+		}
+		std::sort(measures.begin(), measures.end());
+		measures.erase(std::unique(measures.begin(), measures.end()), measures.end());
+		return measures;
+	}
+
+	String MeasureList(const std::vector<int>& measures, const StringArray& labels, int maxItems)
+	{
+		auto label = [&labels](int measure)
+			{
+				return measure >= 0 && measure < labels.size() && labels[measure].isNotEmpty() ?
+					labels[measure] : String(measure + 1);
+			};
+		StringArray items;
+		for (size_t i = 0; i < measures.size();)
+		{
+			size_t j = i;
+			while (j + 1 < measures.size() && measures[j + 1] == measures[j] + 1)
+			{
+				j++;
+			}
+			// (a measure divided by a barline inside it: two measures with the same number)
+			const String first = label(measures[i]);
+			const String last = label(measures[j]);
+			if (j - i >= 2 && first != last)
+			{
+				items.add(first + String(CharPointer_UTF8("\xe2\x80\x93")) + last);
+			}
+			else
+			{
+				for (size_t k = i; k <= j; k++)
+				{
+					if (items.isEmpty() || items[items.size() - 1] != label(measures[k]))
+					{
+						items.add(label(measures[k]));
+					}
+				}
+			}
+			i = j + 1;
+		}
+		if (maxItems > 0 && items.size() > maxItems)
+		{
+			const int more = items.size() - maxItems;
+			items.removeRange(maxItems, more);
+			return items.joinIntoString(", ") + String(CharPointer_UTF8(" \xe2\x80\xa6 ")) +
+				TRANS("and NUMBER more").replace("NUMBER", String(more));
+		}
+		return items.joinIntoString(", ");
+	}
+
+	String Details(const Song& song, const YamahaResult& yamaha, const ScoreResult& score, int currentLeadMeasures,
+		const StringArray& measureLabels)
+	{
+		String text;
+		text << TRANS("The beginning of the song: measure NUMBER of the MIDI file.").replace("NUMBER", String(song.leadInMeasure + 1)) << "\n";
+		text << TRANS("The notes compared:") << " " << (song.guideChannels ?
+			TRANS("channels 15 and 16 (the copy of the score)") : TRANS("every channel but 10")) << "\n";
 		if (yamaha.checked)
 		{
-			text << "Yamaha score data: " << yamaha.playedMeasures << " played measures; fits " <<
-				(yamaha.start >= 0 ? "measure " + String(yamaha.start + 1) + " of the file" : String("nowhere")) <<
-				" (" << yamaha.candidates << " beginning(s) fit)";
-			if (yamaha.problem.isNotEmpty())
+			text << TRANS("Yamaha score data:") << " " << TRANS("NUMBER played measures").replace("NUMBER", String(yamaha.playedMeasures)) << "; ";
+			if (yamaha.start == song.leadInMeasure)
 			{
-				text << "; at the beginning used: " << yamaha.problem;
+				text << TRANS("it agrees with the beginning of the song");
+			}
+			else if (yamaha.start >= 0)
+			{
+				text << TRANS("it fits measure NUMBER of the MIDI file").replace("NUMBER", String(yamaha.start + 1));
+			}
+			else
+			{
+				text << TRANS("it fits nowhere");
+			}
+			text << " (" << TRANS("beginnings that fit: NUMBER").replace("NUMBER", String(yamaha.candidates)) << ")";
+			if (yamaha.problemText.isNotEmpty())
+			{
+				text << "; " << TRANS("at the beginning used:") << " " << yamaha.problemText;
 			}
 			text << "\n";
 		}
 		if (score.checked)
 		{
-			text << "Score: " << score.playedMeasures << " played measures after " << score.leadMeasures <<
-				" lead measure(s), the song has " << score.songMeasures << "; compared on " << score.basis << " notes\n";
-			text << "\nAgreement of the notes, measure by measure (measure of the song: percent; - no notes on either side; ! differs much):\n";
+			text << TRANS("Measures of the song before the score: NUMBER (agreement: PERCENT% in WINDOW measures, at the next best place: NEXT%).")
+				.replace("NUMBER", String(score.leadMeasures)).replace("PERCENT", String(roundToInt(score.agreement * 100)))
+				.replace("WINDOW", String(score.window)).replace("NEXT", String(roundToInt(score.runnerUp * 100)));
+			if (!score.certain)
+			{
+				text << " " << TRANS("This is not certain.");
+			}
+			text << "\n";
+			text << (score.leadMeasures == currentLeadMeasures ?
+				TRANS("By the program: the same.") :
+				TRANS("By the program: NUMBER, DIFFERENT.").replace("NUMBER", String(currentLeadMeasures))) << "\n";
+			const String basis = score.basis == "song" ? TRANS("the notes of the MIDI file") :
+				score.basis == "score" ? TRANS("the notes of the score") : TRANS("the notes of both");
+			text << TRANS("Compared by:") << " " << basis << "\n";
+			if (score.playedMeasures + score.leadMeasures != score.songMeasures)
+			{
+				text << TRANS("By the score SCORE measures are played, the MIDI file has SONG.")
+					.replace("SCORE", String(score.playedMeasures + score.leadMeasures)).replace("SONG", String(score.songMeasures)) << "\n";
+			}
+			if (score.differingMeasures > 0)
+			{
+				text << TRANS("The notes differ in COUNT of TOTAL measures.")
+					.replace("COUNT", String(score.differingMeasures)).replace("TOTAL", String(score.comparedMeasures)) << "\n";
+				const String list = MeasureList(DifferingScoreMeasures(score), measureLabels, 0);
+				if (list.isNotEmpty())
+				{
+					text << "\n" << TRANS("Differing measures of the score:") << " " << list << "\n";
+				}
+			}
+			text << "\n" << TRANS("Agreement of the notes in the order of playing (measure of the score: percent; - no notes on either side; ! differs):") << "\n";
 			int column = 0;
 			for (size_t p = 0; p < score.agreements.size(); p++)
 			{
 				const double agreement = score.agreements[p];
-				String item = String(score.leadMeasures + (int)p + 1) + ": " +
-					(agreement < 0.0 ? String("-") : String(roundToInt(agreement * 100)) + "%" + (agreement < 0.5 ? "!" : ""));
+				const int measure = p < score.scoreMeasures.size() ? score.scoreMeasures[p] : -1;
+				const String name = measure < 0 ? String("?") : measure < measureLabels.size() && measureLabels[measure].isNotEmpty() ?
+					measureLabels[measure] : String(measure + 1);
+				String item = name + ": " +
+					(agreement < 0.0 ? String("-") : String(roundToInt(agreement * 100)) + "%" + (agreement < MismatchAgreement ? "!" : ""));
 				text << item.paddedRight(' ', 12);
 				if (++column == 8)
 				{
