@@ -46,7 +46,7 @@ namespace
 	// Following the playback (zoomed in): the room left above and below the row of the
 	// measure, in its height (see ShowPlayedMeasure)
 	const float ScrollRoomAbove = 0.35f;
-	const float ScrollRoomBelow = 0.2f;
+	const float ScrollRoomBelow = 0.4f;  // the pedal marks and the fingering below the staves
 	const Colour MarkColour(0xff1d9e75);         // the A–B marks
 	const Colour ScrollTrackColour(0xff4e5b62);  // zoomed in: where the view is in the score
 	const Colour ScrollThumbColour(0xffa7acb0);

@@ -1995,7 +1995,18 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 	}
 
 	// the place of a MusicXML score in the song, and its notes
-	if (place.checked && !place.certain)
+	if (place.checked && place.agreement < 0.2)
+	{
+		// hardly a note agrees anywhere: the score itself is wrong (e.g. converted wrongly
+		// from the PDF: Czerny100 99, whose triplets were read as eighths)
+		rows.add({ Kind::difference, TRANS("The notes of the score hardly agree with the MIDI file anywhere."),
+			TRANS("Probably the score is faulty (e.g. its rhythm was converted wrongly).") });
+		if (hasPdf)
+		{
+			rows.add({ Kind::advice, TRANS("The MusicXML score is faulty. Use the PDF score: it is the original score of Yamaha, it is followed accurately."), {} });
+		}
+	}
+	else if (place.checked && !place.certain)
 	{
 		rows.add({ Kind::advice, TRANS("The check could not decide clearly where the score begins in the song."), {} });
 	}
@@ -2059,8 +2070,9 @@ static Array<ScoreCheckWindow::Row> CheckScoreRows(const ScoreSync::Song& midi, 
 // - A MusicXML score: also the place of the score in the song (and whether the program
 //   follows it from there), and the measures whose notes differ. A long run of them (4 or
 //   more), or a different number of measures, is a difference; a few measures only a
-//   remark. If the MusicXML score differs and the song has a PDF score too, the PDF score
-//   is advised (it is the original score of Yamaha).
+//   remark; if hardly a note agrees anywhere (below 20%), the score itself is faulty. If the
+//   MusicXML score differs and the song has a PDF score too, the PDF score is advised (it
+//   is the original score of Yamaha).
 void LomseScoreComponent::CheckScore()
 {
 	using Kind = ScoreCheckWindow::Kind;
