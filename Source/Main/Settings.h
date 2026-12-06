@@ -141,9 +141,9 @@ public:
 	// pages, at most until a page is as wide as the view)
 	int scoreZoomMusicXml = 100;
 	int scoreZoomPdf = 100;
-	// The horizontal spacing of the notes in the MusicXML score, in tenths (14..24, see
-	// LomseScoreComponent::ApplySpacing): 14 is the default of Lomse, 17 the default here
-	int scoreSpacing = 17;
+	// The horizontal spacing of the notes in the MusicXML score, in tenths (14..28, see
+	// LomseScoreComponent::ApplySpacing): 14 is the default of Lomse, 18 the default here
+	int scoreSpacing = 18;
 	// The folder used last for opening songs (MIDI files) and scores, and the one for
 	// saving and loading the piano state (.conmem); both are remembered across restarts.
 	String workingDirectory;

@@ -3171,8 +3171,14 @@ void ColumnDataGourlay::determine_approx_sff_for(float F)
 
     //if F is lower than minimum force for all springs, use the
     //slope for minimum force at which the column will react
+    //ConPianist: a column without springs (e.g. the empty column of a <print
+    //new-system> in a MusicXML file) got an infinite slope (1/0). In the line breaker
+    //every line with such a column then had force 0 and the same penalty (Fopt), and a
+    //line as long as possible was chosen: one squeezed system, the rest wide, and the
+    //spacing option (Render.SpacingFopt) changed it in strange ways. Such a column does
+    //not stretch.
     if (m_slope == 0.0f)
-        m_slope = 1.0f / cFiMin;
+        m_slope = (cFiMin > 0.0f ? 1.0f / cFiMin : 0.0f);
 
 //    dbgLogger << "Final slope=" << m_slope
 //              << ", xFixed=" << m_xFixed

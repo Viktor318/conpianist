@@ -164,7 +164,7 @@ private:
 	// The horizontal spacing of the notes (Settings::scoreSpacing, in tenths): the fixed
 	// steps of the menu, and the window for a value of its own.
 	static constexpr int MinSpacing = 14;
-	static constexpr int MaxSpacing = 24;
+	static constexpr int MaxSpacing = 28;
 	void ApplySpacing();
 	void SetSpacing(int tenths, bool save);
 	void ShowCustomSpacing();
@@ -3878,7 +3878,7 @@ void LomseScoreComponent::ShowMenu()
 
 		// the horizontal spacing of the notes: four steps, or a value of one's own
 		const int spacing = m_settings.scoreSpacing;
-		const int steps[] = { 14, 17, 20, 24 };
+		const int steps[] = { 14, 18, 22, 26 };
 		const char* names[] = { "Tight", "Normal", "Wide", "Very Wide" };
 		PopupMenu spacingMenu;
 		bool custom = true;
@@ -3939,7 +3939,7 @@ void LomseScoreComponent::ShowMenu()
 			}
 			else if (result >= 801 && result <= 804)
 			{
-				const int steps[] = { 14, 17, 20, 24 };
+				const int steps[] = { 14, 18, 22, 26 };
 				SetSpacing(steps[result - 801], true);
 			}
 			else if (result == 805)
