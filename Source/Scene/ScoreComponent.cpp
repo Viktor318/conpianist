@@ -163,8 +163,8 @@ private:
 	void ApplyPendingZoom();
 	// The horizontal spacing of the notes (Settings::scoreSpacing, in tenths): the fixed
 	// steps of the menu, and the window for a value of its own.
-	static constexpr int MinSpacing = 14;
-	static constexpr int MaxSpacing = 28;
+	static constexpr int MinSpacing = 10;
+	static constexpr int MaxSpacing = 30;
 	void ApplySpacing();
 	void SetSpacing(int tenths, bool save);
 	void ShowCustomSpacing();

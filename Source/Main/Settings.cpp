@@ -180,7 +180,7 @@ void Settings::Load()
 	scoreFormat = prop.getValue("Score.Format") == "pdf" ? sfPdf : sfMusicXml;
 	pdfPages = jlimit(1, 2, prop.getIntValue("Score.PdfPages", pdfPages));
 	scoreZoomMusicXml = jlimit(50, 300, prop.getIntValue("Score.ZoomMusicXml", scoreZoomMusicXml));
-	scoreSpacing = jlimit(14, 28, prop.getIntValue("Score.Spacing", scoreSpacing));
+	scoreSpacing = jlimit(10, 30, prop.getIntValue("Score.Spacing", scoreSpacing));
 	scoreZoomPdf = jlimit(100, 1000, prop.getIntValue("Score.ZoomPdf", scoreZoomPdf));
 	// The folders used last: for songs and scores, and for the piano state (.conmem). The
 	// songs start in the songs folder (the folder remembered by older versions, before 4.6,
