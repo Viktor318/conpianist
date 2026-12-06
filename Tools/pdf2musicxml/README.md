@@ -80,8 +80,12 @@ Visszaugrások: a D.C. és a Fine felirat mellé lejátszási utasítás is ker�
 a szakasz végére (az első ismétlőjelhez, kettős vagy záró ütemvonalhoz), mert a kottamegjelenítő a feliratot magát nem követi.
 Ha egy ismétlőjelhez a szakaszában nincs kiírt kezdő ismétlőjel, a szakasz eleje (az előző ismétlőjel, kettős vagy záró
 ütemvonal utáni ütem) `<sound forward-repeat="yes"/>` utasítást kap; ebből a kottában semmi nem látszik.
-A D.C. és a Fine felirata ahhoz az ütemhez tartozik, ahol a szöveg véget ér. A D.S. és a Coda még nincs meg (a segno
-jelet a script nem ismeri fel).
+A D.C. és a Fine felirata ahhoz az ütemhez tartozik, ahol a szöveg véget ér. A D.S. és a Coda is megvan: a segno
+jel (`<segno/>`, `<sound segno="1"/>`) annak az ütemnek az elejére kerül, amelyik fölött áll (ütemvonal fölött a
+következőére), a D.S. felirat ütemének végére `<sound dalsegno="1"/>`. Két Coda jel közül az első a „to Coda”
+(`<sound tocoda="1"/>` az ütem végén), az utolsó a Coda kezdete (`<sound coda="1"/>`); egyetlen Coda jel csak rajz.
+Szám nélkül olvasott kapu (a Bonus dalokban a szám szöveges betű): az ismétlőjelnél végződő az első, az utána kezdődő a
+második; a hosszú első kapu vonala csak az első és az utolsó sora fölött van megrajzolva.
 
 Pedáljelek: mindig a fölöttük lévő sorhoz tartoznak, akkor is, ha a mély hangok miatt lejjebb kerültek.
 

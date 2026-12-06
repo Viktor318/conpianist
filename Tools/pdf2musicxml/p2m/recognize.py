@@ -421,7 +421,9 @@ def analyse_page(page, log, jbars=None):
         # (with the small pieces next to them, e.g. the dot of "Ped.")
         gzone = lambda o: sy.bottom < o.cy < hi if any(p.x0 - sy.sp <= o.cx <= p.x1 + sy.sp and p.y0 - sy.sp <= o.cy <= p.y1 + sy.sp
                                                         for p in peds) else zone(o)
-        _analyse_system(sy, [g for g in glyphs if gzone(g)], [s for s in strokes if vzone(s)],
+        # (a segno above the first system may stand higher, below the tempo line: Sicilienne)
+        jzone = lambda o: gzone(o) or (k == 0 and o.name in ('segno', 'coda') and sy.top - 14 * sy.sp <= o.cy < sy.top)
+        _analyse_system(sy, [g for g in glyphs if jzone(g)], [s for s in strokes if vzone(s)],
                         [s for s in fills if gzone(s)], log)
     return systems, glyphs, shapes
 
@@ -819,8 +821,10 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             g.used = True
         elif g.name in ('ped', 'ped_up'):
             measure_at(g.x0).directions.append((g.x0, 1, 'pedal', 'start' if g.name == 'ped' else 'stop')); g.used = True
-        elif g.name == 'coda':
-            measure_at(g.x0).directions.append((g.x0, 0, 'coda', '')); g.used = True
+        elif g.name in ('coda', 'segno'):
+            # (a segno drawn over a barline marks the measure beginning there)
+            m_ = measure_at(g.x0 + (3 * sp if g.name == 'segno' else 0))
+            m_.directions.append((max(g.x0, m_.x0) if g.name == 'segno' else g.x0, 0, g.name, '')); g.used = True
         elif g.name in ('accent', 'fermata', 'stacciss') or (g.ops == 'llllllll' and 1.1 * sp < g.w < 1.7 * sp and abs(g.w - g.h) < 0.3 * sp):
             if g.name == '?': g.name = 'marcato'
             cand = [e for e in events if e.heads or g.name == 'fermata']
@@ -1031,7 +1035,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         m1.x0 = m0.x0
         sy.measures.pop(0)
     sy.measure_at = measure_at
-    absorb = [g for g in glyphs if g.used and (g.name in ('ped', 'ped_up', 'coda') or g.name.startswith(('dyn_', 'txt_')))]
+    absorb = [g for g in glyphs if g.used and (g.name in ('ped', 'ped_up', 'coda', 'segno') or g.name.startswith(('dyn_', 'txt_')))]
     for g in glyphs:
         if not g.used and any(u.x0 - 1 <= g.cx <= u.x1 + 2.5 and u.y0 - 1 <= g.cy <= u.y1 + 1.5 for u in absorb):
             g.used = True
