@@ -245,7 +245,9 @@ def link_curves(systems, measures):
 def implied_triplets(m, L, with_rests=True):
     """Triplets written without their number (after the first ones, "simile"): if a voice of a staff (the notes
     with the stems in the same direction) is too long for the measure, and it fits exactly when some of its beamed
-    groups of three, six or twelve equal notes are triplets, they are triplets."""
+    groups of three, six or twelve equal notes are triplets, they are triplets. A triplet may also be a flagged
+    note and a beamed pair after it, with the stems in two directions (Czerny100 99: the first note of each beat,
+    a bass note or a melody note with its stem down, then two eighths beamed with their stems up)."""
     for st in (0, 1):
         allv = [e for e in m.events if e.staff == st and not e.grace and e.dur]
         ups = [e for e in allv if e.heads and e.stem == 'up']; downs = [e for e in allv if e.heads and e.stem == 'down']
@@ -269,13 +271,16 @@ def implied_triplets(m, L, with_rests=True):
             taken = {id(e) for g in cand for e in g}
             seq = sorted(evs, key=lambda e: e.x)
             k = 0
-            while with_rests and k + 3 <= len(seq):
+            while k + 3 <= len(seq):
                 u = seq[k:k + 3]
                 notes = [e for e in u if e.heads]
                 whole_beams = all(len(groups.get(max(e.beam_ids), [])) == sum(1 for o in notes if o.beam_ids and max(o.beam_ids) == max(e.beam_ids))
                                   for e in notes if e.beam_ids)
                 paired = len(notes) == 2 and all(e.beam_ids for e in notes) and max(notes[0].beam_ids) == max(notes[1].beam_ids)
-                if (len({e.dur for e in u}) == 1 and paired and whole_beams and
+                # a flagged note (no beam), then a pair beamed together (the beam holds these two notes only)
+                flagged = (len(notes) == 3 and notes[0] is u[0] and not u[0].beam_ids and u[1].beam_ids and u[2].beam_ids and
+                           max(u[1].beam_ids) == max(u[2].beam_ids) and len(groups.get(max(u[1].beam_ids), [])) == 2)
+                if (len({e.dur for e in u}) == 1 and ((paired and with_rests) or flagged) and whole_beams and
                         all(e.tuplet is None and id(e) not in taken and not getattr(e, 'whole_measure', False) for e in u)):
                     cand.append(u); k += 3
                 else:
@@ -304,10 +309,8 @@ def finish_part(measures, systems, sp):
         jl = getattr(m, 'jlen', None)
         if jl is not None:
             L = F(str(jl)).limit_denominator(96)
-            if systems and (getattr(systems[0], 'finale', False) or getattr(systems[0], 'image', False)):
-                # (on a page stored as an image the lengths of the rests are less certain: only the beamed
-                # groups of three are taken for triplets there)
-                implied_triplets(m, L, with_rests=getattr(systems[0], 'finale', False))
+            # (on a page stored as an image the lengths of the rests are less certain: no triplets with rests there)
+            implied_triplets(m, L, with_rests=not (systems and getattr(systems[0], 'image', False)))
             solve_measure(m, L, sp, False)
             if i == 0 and L < nominal:
                 m.implicit = True

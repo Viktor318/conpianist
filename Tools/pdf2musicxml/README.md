@@ -123,7 +123,11 @@ Karakterből felismert jelek: kottafejek, kulcsok, szünetek (egésztől 32-edig
 staccatissimo, fermata, trilla, triolaszám, az 1. és 2. befejezés (volta) száma; dinamika: p, pp, ppp, mp, mf, f, ff, sf, sfz, fp.
 A szám nélküli triolákat és szextolákat (az első ütem után „simile”, vagy sehol nincs szám) szólamonként felismeri,
 hatos és tizenkettes gerendacsoportban, felváltva föl és le álló szárakkal is. A szünettel kezdődő vagy szünetet
-tartalmazó triolát is (egy szünet és két összegerendázott hang). A felismert triola száma a kottában mindig látszik,
+tartalmazó triolát is (egy szünet és két összegerendázott hang), és a zászlós hangból és utána két összegerendázott
+hangból álló triolát is, ellentétes szárakkal (Czerny100 99: minden negyed első hangja lefelé álló szárú basszus- vagy
+dallamhang, utána két fölfelé álló szárú nyolcad). 2026. december 6. óta a nem Finale-ből készült vektoros kottákban
+is (eddig csak a Finale-kottákban és a képként tároltakban): csak akkor, ha a szólam enélkül túllógna az ütemen, és
+a triolákkal pontosan kitölti. A felismert triola száma a kottában mindig látszik,
 akkor is, ha a nyomtatott kotta az első csoportok után elhagyja. Az egymásra nyomott két kottafej
 (egy hang két szólamban) két szárat kap. A külön zászlós (nem gerendás) tizenhatod kettős zászlója is a hanghoz tartozik.
 Az ismeretlen karaktereket a jelentés felsorolja.
