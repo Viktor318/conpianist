@@ -287,6 +287,20 @@ def match_digits(page, glyphs, sp, log):
 
 
 # ------------------------------------------------------------ page analysis
+def _lines_from_fills(shapes):
+    """Thin axis-aligned filled rectangles as stroked lines (staff lines, ledger lines, stems, barlines)."""
+    from .extract import Shape
+    out = []
+    for s in shapes:
+        if s.kind == 'f' and s.ops and set(s.ops) <= {'l', 'r'} and len(s.ops) <= 5:
+            if s.h < 1.2 and s.w > 4 * s.h:
+                out.append(Shape('s', 'l', s.x0, s.cy, s.x1, s.cy, s.h, items=s.items)); continue
+            if s.w < 3.0 and s.h > 4 * s.w and s.h > 4:
+                out.append(Shape('s', 'l', s.cx, s.y0, s.cx, s.y1, s.w, items=s.items)); continue
+        out.append(s)
+    return out
+
+
 def find_staves(shapes):
     raw = [s for s in shapes if s.kind == 's' and s.ops == 'l' and s.h < 0.05 and s.w > 40 and s.width < 0.7]
     # line pieces at the same height (e.g. a Coda set apart at the end of the line) joined into one line
@@ -338,6 +352,10 @@ def analyse_page(page, log, jbars=None):
         from . import raster as _ras
         shapes = shapes + _ras.image_shapes(page, os.path.join(os.environ['P2M_DEBUG'], f'page{page.number + 1}.png') if os.environ.get('P2M_DEBUG') else None)
     staves = find_staves(shapes)
+    if not staves and not image_page:
+        # a PDF whose lines are drawn as thin filled rectangles (Bonus Songs: Autumn): they become stroked lines
+        shapes = _lines_from_fills(shapes)
+        staves = find_staves(shapes)
     if len(staves) % 2:
         log(f"  ! paratlan szamu kottasor ({len(staves)}), az utolsot kihagyom")
     # systems: the vertical line along the left edge joins the staves (4 staves for piano duets),

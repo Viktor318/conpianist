@@ -444,7 +444,17 @@ def convert(pdf, out_dir, args):
                                                            and len(mm.group(1)) == 3 else [])
                     if not meta['tempo_text'] and word: meta['tempo_text'] = re.sub(r'\s+[A-Za-z]$', '', word.group(0).strip())
                     for g in c['g']: g.used = True
+                elif re.match(r'[^A-Za-z]{0,4}(\(c\)|[cC@])?\s*Yamaha\s+Mus', t):
+                    # the copyright line of Yamaha below the last system (Bonus Songs: "© Yamaha Music Entertainment
+                    # Holdings, Inc."), and only that: not a text of the score, it is kept in the data of the file
+                    # (the pedal mark would be drawn below it)
+                    if len(t) > len(meta.get('rights') or ''): meta['rights'] = t.replace('©', '(c)')
+                    for g in c['g']: g.used = True
                 elif len(re.findall(r'[A-Za-z0-9]', t)) >= 2:
+                    # "cresc." in italics is often misread ("CTESC.", "CreSC.", "CYESC"), also with a dash read
+                    # from the line after it
+                    if re.search(r'\b[Cc][RrTtYy][Ee][Ss][Cc]\b', t) and not re.search(r'\bcresc\.', t):
+                        t = re.sub(r'\b[Cc][RrTtYy][Ee][Ss][Cc]\b\.?', 'cresc.', t).strip(' —–-:')
                     # full words are not abbreviations: a dot read after them is OCR noise
                     if t.endswith('.') and t[:-1].split()[-1].lower() in FULL_WORDS: t = t[:-1]
                     place = 'above' if (c['y0'] + c['y1']) / 2 < sy.staves[0].top else 'below'

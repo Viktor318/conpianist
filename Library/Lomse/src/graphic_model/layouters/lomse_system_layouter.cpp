@@ -170,6 +170,10 @@ static const std::initializer_list<EngravingOrderInfo> m_order
     //FingeringEngraver::create_shape). Before, both stood at the same height and a
     //tuplet number could be taken for a fingering.
     { k_imo_tuplet },
+    //ConPianist: the fermatas before the fingerings too. A fermata stands right above
+    //(below) its note or chord; the fingerings there go beyond it (the fingering avoids
+    //the shapes already engraved). Before, the fermata was drawn over the fingerings.
+    { k_imo_fermata },
     //ConPianist fork: fingerings before slurs and ties. The slur is drawn over the shapes
     //already engraved, so it passes above (below) the fingerings, and the fingering stays
     //next to its note, as in printed music. Before, the fingering avoided the slur and
@@ -178,7 +182,6 @@ static const std::initializer_list<EngravingOrderInfo> m_order
     { k_imo_slur },
     { k_imo_tie },
 
-    { k_imo_fermata },
     { k_imo_metronome_mark },
     { k_imo_ornament },
     { k_imo_symbol_repetition_mark },

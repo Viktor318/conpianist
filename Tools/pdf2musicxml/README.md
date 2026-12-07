@@ -84,7 +84,9 @@ A D.C. és a Fine felirata ahhoz az ütemhez tartozik, ahol a szöveg véget ér
 jel (`<segno/>`, `<sound segno="1"/>`) annak az ütemnek az elejére kerül, amelyik fölött áll (ütemvonal fölött a
 következőére), a D.S. felirat ütemének végére `<sound dalsegno="1"/>`. Két Coda jel közül az első a „to Coda”
 (`<sound tocoda="1"/>` az ütem végén), az utolsó a Coda kezdete (`<sound coda="1"/>`); egyetlen Coda jel csak rajz.
-Szám nélkül olvasott kapu (a Bonus dalokban a szám szöveges betű): az ismétlőjelnél végződő az első, az utána kezdődő a
+A korona az akkord külső hangjához kerül (fent álló: a legfelsőhöz), hogy a megjelenítő az akkordon túlra rajzolja.
+A Yamaha copyright sora („© Yamaha Music…”) nem a kotta szövege: a `<rights>` elembe kerül. A félreolvasott „cresc.”
+(CTESC., CreSC.) javítva kerül a kottába. Szám nélkül olvasott kapu (a Bonus dalokban a szám szöveges betű): az ismétlőjelnél végződő az első, az utána kezdődő a
 második; a hosszú első kapu vonala csak az első és az utolsó sora fölött van megrajzolva.
 
 Pedáljelek: mindig a fölöttük lévő sorhoz tartoznak, akkor is, ha a mély hangok miatt lejjebb kerültek.

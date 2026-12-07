@@ -427,7 +427,9 @@ def _event(e, vn, st, div, clef, ka, alter_state):
         if not i and getattr(e, 'ornament', ''):
             nt += '<ornaments><%s/></ornaments>' % {'trill': 'trill-mark', 'mordent': 'inverted-mordent', 'turn': 'turn'}[e.ornament]
         if e.arpeggio: nt += '<arpeggiate/>'
-        if not i and e.fermata: nt += f'<fermata type="{e.fermata if isinstance(e.fermata, str) else "upright"}"/>'
+        # the fermata of a chord belongs to its outer note (above: the top one), so that it is drawn beyond the chord
+        ft = (e.fermata if isinstance(e.fermata, str) else 'upright') if e.fermata else None
+        if ft and i == (0 if ft == 'inverted' else len(heads) - 1): nt += f'<fermata type="{ft}"/>'
         if nt:
             s += f'<notations>{nt}</notations>'
         out.append(s + '</note>')
