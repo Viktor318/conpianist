@@ -85,6 +85,8 @@ jel (`<segno/>`, `<sound segno="1"/>`) annak az ütemnek az elejére kerül, ame
 következőére), a D.S. felirat ütemének végére `<sound dalsegno="1"/>`. Két Coda jel közül az első a „to Coda”
 (`<sound tocoda="1"/>` az ütem végén), az utolsó a Coda kezdete (`<sound coda="1"/>`); egyetlen Coda jel csak rajz.
 A korona az akkord külső hangjához kerül (fent álló: a legfelsőhöz), hogy a megjelenítő az akkordon túlra rajzolja.
+A korona azé az akkordé, amelyiknek kívül áll: az álló minden fej fölött, a fordított minden fej alatt (a két sor
+közti korona így az alsó soré, akkor is, ha a felső akkord szárvége közelebb van).
 A Yamaha copyright sora („© Yamaha Music…”) nem a kotta szövege: a `<rights>` elembe kerül. A csonkán kiolvasott sor („usic Entertainment Holdings,”) is kimarad a kottából. A félreolvasott „cresc.”
 (CTESC., CreSC.) javítva kerül a kottába. Szám nélkül olvasott kapu (a Bonus dalokban a szám szöveges betű): az ismétlőjelnél végződő az első, az utána kezdődő a
 második; a hosszú első kapu vonala csak az első és az utolsó sora fölött van megrajzolva.

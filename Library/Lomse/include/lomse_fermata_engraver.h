@@ -45,6 +45,7 @@ protected:
     bool determine_if_above();
     UPoint compute_location(UPoint pos);
     void center_on_parent();
+    void shift_shape_if_collision();     //ConPianist
     void add_voice();
     int find_glyph();
 

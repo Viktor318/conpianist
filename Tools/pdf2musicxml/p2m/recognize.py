@@ -847,7 +847,6 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             if g.name == '?': g.name = 'marcato'
             cand = [e for e in events if e.heads or g.name == 'fermata']
             if cand:
-                e = min(cand, key=lambda e: abs(e.x + 0.6 * sp - g.cx) + 0.25 * min([abs(h.g.cy - g.cy) for h in e.heads] + [abs(e.y - g.cy)]))
                 val = True
                 if g.name == 'fermata':
                     val = 'upright'
@@ -858,6 +857,13 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                         if dot is not None and (dot[1] + dot[3]) / 2 < g.cy: val = 'inverted'
                     except Exception:
                         pass
+                    # a fermata stands outside its chord: an upright one above every head, an inverted one below
+                    # them (the fermata between the staves belongs to the lower staff, though the stem end of the
+                    # chord above it may be nearer)
+                    out = [e for e in cand if not e.heads or (g.cy > max(h.g.cy for h in e.heads) if val == 'inverted'
+                                                              else g.cy < min(h.g.cy for h in e.heads))]
+                    cand = out or cand
+                e = min(cand, key=lambda e: abs(e.x + 0.6 * sp - g.cx) + 0.25 * min([abs(h.g.cy - g.cy) for h in e.heads] + [abs(e.y - g.cy)]))
                 setattr(e, g.name, val); g.used = True
 
     # --- ornaments (trill, mordent, turn): on the nearest note of the system

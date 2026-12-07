@@ -15,6 +15,7 @@
 #include "lomse_shapes.h"
 #include "lomse_glyphs.h"
 #include "lomse_shape_note.h"
+#include "lomse_vertical_profile.h"
 
 
 namespace lomse
@@ -50,6 +51,7 @@ GmoShapeFermata* FermataEngraver::create_shape(ImoFermata* pFermata, UPoint pos,
                                                 color, m_libraryScope, fontSize);
     add_voice();
     center_on_parent();
+    shift_shape_if_collision();
     return m_pFermataShape;
 }
 
@@ -103,6 +105,37 @@ void FermataEngraver::center_on_parent()
 
         USize shift(0.0f, yShift);
         m_pFermataShape->shift_origin(shift);
+    }
+}
+
+//---------------------------------------------------------------------------------------
+void FermataEngraver::shift_shape_if_collision()
+{
+    //ConPianist: the fermata goes beyond the shapes already engraved at its place (an
+    //accent or another articulation of the note). Before, it was drawn over them.
+    if (!m_pVProfile)
+        return;
+
+    LUnits space = tenths_to_logical(5.0f);
+    if (m_fAbove)
+    {
+        std::pair<LUnits, GmoShape*> minValue =
+                        m_pVProfile->get_min_for(m_pFermataShape->get_left(),
+                                                 m_pFermataShape->get_right(),
+                                                 m_idxStaff);
+        if (minValue.second && minValue.first - space < m_pFermataShape->get_bottom())
+            m_pFermataShape->shift_origin(
+                USize(0.0f, minValue.first - space - m_pFermataShape->get_bottom()));
+    }
+    else
+    {
+        std::pair<LUnits, GmoShape*> maxValue =
+                        m_pVProfile->get_max_for(m_pFermataShape->get_left(),
+                                                 m_pFermataShape->get_right(),
+                                                 m_idxStaff);
+        if (maxValue.second && maxValue.first + space > m_pFermataShape->get_top())
+            m_pFermataShape->shift_origin(
+                USize(0.0f, maxValue.first + space - m_pFermataShape->get_top()));
     }
 }
 
