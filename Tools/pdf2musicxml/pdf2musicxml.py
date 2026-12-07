@@ -450,6 +450,9 @@ def convert(pdf, out_dir, args):
                     # (the pedal mark would be drawn below it)
                     if len(t) > len(meta.get('rights') or ''): meta['rights'] = t.replace('©', '(c)')
                     for g in c['g']: g.used = True
+                elif re.search(r'Entertainment\s+Holdings', t):
+                    # the same line read without its beginning ("usic Entertainment Holdings,"): left out as well
+                    for g in c['g']: g.used = True
                 elif len(re.findall(r'[A-Za-z0-9]', t)) >= 2:
                     # "cresc." in italics is often misread ("CTESC.", "CreSC.", "CYESC"), also with a dash read
                     # from the line after it
