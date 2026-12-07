@@ -1525,6 +1525,21 @@ static const char* const RegistrationPartNames[] = {"Main", "Layer", "Left"};
 static const PianoController::Channel RegistrationPartChannels[] = {
 	PianoController::chMain, PianoController::chLayer, PianoController::chLeft};
 
+// A long touch (iPad): the menu of the button, as a right click. The touch is not a
+// click any more: the button is released, and lifting the finger does not recall.
+AccompanimentComponent::MemoryButton::MemoryButton()
+{
+	longPress.onLongPress = [this]()
+	{
+		menuClick = true;
+		setState(Button::buttonNormal);
+		if (onMenu)
+		{
+			onMenu();
+		}
+	};
+}
+
 void AccompanimentComponent::MemoryButton::mouseDown(const MouseEvent& e)
 {
 	menuClick = e.mods.isPopupMenu();
@@ -1537,10 +1552,12 @@ void AccompanimentComponent::MemoryButton::mouseDown(const MouseEvent& e)
 		return;
 	}
 	TextButton::mouseDown(e);
+	longPress.Begin(e);
 }
 
 void AccompanimentComponent::MemoryButton::mouseDrag(const MouseEvent& e)
 {
+	longPress.Moved(e);
 	if (!menuClick)
 	{
 		TextButton::mouseDrag(e);
@@ -1549,6 +1566,7 @@ void AccompanimentComponent::MemoryButton::mouseDrag(const MouseEvent& e)
 
 void AccompanimentComponent::MemoryButton::mouseUp(const MouseEvent& e)
 {
+	longPress.End();
 	if (menuClick)
 	{
 		menuClick = false;

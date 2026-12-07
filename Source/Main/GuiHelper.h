@@ -25,6 +25,26 @@
 
 struct Voice;
 
+// A long touch in the place of the right click (iPad, GuiHelper::TouchUi): a finger held
+// on a component for about half a second, without moving it away. The component calls
+// Begin, Moved and End from its mouseDown, mouseDrag and mouseUp; onLongPress is called
+// when the time is up. On the computer nothing happens (there is a right button).
+class LongPress : private Timer
+{
+public:
+	std::function<void()> onLongPress;
+
+	void Begin(const MouseEvent& event);
+	void Moved(const MouseEvent& event);
+	void End();
+
+	static const int Milliseconds = 500;
+	static const int MaxDistance = 10; // the finger may move this much (pixels)
+
+private:
+	void timerCallback() override;
+};
+
 // The base of the tool windows (Recording, Accompaniment, OTS, Balance, Accompaniment
 // mixer, Piano Room, Song Selector, Audio Interface): not modal, they stay open above
 // the main window while the program is used.

@@ -192,7 +192,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	folderTree.setRootItem(rootItem.get());
 	folderTree.setRootItemVisible(false);
 	folderTree.setDefaultOpenness(true);
-	folderTree.setIndentSize(14);
+	folderTree.setIndentSize(GuiHelper::TouchUi() ? 24 : 14); // iPad: larger arrows, for a finger
 	folderTree.setColour(TreeView::backgroundColourId, ListColour);
 	folderTree.setColour(TreeView::selectedItemBackgroundColourId, OrangeColour);
 	folderTree.setColour(TreeView::linesColourId, Colours::transparentBlack);

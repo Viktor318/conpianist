@@ -99,6 +99,37 @@ bool GuiHelper::TouchUi()
 #endif
 }
 
+//==============================================================================
+void LongPress::Begin(const MouseEvent& event)
+{
+	if (GuiHelper::TouchUi() && !event.mods.isPopupMenu())
+	{
+		startTimer(Milliseconds);
+	}
+}
+
+void LongPress::Moved(const MouseEvent& event)
+{
+	if (event.getDistanceFromDragStart() > MaxDistance)
+	{
+		stopTimer();
+	}
+}
+
+void LongPress::End()
+{
+	stopTimer();
+}
+
+void LongPress::timerCallback()
+{
+	stopTimer();
+	if (onLongPress)
+	{
+		onLongPress();
+	}
+}
+
 bool ToolWindow::Embedded()
 {
 #if CONPIANIST_EMBEDDED_TOOL_WINDOWS

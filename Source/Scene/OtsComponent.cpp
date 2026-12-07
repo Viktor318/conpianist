@@ -112,27 +112,64 @@ void OtsComponent::FactorySlotButton::paintButton(Graphics& g, bool highlighted,
 		return;
 	}
 	// the number in the part left of the arrow; a line between them; the arrow
-	const int arrowX = getWidth() - ArrowWidth;
+	const int arrowX = getWidth() - ArrowWidth();
 	g.setFont(Font(FontOptions(15.0f, Font::plain)));
 	g.setColour(textColour);
 	g.drawFittedText(getButtonText(), Rectangle<int>(0, 0, arrowX, getHeight()).reduced(4, 2), Justification::centred, 1);
 	g.fillRect((float)arrowX, 7.0f, 1.0f, (float)getHeight() - 14.0f);
-	const float cx = arrowX + ArrowWidth / 2.0f;
+	const float cx = arrowX + ArrowWidth() / 2.0f;
 	const float cy = getHeight() / 2.0f;
 	Path arrow;
 	arrow.addTriangle(cx - 6.0f, cy - 3.0f, cx + 6.0f, cy - 3.0f, cx, cy + 4.0f);
 	g.fillPath(arrow);
 }
 
+// A long touch (iPad): the list of the versions, as a right click. The touch is not a
+// click any more: the button is released, and lifting the finger does not recall.
+OtsComponent::FactorySlotButton::FactorySlotButton()
+{
+	longPress.onLongPress = [this]()
+	{
+		if (hasVariants && onVariantMenu)
+		{
+			menuTouch = true;
+			setState(Button::buttonNormal);
+			onVariantMenu();
+		}
+	};
+}
+
 // A right click, or a click on the arrow: the list of the versions (not a recall).
 void OtsComponent::FactorySlotButton::mouseDown(const MouseEvent& event)
 {
-	if (hasVariants && onVariantMenu && (event.mods.isPopupMenu() || event.x >= getWidth() - ArrowWidth))
+	menuTouch = false;
+	if (hasVariants && onVariantMenu && (event.mods.isPopupMenu() || event.x >= getWidth() - ArrowWidth()))
 	{
 		onVariantMenu();
 		return;
 	}
 	TextButton::mouseDown(event);
+	longPress.Begin(event);
+}
+
+void OtsComponent::FactorySlotButton::mouseDrag(const MouseEvent& event)
+{
+	longPress.Moved(event);
+	if (!menuTouch)
+	{
+		TextButton::mouseDrag(event);
+	}
+}
+
+void OtsComponent::FactorySlotButton::mouseUp(const MouseEvent& event)
+{
+	longPress.End();
+	if (menuTouch)
+	{
+		menuTouch = false;
+		return;
+	}
+	TextButton::mouseUp(event);
 }
 
 //==============================================================================

@@ -224,12 +224,14 @@ private:
 	class MemoryButton : public TextButton
 	{
 	public:
+		MemoryButton();
 		std::function<void()> onMenu;
 		void mouseDown(const MouseEvent& e) override;
 		void mouseDrag(const MouseEvent& e) override;
 		void mouseUp(const MouseEvent& e) override;
 	private:
 		bool menuClick = false;
+		LongPress longPress; // iPad: a long touch opens the menu, as the right click
 	};
 	TextButton memoryButton;
 	MemoryButton registrationButtons[NumRegistrations];

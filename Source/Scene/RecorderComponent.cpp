@@ -174,7 +174,10 @@ RecorderComponent::RecorderComponent(Settings& settings, PianoController& pianoC
 	formatCombo.addItem("WAV", AudioCapture::fmtWav + 1);
 	formatCombo.addItem("FLAC", AudioCapture::fmtFlac + 1);
 	formatCombo.addItem("OGG (500 kb/s)", AudioCapture::fmtOgg + 1);
+#if !JUCE_IOS
+	// (the MP3 file is made by lame.exe: not on the iPad)
 	formatCombo.addItem("MP3 (320 kb/s)", AudioCapture::fmtMp3 + 1);
+#endif
 	formatCombo.onChange = [this]() { saveOptions(); };
 	addAndMakeVisible(formatCombo);
 
@@ -302,6 +305,10 @@ RecorderComponent::RecorderComponent(Settings& settings, PianoController& pianoC
 	separateButton.setToggleState(settings.recorderSeparateStyle, dontSendNotification);
 	audioButton.setToggleState(settings.recorderAudio, dontSendNotification);
 	formatCombo.setSelectedId(settings.recorderAudioFormat + 1, dontSendNotification);
+	if (formatCombo.getSelectedId() == 0)
+	{
+		formatCombo.setSelectedId(AudioCapture::fmtWav + 1, dontSendNotification); // a format not in the list (MP3 on the iPad)
+	}
 	normalizeButton.setToggleState(settings.recorderAudioNormalize, dontSendNotification);
 	continueButton.setToggleState(settings.recorderAudioContinue, dontSendNotification);
 	pianoController.SetRecordPlayback(settings.recorderPlayback);
@@ -544,6 +551,18 @@ void RecorderComponent::buttonClicked(Button* button)
 	else if (button == &folderButton)
 	{
 		// the saved recording selected in its folder, or the folder where it will be saved
+#if JUCE_IOS
+		// iPad: the folder in the Files app (a file cannot be selected, and a folder
+		// cannot be started there); the address is the path of the folder, its parts escaped
+		const File directory = lastSavedFile.existsAsFile() ? lastSavedFile.getParentDirectory() : todayFolder();
+		directory.createDirectory();
+		StringArray parts = StringArray::fromTokens(directory.getFullPathName(), "/", "");
+		for (String& part : parts)
+		{
+			part = URL::addEscapeChars(part, false);
+		}
+		URL("shareddocuments://" + parts.joinIntoString("/")).launchInDefaultBrowser();
+#else
 		if (lastSavedFile.existsAsFile())
 		{
 			lastSavedFile.revealToUser();
@@ -555,6 +574,7 @@ void RecorderComponent::buttonClicked(Button* button)
 			directory.createDirectory();
 			directory.startAsProcess();
 		}
+#endif
 	}
 	else if (button == &autoButton || button == &manualButton || button == &noneButton ||
 		button == &styleButton || button == &playbackButton || button == &separateButton ||
