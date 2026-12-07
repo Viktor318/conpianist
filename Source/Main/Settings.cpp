@@ -20,6 +20,7 @@
  */
 
 #include "Settings.h"
+#include "GuiHelper.h"
 #include "Presets.h"
 
 Settings::Settings()
@@ -57,6 +58,10 @@ void Settings::Save()
 	prop.setValue("MidiPort", midiPort);
 	prop.setValue("Connection", ConnectionModeName(connectionMode));
 	prop.setValue("ZoomUi", zoomUi);
+	if (GuiHelper::TouchUi())
+	{
+		prop.setValue("ZoomUi.TouchDefault", true); // see Load
+	}
 	prop.setValue("Window.X", windowPos.getX());
 	prop.setValue("Window.Y", windowPos.getY());
 	prop.setValue("Window.Width", windowPos.getWidth());
@@ -164,6 +169,12 @@ void Settings::Load()
 	windowPos.setHeight(prop.getIntValue("Window.Height", windowPos.getHeight()));
 	windowState = prop.getValue("Window.State", windowState);
 	zoomUi = prop.getDoubleValue("ZoomUi", zoomUi);
+	// iPad: the default zoom is larger (for a finger). The versions before this default
+	// always saved a zoom, 1.0 if it was never changed: a saved 1.0 is replaced once.
+	if (GuiHelper::TouchUi() && !prop.getBoolValue("ZoomUi.TouchDefault", false) && zoomUi == 1.0f)
+	{
+		zoomUi = GuiHelper::TouchDefaultZoom;
+	}
 	keyboardVisible = prop.getIntValue("Keyboard.Visible", keyboardVisible);
 	// older versions stored a single channel
 	const int oldChannel = prop.getIntValue("Keyboard.Channel", 1);

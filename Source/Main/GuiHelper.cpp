@@ -89,12 +89,22 @@ private:
 //==============================================================================
 Component::SafePointer<Component> ToolWindow::m_host;
 
-bool ToolWindow::Embedded()
+// (CONPIANIST_TOUCH_UI: the iPad look on another system, for trying it out)
+bool GuiHelper::TouchUi()
 {
-#if JUCE_IOS || CONPIANIST_EMBEDDED_TOOL_WINDOWS
+#if JUCE_IOS || CONPIANIST_TOUCH_UI
 	return true;
 #else
 	return false;
+#endif
+}
+
+bool ToolWindow::Embedded()
+{
+#if CONPIANIST_EMBEDDED_TOOL_WINDOWS
+	return true;
+#else
+	return GuiHelper::TouchUi();
 #endif
 }
 

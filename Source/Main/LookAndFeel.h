@@ -64,6 +64,12 @@ public:
 	void drawResizableWindowBorder(Graphics&, int w, int h, const BorderSize<int>& border,
 		ResizableWindow&) override;
 
+	// iPad (GuiHelper::TouchUi): the rows of the menus and of the lists of the combo
+	// boxes are high enough for a finger, and the scroll bars are wider.
+	void getIdealPopupMenuItemSize(const String& text, bool isSeparator, int standardMenuItemHeight,
+		int& idealWidth, int& idealHeight) override;
+	int getDefaultScrollbarWidth() override;
+
 	// The message boxes and questions of the program (iPad: above the tool windows).
 	std::unique_ptr<AlertWindow> createAlertWindowForOptions(const MessageBoxOptions&) override;
 };

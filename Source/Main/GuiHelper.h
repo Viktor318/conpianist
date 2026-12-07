@@ -61,6 +61,16 @@ private:
 class GuiHelper
 {
 public:
+	// true on the iPad: the program is used with a finger. The rows of the lists and menus
+	// and the scroll bars are larger there (the sizes below, in the pixels of the program;
+	// with the default zoom of the iPad, 1.2, they are 41 to 43 points on the screen: Apple
+	// recommends 44 points for a finger).
+	static bool TouchUi();
+	static const int TouchListRowHeight = 36;
+	static const int TouchMenuRowHeight = 34;
+	static const int TouchScrollBarWidth = 14;
+	static constexpr float TouchDefaultZoom = 1.2f;
+
 	static void ShowDialogAsync(Component* content, const String& title);
 	// Closes (deletes) a dialog shown by ShowDialogAsync that is still open, e.g. when the
 	// program exits: its content may save the settings when it is deleted.

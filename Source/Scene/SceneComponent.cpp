@@ -450,7 +450,7 @@ SceneComponent::SceneComponent (Settings& settings)
 	playbackViewport.reset(new Viewport());
 	playbackViewport->setViewedComponent(playbackComponent.get(), false);
 	playbackViewport->setScrollBarsShown(true, false);
-	playbackViewport->setScrollBarThickness(8);
+	playbackViewport->setScrollBarThickness(GuiHelper::TouchUi() ? (int)GuiHelper::TouchScrollBarWidth : 8); // iPad: for a finger
 	playbackPanel->addAndMakeVisible(playbackViewport.get());
 
 	keyboardComponent.reset(new KeyboardComponent(settings, pianoController));

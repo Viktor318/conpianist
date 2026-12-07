@@ -272,3 +272,21 @@ void ::LookAndFeel::drawResizableWindowBorder(Graphics& g, int w, int h, const B
 	}
 	LookAndFeel_V4::drawResizableWindowBorder(g, w, h, border, window);
 }
+
+// The height of a row is the one JUCE gives (from the font of the menu, or from the
+// height of the combo box), but not less than the height for a finger; the width JUCE
+// derived from the height is kept.
+void ::LookAndFeel::getIdealPopupMenuItemSize(const String& text, bool isSeparator, int standardMenuItemHeight,
+	int& idealWidth, int& idealHeight)
+{
+	LookAndFeel_V4::getIdealPopupMenuItemSize(text, isSeparator, standardMenuItemHeight, idealWidth, idealHeight);
+	if (GuiHelper::TouchUi() && !isSeparator)
+	{
+		idealHeight = jmax(idealHeight, (int)GuiHelper::TouchMenuRowHeight);
+	}
+}
+
+int ::LookAndFeel::getDefaultScrollbarWidth()
+{
+	return GuiHelper::TouchUi() ? (int)GuiHelper::TouchScrollBarWidth : LookAndFeel_V4::getDefaultScrollbarWidth();
+}

@@ -132,7 +132,8 @@ public:
 
 	bool mightContainSubItems() override { return getNumSubItems() > 0; }
 	String getUniqueName() const override { return path; }
-	int getItemHeight() const override { return 24; }
+	// (iPad: high enough for a finger)
+	int getItemHeight() const override { return GuiHelper::TouchUi() ? (int)GuiHelper::TouchListRowHeight : 24; }
 
 	void paintItem(Graphics& g, int width, int height) override
 	{
@@ -241,7 +242,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	header.setColour(TableHeaderComponent::textColourId, GreyTextColour);
 	header.setColour(TableHeaderComponent::outlineColourId, BackgroundColour.interpolatedWith(Colours::white, 0.25f));
 	songTable.setHeaderHeight(24);
-	songTable.setRowHeight(RowHeight);
+	songTable.setRowHeight(GuiHelper::TouchUi() ? (int)GuiHelper::TouchListRowHeight : RowHeight); // iPad: for a finger
 	songTable.setColour(ListBox::backgroundColourId, ListColour);
 	songTable.setColour(ListBox::outlineColourId, OutlineColour);
 	songTable.setOutlineThickness(1);
