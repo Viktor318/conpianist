@@ -329,7 +329,9 @@ RecorderComponent::RecorderComponent(Settings& settings, PianoController& pianoC
 	dateFoldersButton.setToggleState(settings.recorderDateFolders, dontSendNotification);
 	timestampButton.setToggleState(settings.recorderTimestamp, dontSendNotification);
 
-	setSize(440, 704 + AudioRowsHeight);
+	// (the row of the folder preview and the row of the position slider are not there any
+	// more: the window is 66 lower, so that it fits on the iPad with its default zoom)
+	setSize(440, 638 + AudioRowsHeight);
 
 	pianoController.AddListener(this);
 	updateMetronome();
@@ -359,7 +361,7 @@ RecorderComponent::~RecorderComponent()
 }
 
 // vertical positions of the lines between the groups of the controls
-static const int SeparatorY[] = {262, 378, 458, 610}; // (after the three rows of the audio: 84 lower)
+static const int SeparatorY[] = {262, 378, 458, 580}; // (after the three rows of the audio: 84 lower)
 
 void RecorderComponent::paint(Graphics& g)
 {
@@ -451,23 +453,24 @@ void RecorderComponent::resized()
 	// where the recording goes (like the tick boxes of the quantization), and the preview
 	dateFoldersButton.setBounds(12, 500, 222, 24);
 	timestampButton.setBounds(240, 500, 184, 24);
-	previewLabel.setBounds(16, 530, 408, 20);
-	updatePreview();
-	folderButton.setBounds(16, 564, 200, 32);
-	loadButton.setBounds(224, 564, 200, 32);
+	// (The folder the recording is saved to is not shown in a row of its own any more: the
+	// Open folder button shows it. The label is kept, hidden, for its tooltip and text.)
+	previewLabel.setVisible(false);
+	previewLabel.setBounds(16, 0, 408, 20);
+	folderButton.setBounds(16, 534, 200, 32);
+	loadButton.setBounds(224, 534, 200, 32);
 	// recording, saving, discarding; the messages; playing back
-	recordButton.setBounds(16, 622, 128, 32);
-	saveButton.setBounds(156, 622, 128, 32);
-	discardButton.setBounds(296, 622, 128, 32);
-	statusLabel.setBounds(16, 662, 408, 28);
-	listenButton.setBounds(16, 700, 140, 32);
-	positionLabel.setBounds(164, 700, 260, 32);
+	recordButton.setBounds(16, 592, 128, 32);
+	saveButton.setBounds(156, 592, 128, 32);
+	discardButton.setBounds(296, 592, 128, 32);
+	statusLabel.setBounds(16, 632, 408, 28);
+	// the position slider beside the Play button (it had a row of its own, with a caption),
+	// the length and the time in a small row under it
+	listenButton.setBounds(16, 670, 140, 32);
+	positionSlider.setBounds(164, 670, 260, 24);
+	positionLabel.setBounds(164, 694, 260, 18);
 	positionLabel.setJustificationType(Justification::centredRight);
-	{
-		const int labelWidth = jlimit(40, 120, textWidth(positionCaption.getText()) + 6);
-		positionCaption.setBounds(16, 748, labelWidth, 24);
-		positionSlider.setBounds(16 + labelWidth, 748, 428 - (16 + labelWidth), 24);
-	}
+	positionCaption.setVisible(false);
 }
 
 void RecorderComponent::mouseDoubleClick(const MouseEvent& event)

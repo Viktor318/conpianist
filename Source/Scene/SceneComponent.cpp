@@ -75,6 +75,69 @@ public:
 	}
 };
 
+// The strip of the buttons of the top bar (see iconStrip): a viewport without scroll bars
+// that tells when it was scrolled.
+class IconStripViewport : public Viewport
+{
+public:
+	std::function<void()> onScroll;
+
+	IconStripViewport()
+	{
+		setScrollBarsShown(false, false, false, true);
+	}
+
+	void visibleAreaChanged(const Rectangle<int>&) override
+	{
+		if (onScroll)
+		{
+			onScroll();
+		}
+	}
+};
+
+// An arrow at an end of the strip: there are more buttons that way; a click scrolls there.
+// It has the colour of the top bar, so the button under it does not show through.
+class IconStripArrow : public Button
+{
+public:
+	IconStripArrow(bool pointsLeft) : Button(pointsLeft ? "Scroll Left" : "Scroll Right"), left(pointsLeft) {}
+
+	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+	{
+		g.fillAll(Colour(0xff323e44));
+		const Rectangle<float> r = getLocalBounds().toFloat();
+		const float cx = r.getCentreX(), cy = r.getCentreY();
+		const float dx = left ? 2.5f : -2.5f;
+		Path arrow;
+		arrow.startNewSubPath(cx + dx, cy - 6.0f);
+		arrow.lineTo(cx - dx, cy);
+		arrow.lineTo(cx + dx, cy + 6.0f);
+		g.setColour(Colours::white.withAlpha(shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted ? 0.75f : 1.0f));
+		g.strokePath(arrow, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+	}
+
+private:
+	bool left;
+};
+
+// Remembers where the strip was when one of its buttons was pressed: a button released
+// after the strip was dragged with it (iPad) is not clicked (see iconStripWasDragged).
+class IconStripDragWatcher : public MouseListener
+{
+public:
+	IconStripDragWatcher(Viewport& strip, int& downX) : strip(strip), downX(downX) {}
+
+	void mouseDown(const MouseEvent&) override
+	{
+		downX = strip.getViewPositionX();
+	}
+
+private:
+	Viewport& strip;
+	int& downX;
+};
+
 // The "?" button of the top bar (iPad): a question mark in a circle; orange while the
 // help mode is on.
 class HelpButton : public Button
@@ -84,7 +147,9 @@ public:
 
 	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
 	{
-		const Rectangle<float> circle = getLocalBounds().toFloat().withSizeKeepingCentre(24.0f, 24.0f);
+		// (as large as the icons of the other buttons of the top bar, less the room of its line)
+		const float diameter = (float)GuiHelper::TopBarGlyphSize() - 2.0f;
+		const Rectangle<float> circle = getLocalBounds().toFloat().withSizeKeepingCentre(diameter, diameter);
 		const bool on = getToggleState();
 		if (on)
 		{
@@ -97,7 +162,7 @@ public:
 			g.drawEllipse(circle.reduced(1.0f), 2.0f);
 		}
 		g.setColour(on ? Colours::black : Colours::white);
-		g.setFont(Font(FontOptions(18.0f, Font::bold)));
+		g.setFont(Font(FontOptions(diameter * 0.75f, Font::bold)));
 		g.drawText("?", circle, Justification::centred);
 	}
 };
@@ -663,6 +728,7 @@ SceneComponent::SceneComponent (Settings& settings)
 		helpButton->setTooltip(TRANS("Help mode: touch a control to see what it does"));
 		helpButton->onClick = [this]() { setHelpMode(helpOverlay == nullptr); };
 	}
+	createIconStrip();
 	// the folders of the own OTS files of the styles (see OneTouchSettings)
 	OneTouchSettings::CreateFolders(settings.GetLastStateFile().getSiblingFile("OTS"));
 	// the keyboard shortcuts of the Accompaniment window work in every window (see
@@ -772,6 +838,10 @@ SceneComponent::~SceneComponent()
     songSelectorWindow = nullptr;
     audioInputWindow = nullptr;
     audioRecorder = nullptr; // (after its windows: closes the audio device)
+    if (iconPanel)
+    {
+        iconPanel->removeMouseListener(iconStripDragWatcher.get());
+    }
     styleMixerButton = nullptr;
     accompanimentButton = nullptr;
     otsButton = nullptr;
@@ -886,31 +956,9 @@ void SceneComponent::resized()
     scoreButton->setBounds (0 + 298, (-8) + 18, 80, 34);
     mixerButton->setBounds (0 + 458, (-8) + 18, 80, 34);
     //[UserResized] Add your own custom resize handling here..
-    if (styleMixerButton) // created after the first layout
+    if (iconStrip) // created after the first layout
     {
-        // Song Selector, Recording, Accompaniment, OTS, Accompaniment mixer, (Balance, keyboard, ...)
-        songSelectorButton->setBounds(getWidth() - 360 - 32, 8, 32, 28);
-        recorderButton->setBounds(getWidth() - 325 - 32, 8, 32, 28);
-        accompanimentButton->setBounds(getWidth() - 290 - 32, 8, 32, 28);
-        otsButton->setBounds(getWidth() - 255 - 32, 8, 32, 28);
-        styleMixerButton->setBounds(getWidth() - 220 - 32, 8, 32, 28);
-        pianoRoomButton->setBounds(getWidth() - 150 - 32, 8, 32, 28);
-        if (GuiHelper::TouchUi())
-        {
-            // iPad: the buttons of the top bar are larger and farther from each other,
-            // for a finger (40 x 36, 6 between them; on the computer 32 x 28, 3)
-            Button* const icons[] = {helpButton.get(), zoomInButton.get(), zoomOutButton.get(), muteButton.get(), keyboardButton.get(),
-                pianoRoomButton.get(), balanceButton.get(), styleMixerButton.get(), otsButton.get(),
-                accompanimentButton.get(), recorderButton.get(), songSelectorButton.get()};
-            int x = getWidth() - 10 - 40;
-            for (Button* icon : icons)
-            {
-                icon->setBounds(x, 4, 40, 36);
-                x -= 46;
-            }
-            menuButton->setBounds(6, 4, 40, 36);
-            statusLabel->setBounds(54, 11, 234, 24);
-        }
+        layoutTopBar();
         if (helpOverlay)
         {
             helpOverlay->setBounds(getLocalBounds());
@@ -951,6 +999,10 @@ void SceneComponent::resized()
 void SceneComponent::buttonClicked (Button* buttonThatWasClicked)
 {
     //[UserbuttonClicked_Pre]
+    if (buttonThatWasClicked->getParentComponent() == iconPanel.get() && iconPanel != nullptr && iconStripWasDragged())
+    {
+        return; // the strip of the top bar was dragged with the button: not a click
+    }
     //[/UserbuttonClicked_Pre]
 
     if (buttonThatWasClicked == muteButton.get())
@@ -1062,7 +1114,7 @@ void SceneComponent::PianoStateChanged(PianoController::Aspect aspect, PianoCont
 void SceneComponent::updateSettingsState()
 {
 	bool mute = !pianoController.GetLocalControl() && pianoController.IsConnected();
-	muteButton->setImages(false, true, true, ImageCache::getFromMemory(
+	muteButton->setImages(false, true, true, GuiHelper::TopBarIcon(
 			mute ? BinaryData::buttonmute_png : BinaryData::buttonvolume_png,
 			mute ? BinaryData::buttonmute_pngSize : BinaryData::buttonvolume_pngSize),
 			1.000f, Colour (0x00000000), Image(), 0.750f, Colour (0x00000000), Image(), 1.000f, Colour (0x00000000));
@@ -2059,6 +2111,121 @@ int SceneComponent::getMaxKeyboardHeight() const
 		maxHeight = std::min(maxHeight, getHeight() - 44 - PlaybackComponent::GetMinimumHeight());
 	}
 	return std::max(DefaultKeyboardHeight, maxHeight);
+}
+
+// The top bar after its buttons were created: the image buttons get their icons in the
+// common size, and the buttons between the tabs and the zoom buttons move into the strip.
+void SceneComponent::createIconStrip()
+{
+	const auto setIcon = [](ImageButton& button, const void* data, int size)
+		{
+			button.setImages(false, true, true, GuiHelper::TopBarIcon(data, size), 1.000f, Colour(0x00000000),
+				Image(), 0.750f, Colour(0x00000000), Image(), 1.000f, Colour(0x00000000));
+		};
+	setIcon(*menuButton, BinaryData::buttonmenu_png, BinaryData::buttonmenu_pngSize);
+	setIcon(*zoomInButton, BinaryData::buttonzoomin_png, BinaryData::buttonzoomin_pngSize);
+	setIcon(*zoomOutButton, BinaryData::buttonzoomout_png, BinaryData::buttonzoomout_pngSize);
+	setIcon(*muteButton, BinaryData::buttonvolume_png, BinaryData::buttonvolume_pngSize);
+	setIcon(*keyboardButton, BinaryData::buttonkeyboard_png, BinaryData::buttonkeyboard_pngSize);
+	setIcon(*balanceButton, BinaryData::buttonbalance_png, BinaryData::buttonbalance_pngSize);
+	setIcon(*pianoRoomButton, BinaryData::buttontune_png, BinaryData::buttontune_pngSize);
+
+	IconStripViewport* strip = new IconStripViewport();
+	iconStrip.reset(strip);
+	iconPanel.reset(new Component());
+	addAndMakeVisible(iconStrip.get());
+	// (the buttons are moved from the top bar into the panel of the strip, in their order)
+	for (Button* button : {(Button*)songSelectorButton.get(), (Button*)recorderButton.get(), (Button*)accompanimentButton.get(),
+		(Button*)otsButton.get(), (Button*)styleMixerButton.get(), (Button*)balanceButton.get(), (Button*)pianoRoomButton.get(),
+		(Button*)keyboardButton.get(), (Button*)muteButton.get()})
+	{
+		iconPanel->addAndMakeVisible(button);
+		// the buttons with a click function (the others are handled in buttonClicked)
+		if (button->onClick)
+		{
+			const std::function<void()> click = button->onClick;
+			button->onClick = [this, click]()
+				{
+					if (!iconStripWasDragged())
+					{
+						click();
+					}
+				};
+		}
+	}
+	iconStrip->setViewedComponent(iconPanel.get(), false);
+	iconStripDragWatcher.reset(new IconStripDragWatcher(*iconStrip, iconStripDownX));
+	iconPanel->addMouseListener(iconStripDragWatcher.get(), true);
+
+	iconScrollLeft.reset(new IconStripArrow(true));
+	iconScrollRight.reset(new IconStripArrow(false));
+	addChildComponent(iconScrollLeft.get());
+	addChildComponent(iconScrollRight.get());
+	const int step = GuiHelper::TopBarButtonSize() + GuiHelper::TopBarButtonGap;
+	iconScrollLeft->onClick = [this, step]() { iconStrip->setViewPosition(iconStrip->getViewPositionX() - step, 0); };
+	iconScrollRight->onClick = [this, step]() { iconStrip->setViewPosition(iconStrip->getViewPositionX() + step, 0); };
+	strip->onScroll = [this]() { updateIconStripArrows(); };
+
+	layoutTopBar();
+}
+
+// The buttons of the top bar: squares of the same size (GuiHelper::TopBarButtonSize) in
+// the middle of the height of the bar. From the right: the "?" button (iPad), the zoom
+// buttons, then the strip, which ends at the tabs.
+void SceneComponent::layoutTopBar()
+{
+	const int size = GuiHelper::TopBarButtonSize();
+	const int gap = GuiHelper::TopBarButtonGap;
+	const int barHeight = 44; // the part of the top bar that is seen
+	const int y = (barHeight - size) / 2;
+	const int margin = GuiHelper::TouchUi() ? 8 : 10;
+
+	menuButton->setBounds(margin - 2, y, size, size);
+	statusLabel->setBounds(menuButton->getRight() + 8, 11, 290 - (menuButton->getRight() + 8) - 2, 24);
+
+	int x = getWidth() - margin;
+	for (Button* button : {helpButton.get(), (Button*)zoomInButton.get(), (Button*)zoomOutButton.get()})
+	{
+		if (button != nullptr)
+		{
+			x -= size;
+			button->setBounds(x, y, size, size);
+			x -= gap;
+		}
+	}
+
+	const int count = iconPanel->getNumChildComponents();
+	const int contentWidth = count * (size + gap) - gap;
+	const int stripLeft = mixerButton->getRight() + 8;
+	const int stripWidth = jmax(0, jmin(contentWidth, x - stripLeft));
+	iconPanel->setSize(contentWidth, barHeight);
+	for (int i = 0; i < count; i++)
+	{
+		iconPanel->getChildComponent(i)->setBounds(i * (size + gap), y, size, size);
+	}
+	iconStrip->setBounds(x - stripWidth, 0, stripWidth, barHeight);
+	iconScrollLeft->setBounds(iconStrip->getX(), y, 14, size);
+	iconScrollRight->setBounds(iconStrip->getRight() - 14, y, 14, size);
+	updateIconStripArrows();
+}
+
+void SceneComponent::updateIconStripArrows()
+{
+	if (iconStrip == nullptr || iconScrollLeft == nullptr)
+	{
+		return;
+	}
+	const int position = iconStrip->getViewPositionX();
+	const int hidden = iconPanel->getWidth() - iconStrip->getWidth();
+	iconScrollLeft->setVisible(hidden > 0 && position > 0);
+	iconScrollRight->setVisible(hidden > 0 && position < hidden);
+	iconScrollLeft->toFront(false);
+	iconScrollRight->toFront(false);
+}
+
+bool SceneComponent::iconStripWasDragged() const
+{
+	return iconStrip != nullptr && std::abs(iconStrip->getViewPositionX() - iconStripDownX) > 3;
 }
 
 void SceneComponent::setHelpMode(bool on)

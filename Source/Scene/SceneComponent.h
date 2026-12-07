@@ -200,6 +200,22 @@ private:
     // The "?" button of the top bar switches the help mode: a touched control shows its
     // tooltip in a bubble beside it, and does nothing else (see HelpOverlay).
     std::unique_ptr<Button> helpButton;
+    // The buttons of the top bar between the tabs and the zoom buttons are in a strip
+    // that scrolls sideways when they do not all fit (a narrow window, a large zoom): they
+    // do not run over the tabs. The zoom buttons (and on the iPad the "?" button) are not
+    // in it: they are always there, so the zoom can always be changed back. An arrow at
+    // an end of the strip shows that there are more buttons that way; the strip is scrolled
+    // with a finger (iPad), with the mouse wheel, or by clicking an arrow.
+    std::unique_ptr<Viewport> iconStrip;
+    std::unique_ptr<Component> iconPanel;
+    std::unique_ptr<Button> iconScrollLeft;
+    std::unique_ptr<Button> iconScrollRight;
+    std::unique_ptr<MouseListener> iconStripDragWatcher;
+    int iconStripDownX = 0; // the position of the strip when a button of it was pressed
+    void createIconStrip();
+    void layoutTopBar();
+    void updateIconStripArrows();
+    bool iconStripWasDragged() const;
     std::unique_ptr<Component> helpOverlay;
     void setHelpMode(bool on);
 	std::unique_ptr<LocalMidiConnector> localMidiConnector;

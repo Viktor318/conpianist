@@ -83,13 +83,26 @@ class GuiHelper
 public:
 	// true on the iPad: the program is used with a finger. The rows of the lists and menus
 	// and the scroll bars are larger there (the sizes below, in the pixels of the program;
-	// with the default zoom of the iPad, 1.2, they are 41 to 43 points on the screen: Apple
-	// recommends 44 points for a finger).
+	// with the default zoom of the iPad, 1.3, they are 44 to 47 points on the screen: Apple
+	// recommends 44 points for a finger). 1.3 is the largest zoom at which every window of
+	// the program fits on the screen of the iPad (the highest one is the OTS window).
 	static bool TouchUi();
 	static const int TouchListRowHeight = 36;
 	static const int TouchMenuRowHeight = 34;
 	static const int TouchScrollBarWidth = 14;
-	static constexpr float TouchDefaultZoom = 1.2f;
+	static constexpr float TouchDefaultZoom = 1.3f;
+
+	// The buttons of the top bar are squares of the same size, and their icons are drawn
+	// in the same size, in the middle of them: the longer side of the drawn part of every
+	// icon is the glyph size (the icons were of different sizes, 24 to 30 pixels high).
+	// On the iPad they are as large as 12 buttons still fit beside the tabs at the default
+	// zoom; 3 pixels are between them.
+	static int TopBarButtonSize() { return TouchUi() ? 38 : 32; }
+	static int TopBarGlyphSize() { return TouchUi() ? 32 : 26; }
+	static const int TopBarButtonGap = 3;
+	// The image of an image button of the top bar: the drawn (not transparent) part of
+	// the image in the middle of a square, so that the button draws it in the glyph size.
+	static Image TopBarIcon(const void* imageData, int dataSize);
 
 	// iPad: an area that can be scrolled (Viewport) is scrolled by dragging it with a
 	// finger, and it would scroll under a slider while the slider is dragged. The sliders

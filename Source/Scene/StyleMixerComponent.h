@@ -104,6 +104,10 @@ public:
 	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
 
 private:
+	// The icon on its 22 x 22 grid, at the origin.
+	static void drawIcon(Graphics& g, Icon icon);
+	// The bounds of the drawn part of the icon on the grid (measured once, by drawing it).
+	static Rectangle<float> iconExtent(Icon icon);
 	// A drum seen from the side, between the given edges.
 	static void drawDrum(Graphics& g, float left, float right, float top, float bottom,
 		float rim, float shell, float lug, float lugInset);

@@ -20,6 +20,7 @@
  */
 
 #include "GuiHelper.h"
+#include <map>
 #include "Presets.h"
 
 std::unique_ptr<FileChooser> GuiHelper::m_fileChooser;
@@ -97,6 +98,53 @@ bool GuiHelper::TouchUi()
 #else
 	return false;
 #endif
+}
+
+// (The images are made once: the size of the buttons does not change while the program runs.)
+Image GuiHelper::TopBarIcon(const void* imageData, int dataSize)
+{
+	static std::map<const void*, Image> icons;
+	const auto found = icons.find(imageData);
+	if (found != icons.end())
+	{
+		return found->second;
+	}
+
+	const Image source = ImageCache::getFromMemory(imageData, dataSize);
+	Image icon = source;
+	if (source.isValid() && source.hasAlphaChannel())
+	{
+		// the bounds of the drawn part
+		int left = source.getWidth(), top = source.getHeight(), right = -1, bottom = -1;
+		{
+			const Image::BitmapData data(source, Image::BitmapData::readOnly);
+			for (int y = 0; y < source.getHeight(); y++)
+			{
+				for (int x = 0; x < source.getWidth(); x++)
+				{
+					if (data.getPixelColour(x, y).getAlpha() > 16)
+					{
+						left = jmin(left, x);
+						right = jmax(right, x);
+						top = jmin(top, y);
+						bottom = jmax(bottom, y);
+					}
+				}
+			}
+		}
+		if (right >= left && bottom >= top)
+		{
+			const int width = right - left + 1;
+			const int height = bottom - top + 1;
+			// the square in which the drawn part takes glyph size / button size of the side
+			const int side = roundToInt(std::ceil(jmax(width, height) * (double)TopBarButtonSize() / TopBarGlyphSize()));
+			icon = Image(Image::ARGB, side, side, true);
+			Graphics g(icon);
+			g.drawImage(source, (side - width) / 2, (side - height) / 2, width, height, left, top, width, height);
+		}
+	}
+	icons[imageData] = icon;
+	return icon;
 }
 
 void GuiHelper::KeepSlidersFromScrolling(Component& component)
