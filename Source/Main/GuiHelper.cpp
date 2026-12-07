@@ -61,6 +61,12 @@ public:
 	void FadeIn()
 	{
 		m_topWindow = TopLevelWindow::getActiveTopLevelWindow();
+		if (m_topWindow != nullptr && m_topWindow->getParentComponent() != nullptr)
+		{
+			// a tool window shown inside the main window (ToolWindow::Embedded): the main
+			// window is faded, with the tool windows in it
+			m_topWindow = m_topWindow->getTopLevelComponent();
+		}
 		if (m_topWindow != nullptr && m_topWindow->getNumChildComponents() > 0)
 		{
 			m_topWindow->getChildComponent(0)->setAlpha(0.3);
@@ -79,6 +85,107 @@ private:
 	// the window faded while the dialog is open (it may be deleted before the dialog)
 	Component::SafePointer<Component> m_topWindow;
 };
+
+//==============================================================================
+Component::SafePointer<Component> ToolWindow::m_host;
+
+bool ToolWindow::Embedded()
+{
+#if JUCE_IOS || CONPIANIST_EMBEDDED_TOOL_WINDOWS
+	return true;
+#else
+	return false;
+#endif
+}
+
+void ToolWindow::SetHost(Component* host)
+{
+	m_host = host;
+}
+
+ToolWindow::ToolWindow(const String& title, Colour background) :
+	DocumentWindow(title, background,
+		Embedded() ? (int)DocumentWindow::closeButton : DocumentWindow::minimiseButton | DocumentWindow::closeButton,
+		!Embedded())
+{
+	const bool usingNativeTitleBar = !Embedded() &&
+		((SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
+		 (SystemStats::getOperatingSystemType() & SystemStats::MacOSX));
+	setUsingNativeTitleBar(usingNativeTitleBar);
+	setResizable(false, false);
+	setAlwaysOnTop(true); // on the iPad: above the other parts of the main window
+	if (Embedded())
+	{
+		jassert(m_host != nullptr);
+		setTitleBarHeight(EmbeddedTitleBarHeight);
+		if (m_host != nullptr)
+		{
+			m_host->addChildComponent(this);
+		}
+	}
+}
+
+void ToolWindow::closeButtonPressed()
+{
+	setVisible(false);
+}
+
+void ToolWindow::visibilityChanged()
+{
+	DocumentWindow::visibilityChanged();
+	if (isVisible())
+	{
+		keepInsideHost();
+	}
+}
+
+// The window can be dragged only inside its host: the constrainer of the window keeps
+// the whole window in its parent. (It is set here: the window has no parent, and
+// setResizable may replace the constrainer, while it is constructed.)
+void ToolWindow::parentHierarchyChanged()
+{
+	DocumentWindow::parentHierarchyChanged();
+	if (Embedded() && getParentComponent() != nullptr)
+	{
+		if (ComponentBoundsConstrainer* constrainer = getConstrainer())
+		{
+			constrainer->setMinimumOnscreenAmounts(0xffffff, 0xffffff, 0xffffff, 0xffffff);
+		}
+	}
+}
+
+// Moves the window back into its host if it is outside of it (a position saved for
+// another size of the host, the host has become smaller). A window larger than the
+// host is put to its top left corner: the title bar and the close button can be reached.
+void ToolWindow::keepInsideHost()
+{
+	Component* host = getParentComponent();
+	if (!Embedded() || host == nullptr || host->getWidth() <= 0 || host->getHeight() <= 0)
+	{
+		return;
+	}
+	const int x = jmax(0, jmin(getX(), host->getWidth() - getWidth()));
+	const int y = jmax(0, jmin(getY(), host->getHeight() - getHeight()));
+	if (x != getX() || y != getY())
+	{
+		setTopLeftPosition(x, y);
+	}
+}
+
+void ToolWindow::HostResized()
+{
+	if (!Embedded() || m_host == nullptr)
+	{
+		return;
+	}
+	for (Component* child : m_host->getChildren())
+	{
+		if (ToolWindow* window = dynamic_cast<ToolWindow*>(child))
+		{
+			window->keepInsideHost();
+		}
+	}
+}
 
 void GuiHelper::Final()
 {

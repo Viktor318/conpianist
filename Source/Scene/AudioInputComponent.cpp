@@ -247,28 +247,17 @@ void AudioInputComponent::LogCurrentDevice()
 
 //==============================================================================
 AudioInputWindow::AudioInputWindow(Settings& settings, AudioRecorder& audioRecorder) :
-	DocumentWindow(TRANS("Audio Interface"), BackgroundColour,
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Audio Interface"), BackgroundColour),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	content = new AudioInputComponent(settings, audioRecorder);
 	setContentOwned(content, true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void AudioInputWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // the device is open only while the window is shown
 void AudioInputWindow::visibilityChanged()
 {
-	DocumentWindow::visibilityChanged();
+	ToolWindow::visibilityChanged();
 	if (content != nullptr)
 	{
 		content->SetActive(isVisible());

@@ -281,21 +281,10 @@ void StyleMixerComponent::update()
 //==============================================================================
 
 StyleMixerWindow::StyleMixerWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Accompaniment mixer"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Accompaniment mixer"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new StyleMixerComponent(settings, pianoController), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void StyleMixerWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).

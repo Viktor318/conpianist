@@ -170,21 +170,10 @@ END_JUCER_METADATA
 
 //[EndFile] You can add extra defines here...
 PianoRoomWindow::PianoRoomWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Piano Room"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Piano Room"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new PianoRoomComponent(settings, pianoController), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void PianoRoomWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).

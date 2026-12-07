@@ -25,6 +25,39 @@
 
 struct Voice;
 
+// The base of the tool windows (Recording, Accompaniment, OTS, Balance, Accompaniment
+// mixer, Piano Room, Song Selector, Audio Interface): not modal, they stay open above
+// the main window while the program is used.
+// On the computer they are windows of their own, on top of the main window. On the iPad
+// they are shown inside the main window (Embedded): windows of their own cannot be
+// moved there, and the questions of the program were shown behind them. An embedded
+// window has a title bar high enough for a finger, with a close button only, it is
+// moved by its title bar and it cannot leave the main window.
+class ToolWindow : public DocumentWindow
+{
+public:
+	ToolWindow(const String& title, Colour background);
+
+	static bool Embedded();
+	// The component the embedded tool windows are shown in (the content of the main
+	// window); it has to be set before the first tool window is created.
+	static void SetHost(Component* host);
+	// The host has changed its size (e.g. the iPad was turned): the embedded windows are
+	// moved back into it.
+	static void HostResized();
+
+	void closeButtonPressed() override;
+	void visibilityChanged() override;
+	void parentHierarchyChanged() override;
+
+	static const int EmbeddedTitleBarHeight = 44; // Apple: at least 44 points for a finger
+
+private:
+	void keepInsideHost();
+
+	static Component::SafePointer<Component> m_host;
+};
+
 class GuiHelper
 {
 public:

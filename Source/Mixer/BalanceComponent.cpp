@@ -162,21 +162,10 @@ void BalanceComponent::updateReverbEffectState()
 //==============================================================================
 
 BalanceWindow::BalanceWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Balance"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Balance"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new BalanceComponent(settings, pianoController), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void BalanceWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).

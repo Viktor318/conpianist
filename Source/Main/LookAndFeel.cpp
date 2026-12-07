@@ -20,6 +20,7 @@
  */
 
 #include "LookAndFeel.h"
+#include "GuiHelper.h"
 
 void ::LookAndFeel::drawButtonBackground(Graphics& gr, Button& btn, const Colour& backgroundColour,
 	bool isMouseOverButton, bool isButtonDown)
@@ -201,4 +202,73 @@ auto ::LookAndFeel::createAlertWindowForOptions(const MessageBoxOptions& options
 	});
 #endif
 	return window;
+}
+
+// The title bar JUCE draws is used by the windows that have no title bar of the system.
+// For a tool window shown inside the main window the bar is high (for a finger), and the
+// text JUCE draws would grow with it: the name is drawn in a fixed size, on the left.
+void ::LookAndFeel::drawDocumentWindowTitleBar(DocumentWindow& window, Graphics& g, int w, int h,
+	int titleSpaceX, int titleSpaceW, const Image* icon, bool drawTitleTextOnLeft)
+{
+	if (!ToolWindow::Embedded() || dynamic_cast<ToolWindow*>(&window) == nullptr)
+	{
+		LookAndFeel_V4::drawDocumentWindowTitleBar(window, g, w, h, titleSpaceX, titleSpaceW, icon, drawTitleTextOnLeft);
+		return;
+	}
+	if (w * h == 0)
+	{
+		return;
+	}
+	g.setColour(getCurrentColourScheme().getUIColour(ColourScheme::widgetBackground));
+	g.fillAll();
+	g.setColour(Colours::white.withAlpha(0.25f));
+	g.fillRect(0, h - 1, w, 1);
+	g.setColour(Colours::white);
+	g.setFont(withDefaultMetrics(FontOptions(18.0f, Font::bold)));
+	const int left = jmax(14, titleSpaceX);
+	g.drawText(window.getName(), left, 0, jmax(0, titleSpaceX + titleSpaceW - left), h,
+		Justification::centredLeft, true);
+}
+
+namespace
+{
+	// The close button of the title bars drawn by the program on the iPad.
+	class TitleBarCloseButton : public Button
+	{
+	public:
+		TitleBarCloseButton() : Button("close") {}
+
+		void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+		{
+			if (shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted)
+			{
+				g.fillAll(Colours::white.withAlpha(shouldDrawButtonAsDown ? 0.25f : 0.12f));
+			}
+			const Rectangle<float> cross = getLocalBounds().toFloat().withSizeKeepingCentre(16.0f, 16.0f);
+			g.setColour(Colours::white);
+			g.drawLine(cross.getX(), cross.getY(), cross.getRight(), cross.getBottom(), 2.0f);
+			g.drawLine(cross.getX(), cross.getBottom(), cross.getRight(), cross.getY(), 2.0f);
+		}
+	};
+}
+
+Button* ::LookAndFeel::createDocumentWindowButton(int buttonType)
+{
+	if (ToolWindow::Embedded() && buttonType == DocumentWindow::closeButton)
+	{
+		return new TitleBarCloseButton();
+	}
+	return LookAndFeel_V4::createDocumentWindowButton(buttonType);
+}
+
+void ::LookAndFeel::drawResizableWindowBorder(Graphics& g, int w, int h, const BorderSize<int>& border,
+	ResizableWindow& window)
+{
+	if (ToolWindow::Embedded() && dynamic_cast<ToolWindow*>(&window) != nullptr)
+	{
+		g.setColour(Colours::white.withAlpha(0.35f));
+		g.drawRect(0, 0, w, h, 1);
+		return;
+	}
+	LookAndFeel_V4::drawResizableWindowBorder(g, w, h, border, window);
 }

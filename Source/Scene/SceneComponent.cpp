@@ -312,6 +312,8 @@ SceneComponent::SceneComponent (Settings& settings)
     : settings(settings)
 {
     //[Constructor_pre] You can add your own custom stuff here..
+    // on the iPad the tool windows are shown inside the main window, in this component
+    ToolWindow::SetHost(this);
     //[/Constructor_pre]
 
     topbarPanel.reset (new GroupComponent ("Top Bar",
@@ -752,6 +754,7 @@ void SceneComponent::resized()
     keyboardResizer->setBounds(0, keyboardPanel->getY() - KeyboardResizerHeight / 2, getWidth(), KeyboardResizerHeight);
     keyboardResizer->setVisible(keyboardPanel->isVisible());
     keyboardResizer->toFront(false);
+    ToolWindow::HostResized(); // the tool windows shown inside the main window stay in it
 	// the left panel scrolls if it is lower than its controls need
 	playbackViewport->setBounds(0, 0, playbackPanel->getWidth(), playbackPanel->getHeight());
 	const bool scroll = playbackPanel->getHeight() < PlaybackComponent::MinimumHeight;

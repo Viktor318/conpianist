@@ -1895,26 +1895,15 @@ void RecorderComponent::LevelMeter::paint(Graphics& g)
 //==============================================================================
 
 RecorderWindow::RecorderWindow(Settings& settings, PianoController& pianoController, AudioRecorder& audioRecorder) :
-	DocumentWindow(TRANS("Recording"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Recording"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new RecorderComponent(settings, pianoController, audioRecorder), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
 }
 
 RecorderComponent& RecorderWindow::GetRecorderComponent()
 {
 	return *static_cast<RecorderComponent*>(getContentComponent());
-}
-
-void RecorderWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).

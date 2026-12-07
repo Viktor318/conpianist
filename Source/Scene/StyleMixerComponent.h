@@ -23,6 +23,7 @@
 
 #include "PianoController.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 
 // The content of the Accompaniment mixer window: the eight parts of the accompaniment
 // (style) of the piano, each with on/off, voice name, pan, reverb and volume, and a
@@ -72,11 +73,10 @@ private:
 
 // The Accompaniment mixer window: not modal and always on top, like the Accompaniment
 // window. Closing only hides it.
-class StyleMixerWindow : public DocumentWindow
+class StyleMixerWindow : public ToolWindow
 {
 public:
 	StyleMixerWindow(Settings& settings, PianoController& pianoController);
-	void closeButtonPressed() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).

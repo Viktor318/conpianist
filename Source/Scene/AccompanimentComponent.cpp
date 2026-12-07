@@ -424,12 +424,20 @@ void AccompanimentComponent::ShowOts()
 		if (!otsWindow->RestorePosition())
 		{
 			// next to the Accompaniment window if there is room, otherwise in its middle
-			Component* window = getTopLevelComponent();
-			const Displays::Display* display = Desktop::getInstance().getDisplays()
+			// (shown inside the main window, the Accompaniment window is not the top level
+			// component, and the room is that of the main window)
+			Component* window = findParentComponentOfClass<ToolWindow>();
+			if (window == nullptr)
+			{
+				window = getTopLevelComponent();
+			}
+			Component* host = ToolWindow::Embedded() ? window->getParentComponent() : nullptr;
+			const Displays::Display* display = host ? nullptr : Desktop::getInstance().getDisplays()
 				.getDisplayForRect(window->getScreenBounds());
-			const Rectangle<int> screen = display ? display->userBounds.toNearestInt() : Rectangle<int>();
+			const Rectangle<int> screen = host ? host->getLocalBounds() :
+				display ? display->userBounds.toNearestInt() : Rectangle<int>();
 			const int x = window->getRight() + 8;
-			if (display && x + otsWindow->getWidth() <= screen.getRight())
+			if ((host || display) && x + otsWindow->getWidth() <= screen.getRight())
 			{
 				otsWindow->setTopLeftPosition(x, jmax(screen.getY(), window->getY()));
 			}
@@ -2117,21 +2125,10 @@ void AccompanimentComponent::updateRegistrationButtons()
 //==============================================================================
 
 AccompanimentWindow::AccompanimentWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Accompaniment"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Accompaniment"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new AccompanimentComponent(settings, pianoController), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void AccompanimentWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).

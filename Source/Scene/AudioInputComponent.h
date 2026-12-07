@@ -21,6 +21,7 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 #include "AudioRecorder.h"
 
 // Audio Interface window (Main menu, Tools): the audio input the sound of the piano comes
@@ -72,11 +73,10 @@ private:
 
 // The Audio Interface window: not modal and always on top, like the other windows.
 // Closing only hides it (and closes the device).
-class AudioInputWindow : public DocumentWindow
+class AudioInputWindow : public ToolWindow
 {
 public:
 	AudioInputWindow(Settings& settings, AudioRecorder& audioRecorder);
-	void closeButtonPressed() override;
 	void visibilityChanged() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not

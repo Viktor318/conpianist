@@ -23,6 +23,7 @@
 #include "PianoController.h"
 #include "OneTouchSettings.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 
 // The content of the OTS window: the eight own One Touch Settings of the style of the
 // piano, the buttons that store, delete, save and discard them; the four factory settings
@@ -162,11 +163,10 @@ private:
 
 // The OTS window: not modal and always on top, like the Accompaniment window. Closing
 // only hides it.
-class OtsWindow : public DocumentWindow
+class OtsWindow : public ToolWindow
 {
 public:
 	OtsWindow(Settings& settings, PianoController& pianoController, OneTouchSettings& ots);
-	void closeButtonPressed() override;
 	void visibilityChanged() override;
 	// called when the window is shown or hidden (also by its close button)
 	std::function<void()> onVisibilityChanged;

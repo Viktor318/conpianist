@@ -22,6 +22,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "PianoController.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 #include "AudioRecorder.h"
 
 // The content of the Recording window: records what is played live (see LiveRecorder)
@@ -235,12 +236,11 @@ private:
 // The Recording window: not modal and always on top, so the program can be used (e.g.
 // the virtual keyboard played) while it is open. Closing only hides it: a recording
 // goes on, and the recorded music is kept until the program exits.
-class RecorderWindow : public DocumentWindow
+class RecorderWindow : public ToolWindow
 {
 public:
 	RecorderWindow(Settings& settings, PianoController& pianoController, AudioRecorder& audioRecorder);
 	RecorderComponent& GetRecorderComponent();
-	void closeButtonPressed() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).

@@ -24,6 +24,7 @@
 #include "PrBaseComponent.h"
 #include "PianoController.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 //[/Headers]
 
 
@@ -74,11 +75,10 @@ private:
 //[EndFile] You can add extra defines here...
 // The Piano Room window: not modal and always on top, like the Balance window. Closing
 // only hides it.
-class PianoRoomWindow : public DocumentWindow
+class PianoRoomWindow : public ToolWindow
 {
 public:
 	PianoRoomWindow(Settings& settings, PianoController& pianoController);
-	void closeButtonPressed() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).

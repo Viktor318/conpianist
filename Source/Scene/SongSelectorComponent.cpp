@@ -268,7 +268,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	closeButton.setButtonText(TRANS("Close Window"));
 	closeButton.onClick = [this]()
 		{
-			if (auto* window = findParentComponentOfClass<DocumentWindow>())
+			if (auto* window = findParentComponentOfClass<SongSelectorWindow>())
 			{
 				window->closeButtonPressed();
 			}
@@ -820,22 +820,12 @@ String SongSelectorComponent::getCellTooltip(int rowNumber, int columnId)
 
 //==============================================================================
 SongSelectorWindow::SongSelectorWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Song Selector"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Song Selector"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new SongSelectorComponent(settings, pianoController), true);
-	setResizable(true, !usingNativeTitleBar);
+	setResizable(true, !isUsingNativeTitleBar());
 	setResizeLimits(SongSelectorComponent::MinimumWidth, SongSelectorComponent::MinimumHeight, 10000, 10000);
-	setAlwaysOnTop(true);
-}
-
-void SongSelectorWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position and the size are remembered (saved with the settings when the program exits).

@@ -54,6 +54,16 @@ public:
 		bool ticked, bool isEnabled, bool shouldDrawButtonAsHighlighted,
 		bool shouldDrawButtonAsDown) override;
 
+	// The title bar of a tool window shown inside the main window (iPad, see ToolWindow):
+	// its name on the left in the size of the texts of the program, a line below it.
+	void drawDocumentWindowTitleBar(DocumentWindow&, Graphics&, int w, int h,
+		int titleSpaceX, int titleSpaceW, const Image* icon, bool drawTitleTextOnLeft) override;
+	// Its close button (a white cross, the red one of JUCE is hardly seen on the dark bar)
+	// and its frame (a light line: the window has the colour of the main window).
+	Button* createDocumentWindowButton(int buttonType) override;
+	void drawResizableWindowBorder(Graphics&, int w, int h, const BorderSize<int>& border,
+		ResizableWindow&) override;
+
 	// The message boxes and questions of the program (iPad: above the tool windows).
 	std::unique_ptr<AlertWindow> createAlertWindowForOptions(const MessageBoxOptions&) override;
 };

@@ -885,25 +885,15 @@ void OtsComponent::updateParts()
 //==============================================================================
 
 OtsWindow::OtsWindow(Settings& settings, PianoController& pianoController, OneTouchSettings& ots) :
-	DocumentWindow("OTS", BackgroundColour, DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow("OTS", BackgroundColour),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new OtsComponent(settings, pianoController, ots), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void OtsWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 void OtsWindow::visibilityChanged()
 {
-	DocumentWindow::visibilityChanged();
+	ToolWindow::visibilityChanged();
 	if (onVisibilityChanged)
 	{
 		onVisibilityChanged();
