@@ -99,6 +99,22 @@ bool GuiHelper::TouchUi()
 #endif
 }
 
+void GuiHelper::KeepSlidersFromScrolling(Component& component)
+{
+	if (!TouchUi())
+	{
+		return;
+	}
+	if (dynamic_cast<Slider*>(&component) != nullptr)
+	{
+		component.setViewportIgnoreDragFlag(true);
+	}
+	for (Component* child : component.getChildren())
+	{
+		KeepSlidersFromScrolling(*child);
+	}
+}
+
 //==============================================================================
 void LongPress::Begin(const MouseEvent& event)
 {

@@ -52,6 +52,10 @@ AudioInputComponent::AudioInputComponent(Settings& settings, AudioRecorder& audi
 	// input only: up to two channels (the piano sends stereo), no output, no MIDI
 	selector = std::make_unique<AudioDeviceSelectorComponent>(deviceManager, 1, NumMeters, 0, 0,
 		false, false, true, false);
+	if (GuiHelper::TouchUi())
+	{
+		selector->setItemHeight(GuiHelper::TouchMenuRowHeight); // iPad: for a finger (the window follows its height)
+	}
 	selector->setSize(Width, 200);
 	addAndMakeVisible(selector.get());
 	setSize(Width, selector->getHeight() + MeterAreaHeight);

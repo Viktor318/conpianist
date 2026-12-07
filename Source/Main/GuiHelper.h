@@ -91,6 +91,12 @@ public:
 	static const int TouchScrollBarWidth = 14;
 	static constexpr float TouchDefaultZoom = 1.2f;
 
+	// iPad: an area that can be scrolled (Viewport) is scrolled by dragging it with a
+	// finger, and it would scroll under a slider while the slider is dragged. The sliders
+	// in the component (and in its children) are marked: a drag on them is theirs only.
+	// The area is scrolled by dragging it anywhere else, or by its scroll bar.
+	static void KeepSlidersFromScrolling(Component& component);
+
 	static void ShowDialogAsync(Component* content, const String& title);
 	// Closes (deletes) a dialog shown by ShowDialogAsync that is still open, e.g. when the
 	// program exits: its content may save the settings when it is deleted.

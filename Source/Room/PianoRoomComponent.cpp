@@ -133,6 +133,7 @@ void PianoRoomComponent::AddComponent(PrBaseComponent* comp)
 	std::unique_ptr<PrBaseComponent> ucomp(comp);
     sections.push_back(std::move(ucomp));
     contentPanel->addAndMakeVisible(comp);
+    GuiHelper::KeepSlidersFromScrolling(*comp); // iPad: dragging a slider does not scroll the list
 }
 
 //[/MiscUserCode]

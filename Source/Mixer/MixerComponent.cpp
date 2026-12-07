@@ -67,6 +67,7 @@ MixerComponent::MixerComponent (Settings& settings, PianoController& pianoContro
     	channelPanel->addAndMakeVisible(comp.get());
 		channels.push_back(std::move(comp));
 	}
+	GuiHelper::KeepSlidersFromScrolling(*channelPanel); // iPad: dragging a slider does not scroll the channels
 	channelViewport->setViewedComponent(channelPanel.get(), false);
     //[/UserPreSize]
 

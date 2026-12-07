@@ -448,6 +448,7 @@ SceneComponent::SceneComponent (Settings& settings)
 			return String();
 		};
 	playbackViewport.reset(new Viewport());
+	GuiHelper::KeepSlidersFromScrolling(*playbackComponent); // iPad: dragging a slider does not scroll the panel
 	playbackViewport->setViewedComponent(playbackComponent.get(), false);
 	playbackViewport->setScrollBarsShown(true, false);
 	playbackViewport->setScrollBarThickness(GuiHelper::TouchUi() ? (int)GuiHelper::TouchScrollBarWidth : 8); // iPad: for a finger
