@@ -110,6 +110,13 @@ private:
     const static int LongPressMs = 1000;
     int longPressId = 0;       // identifies the current press; older timers are ignored
     bool longPressDone = false; // the jump was done: the click on release is ignored
+    // iPad (GuiHelper::TouchUi): a touch on the rewind or forward button steps a beat, two
+    // quick touches a measure (see stepByTouch); the first touch of the two is kept here
+    Button* stepTouchButton = nullptr;
+    uint32 stepTouchTime = 0;
+    PianoController::Position stepTouchStart = {1, 1}; // the position before the first touch
+    void stepByTouch(Button* button, bool forward);
+    static const int DoubleTouchMs = 300;
     // Live Play: on the piano's own keyboard parts (Voice tab) or on the Mixer channels
     std::unique_ptr<Label> livePlayLabel;
     std::unique_ptr<ToggleButton> livePianoButton;

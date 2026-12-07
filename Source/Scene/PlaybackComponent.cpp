@@ -610,6 +610,11 @@ void PlaybackComponent::buttonClicked (Button* buttonThatWasClicked)
             longPressDone = false; // held: already jumped to the beginning
             return;
         }
+        if (GuiHelper::TouchUi())
+        {
+            stepByTouch(rewindButton.get(), false);
+            return;
+        }
         pianoController.SetPosition({pianoController.GetPosition().measure -
         	(ModifierKeys::getCurrentModifiers().isShiftDown() ? 0 : 1),
         	(ModifierKeys::getCurrentModifiers().isShiftDown() ? pianoController.GetPosition().beat - 1 : 1)});
@@ -621,6 +626,11 @@ void PlaybackComponent::buttonClicked (Button* buttonThatWasClicked)
         if (longPressDone)
         {
             longPressDone = false; // held: already jumped to the end
+            return;
+        }
+        if (GuiHelper::TouchUi())
+        {
+            stepByTouch(forwardButton.get(), true);
             return;
         }
         const PianoController::Position position = pianoController.GetPosition();
@@ -1010,6 +1020,30 @@ void PlaybackComponent::jumpToSongEdge(bool end)
 
 // The last measure of the song that can be played (see PianoController::GetLastMeasure):
 // with a score, its last measure.
+// iPad: there is no Shift for the step by beats. A touch steps a beat, at once (it does
+// not wait for a second touch); a second touch on the same button within DoubleTouchMs
+// makes it a jump by measures, counted from the position before the first touch: back
+// to the beginning of the measure (from its first beat: to the previous measure),
+// forward to the next measure (not past the last one). A third quick touch begins anew.
+void PlaybackComponent::stepByTouch(Button* button, bool forward)
+{
+	const uint32 now = Time::getMillisecondCounter();
+	if (button == stepTouchButton && now - stepTouchTime <= (uint32)DoubleTouchMs)
+	{
+		stepTouchButton = nullptr;
+		const PianoController::Position start = stepTouchStart;
+		const int measure = forward ? std::min(start.measure + 1, std::max(lastMeasure(), start.measure)) :
+			start.beat > 1 ? start.measure : start.measure - 1;
+		pianoController.SetPosition({measure, 1});
+		return;
+	}
+	const PianoController::Position position = pianoController.GetPosition();
+	stepTouchButton = button;
+	stepTouchTime = now;
+	stepTouchStart = position;
+	pianoController.SetPosition({position.measure, position.beat + (forward ? 1 : -1)});
+}
+
 int PlaybackComponent::lastMeasure()
 {
 	return pianoController.GetLastMeasure();
