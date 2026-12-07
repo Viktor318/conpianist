@@ -75,6 +75,146 @@ public:
 	}
 };
 
+// The "?" button of the top bar (iPad): a question mark in a circle; orange while the
+// help mode is on.
+class HelpButton : public Button
+{
+public:
+	HelpButton() : Button("Help Button") {}
+
+	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+	{
+		const Rectangle<float> circle = getLocalBounds().toFloat().withSizeKeepingCentre(24.0f, 24.0f);
+		const bool on = getToggleState();
+		if (on)
+		{
+			g.setColour(Colour(0xFFEE6C0A));
+			g.fillEllipse(circle);
+		}
+		else
+		{
+			g.setColour(Colours::white.withAlpha(shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted ? 0.75f : 1.0f));
+			g.drawEllipse(circle.reduced(1.0f), 2.0f);
+		}
+		g.setColour(on ? Colours::black : Colours::white);
+		g.setFont(Font(FontOptions(18.0f, Font::bold)));
+		g.drawText("?", circle, Justification::centred);
+	}
+};
+
+// The help mode (iPad): it covers the whole main window, with the tool windows shown in
+// it, and takes every touch, so nothing below it is pressed. The touched control (or
+// the nearest parent of it that has a tooltip) is framed, and its tooltip is shown in a
+// bubble beside it. Only the "?" button stays free: it switches the mode off.
+class HelpOverlay : public Component
+{
+public:
+	HelpOverlay(Component& host, Component& freeButton) : host(host), freeButton(freeButton)
+	{
+		setAlwaysOnTop(true);
+	}
+
+	bool hitTest(int x, int y) override
+	{
+		return !host.getLocalArea(&freeButton, freeButton.getLocalBounds()).contains(x, y);
+	}
+
+	void mouseDown(const MouseEvent& event) override
+	{
+		target = nullptr;
+		text.clear();
+		for (Component* c = componentAt(host, event.getEventRelativeTo(&host).getPosition()); c != nullptr && c != &host;
+			c = c->getParentComponent())
+		{
+			if (TooltipClient* client = dynamic_cast<TooltipClient*>(c))
+			{
+				const String tip = client->getTooltip();
+				if (tip.isNotEmpty())
+				{
+					target = c;
+					text = tip;
+					break;
+				}
+			}
+		}
+		repaint();
+	}
+
+	void paint(Graphics& g) override
+	{
+		if (target == nullptr || text.isEmpty())
+		{
+			return;
+		}
+		const Rectangle<int> frame = getLocalArea(target.getComponent(), target->getLocalBounds()).expanded(2);
+		g.setColour(Colour(0xFFEE6C0A));
+		g.drawRect(frame, 2);
+
+		AttributedString string;
+		string.setJustification(Justification::centredLeft);
+		string.append(text, Font(FontOptions(15.0f)), Colours::white);
+		TextLayout layout;
+		layout.createLayout(string, (float)BubbleTextWidth);
+		const int width = roundToInt(std::ceil(layout.getWidth())) + 2 * BubblePadding;
+		const int height = roundToInt(std::ceil(layout.getHeight())) + 2 * BubblePadding;
+
+		// beside the control: on its right, else on its left, else below it, else above it;
+		// always inside the window
+		const Rectangle<int> area = getLocalBounds().reduced(6);
+		Rectangle<int> bubble(frame.getRight() + BubbleGap, frame.getCentreY() - height / 2, width, height);
+		if (bubble.getRight() > area.getRight())
+		{
+			bubble.setX(frame.getX() - BubbleGap - width);
+		}
+		if (bubble.getX() < area.getX())
+		{
+			bubble.setPosition(frame.getCentreX() - width / 2, frame.getBottom() + BubbleGap);
+			if (bubble.getBottom() > area.getBottom())
+			{
+				bubble.setY(frame.getY() - BubbleGap - height);
+			}
+		}
+		bubble = bubble.constrainedWithin(area);
+
+		g.setColour(Colour(0xFF1B2327));
+		g.fillRoundedRectangle(bubble.toFloat(), 6.0f);
+		g.setColour(Colour(0xFFEE6C0A));
+		g.drawRoundedRectangle(bubble.toFloat().reduced(0.75f), 6.0f, 1.5f);
+		layout.draw(g, bubble.reduced(BubblePadding).toFloat());
+	}
+
+private:
+	// The deepest visible component at the point (in the coordinates of the parent) that
+	// would take a click there; this overlay is left out.
+	Component* componentAt(Component& parent, juce::Point<int> point)
+	{
+		for (int i = parent.getNumChildComponents(); --i >= 0;)
+		{
+			Component* child = parent.getChildComponent(i);
+			if (child == this || !child->isVisible() || !child->getBounds().contains(point))
+			{
+				continue;
+			}
+			const juce::Point<int> local = point - child->getPosition();
+			if (child->hitTest(local.x, local.y))
+			{
+				Component* inner = componentAt(*child, local);
+				return inner != nullptr ? inner : child;
+			}
+		}
+		return nullptr;
+	}
+
+	static const int BubbleTextWidth = 300;
+	static const int BubblePadding = 12;
+	static const int BubbleGap = 10;
+
+	Component& host;
+	Component& freeButton;
+	Component::SafePointer<Component> target;
+	String text;
+};
+
 // A thin bar on the upper edge of the virtual keyboard: dragging it with the mouse
 // changes the height of the keyboard, a double click restores the default height.
 class KeyboardResizer : public Component
@@ -515,6 +655,14 @@ SceneComponent::SceneComponent (Settings& settings)
 		Image(), 1.000f, Colour(0x00000000));
 	pianoRoomButton->onClick = [this]() { showPianoRoom(); };
 	pianoRoomButton->setBounds(getWidth() - 150 - 32, 8, 32, 28);
+	if (GuiHelper::TouchUi())
+	{
+		// iPad: the help mode, in the place of the tooltips (the rightmost button)
+		helpButton.reset(new HelpButton());
+		addAndMakeVisible(helpButton.get());
+		helpButton->setTooltip(TRANS("Help mode: touch a control to see what it does"));
+		helpButton->onClick = [this]() { setHelpMode(helpOverlay == nullptr); };
+	}
 	// the folders of the own OTS files of the styles (see OneTouchSettings)
 	OneTouchSettings::CreateFolders(settings.GetLastStateFile().getSiblingFile("OTS"));
 	// the keyboard shortcuts of the Accompaniment window work in every window (see
@@ -627,6 +775,8 @@ SceneComponent::~SceneComponent()
     styleMixerButton = nullptr;
     accompanimentButton = nullptr;
     otsButton = nullptr;
+    helpOverlay = nullptr;
+    helpButton = nullptr;
     pianoRoomButton = nullptr;
     recorderButton = nullptr;
     songSelectorButton = nullptr;
@@ -749,7 +899,7 @@ void SceneComponent::resized()
         {
             // iPad: the buttons of the top bar are larger and farther from each other,
             // for a finger (40 x 36, 6 between them; on the computer 32 x 28, 3)
-            Button* const icons[] = {zoomInButton.get(), zoomOutButton.get(), muteButton.get(), keyboardButton.get(),
+            Button* const icons[] = {helpButton.get(), zoomInButton.get(), zoomOutButton.get(), muteButton.get(), keyboardButton.get(),
                 pianoRoomButton.get(), balanceButton.get(), styleMixerButton.get(), otsButton.get(),
                 accompanimentButton.get(), recorderButton.get(), songSelectorButton.get()};
             int x = getWidth() - 10 - 40;
@@ -760,6 +910,10 @@ void SceneComponent::resized()
             }
             menuButton->setBounds(6, 4, 40, 36);
             statusLabel->setBounds(54, 11, 234, 24);
+        }
+        if (helpOverlay)
+        {
+            helpOverlay->setBounds(getLocalBounds());
         }
     }
     // the height of the virtual keyboard can be changed by the user
@@ -1888,6 +2042,26 @@ int SceneComponent::getMaxKeyboardHeight() const
 		maxHeight = std::min(maxHeight, getHeight() - 44 - PlaybackComponent::GetMinimumHeight());
 	}
 	return std::max(DefaultKeyboardHeight, maxHeight);
+}
+
+void SceneComponent::setHelpMode(bool on)
+{
+	if (helpButton == nullptr)
+	{
+		return;
+	}
+	helpButton->setToggleState(on, dontSendNotification);
+	if (on && helpOverlay == nullptr)
+	{
+		helpOverlay.reset(new HelpOverlay(*this, *helpButton));
+		addAndMakeVisible(helpOverlay.get());
+		helpOverlay->setBounds(getLocalBounds());
+		helpOverlay->toFront(false); // above the tool windows shown in the main window
+	}
+	else if (!on)
+	{
+		helpOverlay = nullptr;
+	}
 }
 
 int SceneComponent::getKeyboardHeight() const

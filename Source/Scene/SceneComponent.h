@@ -196,6 +196,12 @@ private:
     std::unique_ptr<TopBarButton> otsButton;
     std::unique_ptr<TopBarButton> styleMixerButton;
     std::unique_ptr<ImageButton> pianoRoomButton;
+    // iPad (GuiHelper::TouchUi): the tooltips do not appear there (no mouse to hover with).
+    // The "?" button of the top bar switches the help mode: a touched control shows its
+    // tooltip in a bubble beside it, and does nothing else (see HelpOverlay).
+    std::unique_ptr<Button> helpButton;
+    std::unique_ptr<Component> helpOverlay;
+    void setHelpMode(bool on);
 	std::unique_ptr<LocalMidiConnector> localMidiConnector;
 	std::unique_ptr<RtpMidiConnector> rtpMidiConnector;
 	MidiConnector* midiConnector = nullptr;

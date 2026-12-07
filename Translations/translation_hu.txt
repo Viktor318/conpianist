@@ -113,6 +113,7 @@ countries: hu
 "Octave Shift" = "Oktáveltolás"
 "OCTAVE" = "OKTÁV"
 "Piano Room" = "Piano Room"
+"Help mode: touch a control to see what it does" = "Súgó mód: érints meg egy vezérlőt a leírásáért"
 
 // --- Keverő és hangerőegyensúly ---
 "Ch." = "Csat."
