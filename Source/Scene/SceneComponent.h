@@ -238,6 +238,14 @@ private:
 	const static int PianoMissingDelayUsbNoPortMs = 500;
 	const static int PianoMissingDelayUsbMs = 1500;
 	const static int PianoMissingDelayNetworkMs = 5000;
+	// After this time without the piano the status says "The piano is not available"
+	// (no more "Looking for the instrument..."): soon if the piano's port is not there (it is
+	// known at once), later if the port is there but the piano does not answer. The piano is
+	// still looked for in the background, and it is connected when it appears.
+	const static int PianoUnavailableNoPortMs = 3000;
+	const static int PianoUnavailableMs = 15000;
+	bool searchPortThere = false; // the piano's port was there at the last look
+	Time searchSince;             // the search began, or the port appeared or disappeared (0: connected)
 	// a song could not be uploaded over USB: the piano's player is not offered until the
 	// connection is set up again
 	bool usbUploadFailed = false;

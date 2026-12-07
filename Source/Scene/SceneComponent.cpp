@@ -1258,14 +1258,31 @@ void SceneComponent::checkConnection()
 	checkPianoAvailability(curTime);
 	restoreSongInPiano(curTime);
 
+	if (pianoController.IsConnected())
+	{
+		searchSince = Time(); // (the next search begins when the connection is lost)
+	}
 	if (!pianoController.IsConnected())
 	{
 		String prefix = midiConnector->IsConnected() ? TRANS("Connecting to the instrument") : TRANS("Looking for the instrument");
+		// the time of the search is counted anew when the piano's port appears or disappears
+		// (plugged in: "Connecting..." is shown again while the piano is being connected)
+		const bool portThere = networkConnection || midiConnector->IsConnected();
+		if (searchSince.toMilliseconds() == 0 || portThere != searchPortThere)
+		{
+			searchPortThere = portThere;
+			searchSince = curTime;
+		}
 		String status = statusLabel->getText();
 		if (pianoController.IsMidiDevicePlayback())
 		{
 			// playing on the MIDI device; the piano is still looked for in the background
 			status = TRANS("MIDI device: NAME").replace("NAME", midiDevice.GetOutputName());
+		}
+		else if ((curTime - searchSince).inMilliseconds() >= (portThere ? PianoUnavailableMs : PianoUnavailableNoPortMs))
+		{
+			// not found for a while: said plainly, without the running dots (see PianoUnavailableMs)
+			status = TRANS("The piano is not available");
 		}
 		else if (status.startsWith(prefix) && status.length() < prefix.length() + 10)
 		{
@@ -1675,7 +1692,7 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 		loadLastSong();
 		updateSettingsState();
 	}
-	else if (!noMidiOutMessageShown)
+	else if (!noMidiOutMessageShown && !GuiHelper::TouchUi()) // (iPad: there is no MIDI Out to choose)
 	{
 		noMidiOutMessageShown = true;
 		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",

@@ -25,6 +25,7 @@ countries: hu
 "Virtual Keyboard" = "Virtuális billentyűzet"
 "Balance" = "Hangerőegyensúly"
 "Looking for the instrument" = "A hangszer keresése"
+"The piano is not available" = "A zongora nem elérhető"
 "Connecting to the instrument" = "Csatlakozás a hangszerhez"
 "Exchanging NUMBER messages" = "Üzenetcsere: NUMBER üzenet"
 "Connected (USB)" = "Csatlakozva (USB)"
