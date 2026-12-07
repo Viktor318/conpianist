@@ -744,6 +744,22 @@ void SceneComponent::resized()
         otsButton->setBounds(getWidth() - 255 - 32, 8, 32, 28);
         styleMixerButton->setBounds(getWidth() - 220 - 32, 8, 32, 28);
         pianoRoomButton->setBounds(getWidth() - 150 - 32, 8, 32, 28);
+        if (GuiHelper::TouchUi())
+        {
+            // iPad: the buttons of the top bar are larger and farther from each other,
+            // for a finger (40 x 36, 6 between them; on the computer 32 x 28, 3)
+            Button* const icons[] = {zoomInButton.get(), zoomOutButton.get(), muteButton.get(), keyboardButton.get(),
+                pianoRoomButton.get(), balanceButton.get(), styleMixerButton.get(), otsButton.get(),
+                accompanimentButton.get(), recorderButton.get(), songSelectorButton.get()};
+            int x = getWidth() - 10 - 40;
+            for (Button* icon : icons)
+            {
+                icon->setBounds(x, 4, 40, 36);
+                x -= 46;
+            }
+            menuButton->setBounds(6, 4, 40, 36);
+            statusLabel->setBounds(54, 11, 234, 24);
+        }
     }
     // the height of the virtual keyboard can be changed by the user
     const int keyboardHeight = getKeyboardHeight();
@@ -751,15 +767,15 @@ void SceneComponent::resized()
     const int contentHeight = getHeight() - 44 - (keyboardPanel->isVisible() ? keyboardHeight : 0);
     playbackPanel->setBounds(playbackPanel->getX(), playbackPanel->getY(), playbackPanel->getWidth(), contentHeight);
     largeContentPanel->setBounds(largeContentPanel->getX(), largeContentPanel->getY(), largeContentPanel->getWidth(), contentHeight);
-    keyboardResizer->setBounds(0, keyboardPanel->getY() - KeyboardResizerHeight / 2, getWidth(), KeyboardResizerHeight);
+    keyboardResizer->setBounds(0, keyboardPanel->getY() - GetKeyboardResizerHeight() / 2, getWidth(), GetKeyboardResizerHeight());
     keyboardResizer->setVisible(keyboardPanel->isVisible());
     keyboardResizer->toFront(false);
     ToolWindow::HostResized(); // the tool windows shown inside the main window stay in it
 	// the left panel scrolls if it is lower than its controls need
 	playbackViewport->setBounds(0, 0, playbackPanel->getWidth(), playbackPanel->getHeight());
-	const bool scroll = playbackPanel->getHeight() < PlaybackComponent::MinimumHeight;
+	const bool scroll = playbackPanel->getHeight() < PlaybackComponent::GetMinimumHeight();
 	playbackComponent->setSize(playbackPanel->getWidth() - (scroll ? playbackViewport->getScrollBarThickness() : 0),
-		jmax(playbackPanel->getHeight(), (int)PlaybackComponent::MinimumHeight));
+		jmax(playbackPanel->getHeight(), PlaybackComponent::GetMinimumHeight()));
     keyboardComponent->setBounds(0, 0, keyboardPanel->getWidth(), keyboardPanel->getHeight());
 
 	if (voiceComponent->isVisible())
@@ -1863,7 +1879,14 @@ int SceneComponent::getMaxKeyboardHeight() const
 	const int DefaultKeyWidth = 16; // as in KeyboardComponent
 	const int NumWhiteKeys = 52;
 	const int fullWidthHeight = DefaultKeyboardHeight * getWidth() / (DefaultKeyWidth * NumWhiteKeys);
-	return std::max(DefaultKeyboardHeight, std::min(fullWidthHeight, getHeight() / 2));
+	int maxHeight = std::min(fullWidthHeight, getHeight() / 2);
+	if (GuiHelper::TouchUi())
+	{
+		// iPad: and only as high as the whole left panel still fits above it (it does not
+		// have to be scrolled); 44: the top bar
+		maxHeight = std::min(maxHeight, getHeight() - 44 - PlaybackComponent::GetMinimumHeight());
+	}
+	return std::max(DefaultKeyboardHeight, maxHeight);
 }
 
 int SceneComponent::getKeyboardHeight() const

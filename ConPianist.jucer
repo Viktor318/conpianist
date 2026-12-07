@@ -298,7 +298,9 @@
         <MODULEPATH id="juce_audio_processors_headless" path="../../JUCE/modules"/>
       </MODULEPATHS>
     </XCODE_MAC>
-    <XCODE_IPHONE targetFolder="Builds/iOS" externalLibraries="freetype" extraCompilerFlags="-I../../../ExternalLibraries/include -I../../Library/pdfium/include"
+    <XCODE_IPHONE targetFolder="Builds/iOS" iPhoneScreenOrientation="UIInterfaceOrientationLandscapeLeft,UIInterfaceOrientationLandscapeRight"
+                  iPadScreenOrientation="UIInterfaceOrientationLandscapeLeft,UIInterfaceOrientationLandscapeRight"
+                  externalLibraries="freetype" extraCompilerFlags="-I../../../ExternalLibraries/include -I../../Library/pdfium/include"
                   extraDefs="CONPIANIST_PDFIUM=1" frameworkSearchPaths="../../Library/pdfium/ios-arm64"
                   extraCustomFrameworks="../../Library/pdfium/ios-arm64/pdfium.framework"
                   postbuildCommand="# PDFium (Library/pdfium): the framework is copied into the app here, because the signing&#10;# step that Projucer adds for Embedded Frameworks expects the macOS folder layout (Versions)&#10;set -e&#10;FRAMEWORKS=&quot;${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}&quot;&#10;mkdir -p &quot;$FRAMEWORKS&quot;&#10;rm -rf &quot;$FRAMEWORKS/pdfium.framework&quot;&#10;cp -R &quot;${SRCROOT}/../../Library/pdfium/ios-arm64/pdfium.framework&quot; &quot;$FRAMEWORKS/&quot;&#10;if [ -n &quot;${EXPANDED_CODE_SIGN_IDENTITY:-}&quot; ]; then&#10;  codesign --force --sign &quot;$EXPANDED_CODE_SIGN_IDENTITY&quot; --preserve-metadata=identifier,entitlements,flags &quot;$FRAMEWORKS/pdfium.framework&quot;&#10;fi"

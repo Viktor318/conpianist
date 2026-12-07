@@ -524,6 +524,29 @@ void PlaybackComponent::resized()
     livePlayLabel->setBounds (8, liveTop, 136, 24);
     livePianoButton->setBounds (10, liveTop + 24, 268, 24);
     liveMixerButton->setBounds (10, liveTop + 48, 268, 24);
+    if (GuiHelper::TouchUi())
+    {
+        // iPad: the buttons and rows are larger, for a finger. They grow into the empty
+        // room around them, only the panel becomes higher by the rows of the Live Play
+        // (GetMinimumHeight). The own player on a MIDI device is not shown: there is no
+        // other MIDI device than the piano (the two other rows have its room).
+        chooseSongButton->setBounds (getWidth() - 8 - 36, 10, 36, 36);
+        songLabel->setBounds (12, 8, getWidth() - 12 - 48, 41);
+        for (Button* button : {(Button*)rewindButton.get(), (Button*)playButton.get(), (Button*)forwardButton.get(),
+            (Button*)loopButton.get(), (Button*)guideButton.get(), (Button*)lightsButton.get()})
+        {
+            button->setBounds (button->getX(), playbackTop + 56, button->getWidth(), 36);
+        }
+        for (Button* button : {(Button*)backingPartButton.get(), (Button*)leftPartButton.get(), (Button*)rightPartButton.get()})
+        {
+            button->setBounds (button->getX(), playbackTop + 139, button->getWidth(), 34);
+        }
+        networkPlaybackButton->setBounds (10, playbackTop + 206, 268, 34);
+        usbPlaybackButton->setBounds (10, playbackTop + 244, 268, 34);
+        midiDevicePlaybackButton->setVisible (false);
+        livePianoButton->setBounds (10, liveTop + 24, 268, 34);
+        liveMixerButton->setBounds (10, liveTop + 62, 268, 34);
+    }
     //[/UserResized]
 }
 

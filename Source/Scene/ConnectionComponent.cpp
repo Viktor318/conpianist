@@ -118,6 +118,16 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 
     //[Constructor] You can add your own custom stuff here..
     setSize (400, 210);
+    if (GuiHelper::TouchUi())
+    {
+        // iPad: only the piano is connected, there is no other MIDI device: MIDI In 2 and
+        // MIDI Out are not shown (their values are kept, "none")
+        midiIn2ComboBox->setVisible (false);
+        midiOutComboBox->setVisible (false);
+        midiIn2Label->setVisible (false);
+        midiOutLabel->setVisible (false);
+        setSize (400, 130);
+    }
     //[/Constructor]
 }
 

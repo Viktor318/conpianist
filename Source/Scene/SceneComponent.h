@@ -21,6 +21,7 @@
 
 //[Headers]     -- You can add your own extra header files here --
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "GuiHelper.h"
 #include "PianoController.h"
 #include "PlaybackComponent.h"
 #include "VoiceComponent.h"
@@ -209,6 +210,8 @@ private:
 	const static int ResetConnectingInterval = 15; // seconds
 	const static int DefaultKeyboardHeight = 67;
 	const static int KeyboardResizerHeight = 7;
+	// (iPad: thicker, so that a finger can take it)
+	static int GetKeyboardResizerHeight() { return GuiHelper::TouchUi() ? 16 : KeyboardResizerHeight; }
 	std::unique_ptr<Component> keyboardResizer;
 	// MIDI device (MIDI Out, MIDI In 2): used for playback when the piano is not
 	// available for this time (USB / network connection), or when chosen by the user

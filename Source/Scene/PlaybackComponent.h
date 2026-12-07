@@ -21,6 +21,7 @@
 
 //[Headers]     -- You can add your own extra header files here --
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "GuiHelper.h"
 #include "PianoController.h"
 #include "Settings.h"
 //[/Headers]
@@ -49,6 +50,8 @@ public:
     //[UserMethods]     -- You can add your own custom methods in this section.
     // the height needed for all controls (the left panel scrolls if it is lower)
     const static int MinimumHeight = 648;
+    // (iPad: the rows of the Live Play are higher, for a finger, see resized)
+    static int GetMinimumHeight() { return GuiHelper::TouchUi() ? MinimumHeight + 24 : MinimumHeight; }
     // Opens the Song Selector (onChooseSong); without it, the file dialog.
     void chooseSong();
     // The file dialog for a MIDI file (also from the Song Selector).
