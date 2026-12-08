@@ -25,18 +25,20 @@
 struct tsf;
 
 // The built-in synthesizer of the program: plays MIDI messages with the sounds of a
-// SoundFont file (.sf2, .sf3), with the TinySoundFont library (Library/TinySoundFont).
-// It is a MIDI output like a MIDI device (see MidiDeviceConnector): 16 channels, channel
-// 10 is the drums.
+// SoundFont file (.sf2, .sf3), with the TinySoundFont2 library (Library/TinySoundFont: a
+// continuation of TinySoundFont with the whole of SoundFont 2.01, see its
+// TECHNICAL_DETAILS.md). It is a MIDI output like a MIDI device (see
+// MidiDeviceConnector): 16 channels, channel 10 is the drums.
 //
 // The messages may come from any thread (Send); they are played by the audio thread, at
 // the time they were sent (one block later, so their distance is kept inside a block
 // too). The library itself is used by one thread at a time: by the audio thread, or by
 // the thread that holds the lock (loading a SoundFont, a change of the sample rate).
 //
-// What the library does not know: the reverb and chorus sends of the channels (CC 91,
-// 93), the modulation wheel, the modulators of the SoundFont. Instead of the reverb
-// sends there is one reverb for all channels, of a fixed amount (Reverb of JUCE).
+// The library has the reverb and the chorus (by the sends of the channels, CC 91 and 93),
+// the modulators of the SoundFont, the pedals (sustain, sostenuto, soft) and the
+// controllers of General MIDI 1; not GM2, GS and XG. A channel has some reverb by
+// default (DefaultReverbSend), so what sets none is not dry.
 class SoundFontSynth : public AudioIODeviceCallback, private Thread
 {
 public:
@@ -48,8 +50,8 @@ public:
 	// The voices are set aside in advance (nothing is allocated while playing); a note
 	// that would need more is not played.
 	static const int MaxVoices = 256;
-	static constexpr float GainDb = -9.0f;           // room for many voices at once
-	static constexpr float ReverbLevel = 0.12f;      // of the one reverb of all channels
+	static constexpr float GainDb = -5.0f;           // room for many voices at once
+	static const int DefaultReverbSend = 40;         // CC 91 of a channel that set none (as GM2 and XG do)
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
 	// and plays with it from then on; the programs and the controllers of the channels
@@ -120,9 +122,7 @@ private:
 	MidiMessageCollector m_collector;  // the messages sent, with their times
 	MidiBuffer m_blockMessages;
 	HeapBlock<float> m_interleaved;    // a block of the library (left, right, left, ...)
-	HeapBlock<float> m_wet[2];         // the same for the reverb
 	int m_bufferSamples = 0;
-	Reverb m_reverb;
 	Listener* m_listener = nullptr;    // guarded by m_listenerLock
 	SpinLock m_listenerLock;           // held by the audio thread only while the listener is called
 	HeapBlock<float> m_tap[2];         // the block for the listener when the output has not two channels

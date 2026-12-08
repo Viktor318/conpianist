@@ -36,13 +36,6 @@ void SoundFontSynth::ChannelState::Reset()
 
 SoundFontSynth::SoundFontSynth() : Thread("SoundFont loader")
 {
-	Reverb::Parameters parameters;
-	parameters.roomSize = 0.55f;
-	parameters.damping = 0.5f;
-	parameters.width = 1.0f;
-	parameters.wetLevel = 1.0f; // (the level is set where the reverb is added to the sound)
-	parameters.dryLevel = 0.0f;
-	m_reverb.setParameters(parameters);
 	Prepare(m_sampleRate, 512);
 }
 
@@ -154,8 +147,6 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 	m_sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 	m_bufferSamples = jmax(blockSize, 64);
 	m_interleaved.allocate((size_t)m_bufferSamples * 2, true);
-	m_wet[0].allocate((size_t)m_bufferSamples, true);
-	m_wet[1].allocate((size_t)m_bufferSamples, true);
 	{
 		const SpinLock::ScopedLockType listenerLock(m_listenerLock);
 		m_tap[0].allocate((size_t)m_bufferSamples, true);
@@ -163,8 +154,6 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 	}
 	m_collector.reset(m_sampleRate);
 	m_blockMessages.ensureSize(4096);
-	m_reverb.setSampleRate(m_sampleRate);
-	m_reverb.reset();
 	if (m_synth != nullptr)
 	{
 		// (the voices sounding are of the old rate: they are stopped)
@@ -277,13 +266,19 @@ void SoundFontSynth::remember(const MidiMessage& message)
 		const int number = message.getControllerNumber();
 		if (number == 121)
 		{
-			// Reset All Controllers: the program stays
-			const int program = channel.program;
-			channel.Reset();
-			channel.program = program;
+			// Reset All Controllers (as the library does it, by RP-015): the program, the
+			// bank, the volume, the pan, the effect sends, the sound controllers and what
+			// was set by RPN stay; the wheels, the expression and the pedals are reset
+			for (int reset : {1, 2, 4, 11, 64, 65, 66, 67, 68, 69, 98, 99, 100, 101})
+			{
+				channel.controllers[reset] = -1;
+			}
+			channel.pitchWheel = 8192;
 		}
-		else if (number != 120 && number != 123 && number != 64)
+		else if (number < 120 && number != 64 && number != 66 && number != 67 && number != 69 && number != 96 && number != 97)
 		{
+			// (not the channel mode messages, the pedals that are down for a while only,
+			// and the steps of a value)
 			channel.controllers[number] = message.getControllerValue();
 		}
 	}
@@ -296,13 +291,13 @@ void SoundFontSynth::remember(const MidiMessage& message)
 void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
 {
 	// in the order that gives the same result as the messages gave: the bank before the
-	// program, the number of a registered parameter before its value
-	static const int order[] = {0, 32, 101, 100, 6, 38, 7, 39, 10, 42, 11, 43};
+	// program, the number of a registered parameter before its value; then the rest
+	static const int first[] = {0, 32, 101, 100, 6, 38};
 	for (int ch = 0; ch < NumChannels; ch++)
 	{
 		const ChannelState& channel = channels[ch];
 		tsf_channel_midi_control(synth, ch, 121, 0);
-		for (int number : order)
+		for (int number : first)
 		{
 			if (channel.controllers[number] >= 0)
 			{
@@ -311,6 +306,19 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
 			if (number == 32)
 			{
 				tsf_channel_set_presetnumber(synth, ch, channel.program, ch == DrumChannel);
+			}
+		}
+		for (int number = 1; number < 120; number++)
+		{
+			if (number == 6 || number == 32 || number == 38 || (number >= 98 && number <= 101))
+			{
+				continue; // (sent above; a non-registered parameter cannot be sent again: its value is not known)
+			}
+			const int value = channel.controllers[number] >= 0 ? channel.controllers[number] :
+				number == 91 ? DefaultReverbSend : -1;
+			if (value >= 0)
+			{
+				tsf_channel_midi_control(synth, ch, number, value);
 			}
 		}
 		tsf_channel_set_pitchwheel(synth, ch, channel.pitchWheel);
@@ -361,20 +369,14 @@ void SoundFontSynth::renderPart(float* const* output, int numOutputChannels, int
 	{
 		const int part = jmin(count, m_bufferSamples);
 		tsf_render_float(m_synth, m_interleaved, part, 0);
-		for (int i = 0; i < part; i++)
-		{
-			m_wet[0][i] = m_interleaved[i * 2];
-			m_wet[1][i] = m_interleaved[i * 2 + 1];
-		}
-		m_reverb.processStereo(m_wet[0], m_wet[1], part);
 		if (numOutputChannels >= 2)
 		{
 			float* left = output[0] + start;
 			float* right = output[1] + start;
 			for (int i = 0; i < part; i++)
 			{
-				left[i] = m_interleaved[i * 2] + ReverbLevel * m_wet[0][i];
-				right[i] = m_interleaved[i * 2 + 1] + ReverbLevel * m_wet[1][i];
+				left[i] = m_interleaved[i * 2];
+				right[i] = m_interleaved[i * 2 + 1];
 			}
 		}
 		else if (numOutputChannels == 1)
@@ -382,8 +384,7 @@ void SoundFontSynth::renderPart(float* const* output, int numOutputChannels, int
 			float* mono = output[0] + start;
 			for (int i = 0; i < part; i++)
 			{
-				mono[i] = 0.5f * (m_interleaved[i * 2] + m_interleaved[i * 2 + 1] +
-					ReverbLevel * (m_wet[0][i] + m_wet[1][i]));
+				mono[i] = 0.5f * (m_interleaved[i * 2] + m_interleaved[i * 2 + 1]);
 			}
 		}
 		start += part;

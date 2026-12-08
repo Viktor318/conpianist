@@ -56,7 +56,7 @@ A ConPianist forráskódja a következő könyvtárakat tartalmazza:
 - [Lomse](https://github.com/lenmus/lomse) a kották megjelenítéséhez;
 - [PDFium](https://pdfium.googlesource.com/pdfium/) a PDF-kották megjelenítéséhez (a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) kész fordításaival, Windowson és iOS-en);
 - [Arduino AppleMIDI Library](https://github.com/lathoub/Arduino-AppleMIDI-Library) a zongorával való hálózati kommunikációhoz;
-- [TinySoundFont](https://github.com/schellingb/TinySoundFont) és [stb_vorbis](https://github.com/nothings/stb) a beépített szintetizátorhoz (iPad).
+- [TinySoundFont2](https://github.com/anzz1/TinySoundFont2) (a [TinySoundFont](https://github.com/schellingb/TinySoundFont) folytatása) és [stb_vorbis](https://github.com/nothings/stb) a beépített szintetizátorhoz (iPad).
 
 A beépített szintetizátor hangkészlete a [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) (S. Christian Collins), a licence a `Resources/soundfonts` mappában található.
 
