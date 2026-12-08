@@ -259,7 +259,7 @@ private:
 	// known at once), later if the port is there but the piano does not answer. The piano is
 	// still looked for in the background, and it is connected when it appears.
 	const static int PianoUnavailableNoPortMs = 3000;
-	const static int PianoUnavailableMs = 15000;
+	const static int PianoUnavailableMs = 8000;
 	bool searchPortThere = false; // the piano's port was there at the last look
 	Time searchSince;             // the search began, or the port appeared or disappeared (0: connected)
 	// a song could not be uploaded over USB: the piano's player is not offered until the
