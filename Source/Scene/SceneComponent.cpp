@@ -1143,11 +1143,14 @@ void SceneComponent::showMenu()
 	}
 	menu.addItem(1, TRANS("Connection Settings"));
 	menu.addItem(4, TRANS("Reset Connection"));
-	menu.addItem(2, TRANS("Resync State from Piano"));
-	menu.addItem(3, TRANS("Reset Piano to Default State"));
+	// these two talk to the piano: grey without it
+	menu.addItem(2, TRANS("Resync State from Piano"), pianoController.IsConnected());
+	menu.addItem(3, TRANS("Reset Piano to Default State"), pianoController.IsConnected());
 	menu.addSectionHeader(TRANS("REGISTRATION MEMORY"));
-	menu.addItem(101, TRANS("Load Piano State"));
-	menu.addItem(102, TRANS("Save Piano State"));
+	// (usable without the piano too: the file holds the channels of the Mixer and of the
+	// live play as well, hence the general name)
+	menu.addItem(101, TRANS("Load State"));
+	menu.addItem(102, TRANS("Save State"));
 	// (the Recording, Accompaniment and OTS windows are opened by the icons of the top bar)
 	menu.addSectionHeader(TRANS("TOOLS"));
 	menu.addItem(401, TRANS("Import factory OTS"));

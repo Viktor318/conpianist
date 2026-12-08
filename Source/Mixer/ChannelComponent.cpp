@@ -801,7 +801,8 @@ void ChannelComponent::showMenu(Button* button)
 			const String partVoice = Presets::VoiceTitle(pianoController.GetVoice(parts[i]));
 			takeMenu.addItem(300 + parts[i], TRANS(partNames[i]) + (known ? " (" + partVoice + ")" : String()), known);
 		}
-		menu.addSubMenu(TRANS("Take Voice from"), takeMenu, canTake);
+		// (without the piano the parts hold the last known or the default voices only)
+		menu.addSubMenu(TRANS("Take Voice from"), takeMenu, canTake && pianoController.IsConnected());
 	}
 
 	if (!generic)
