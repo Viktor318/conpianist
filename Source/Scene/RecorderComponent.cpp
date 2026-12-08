@@ -466,9 +466,9 @@ void RecorderComponent::resized()
 	statusLabel.setBounds(16, 632, 408, 28);
 	// the position slider beside the Play button (it had a row of its own, with a caption),
 	// the length and the time in a small row under it
-	listenButton.setBounds(16, 670, 140, 32);
-	positionSlider.setBounds(164, 670, 260, 24);
-	positionLabel.setBounds(164, 694, 260, 18);
+	listenButton.setBounds(16, 670, 100, 32); // (just wide enough for the longer text; the slider gets the rest)
+	positionSlider.setBounds(124, 670, 300, 24);
+	positionLabel.setBounds(124, 694, 300, 18);
 	positionLabel.setJustificationType(Justification::centredRight);
 	positionCaption.setVisible(false);
 }
