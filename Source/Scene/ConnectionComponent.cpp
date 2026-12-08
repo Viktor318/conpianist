@@ -140,7 +140,8 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
         }
     };
     addAndMakeVisible (okButton);
-    setSize (400, 210 + 12 + 26);
+    // (24 above the OK button, more than between the rows, and 12 below it)
+    setSize (400, 200 + 24 + 26 + 12);
     if (GuiHelper::TouchUi())
     {
         // iPad: one MIDI In (the list of the port of the piano, see fillTouchMidiIn), so
@@ -152,7 +153,8 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
         // (the text of the address as large as in the lists, in the middle of its row)
         pianoIpEdit->setJustification (Justification::centredLeft);
         pianoIpEdit->applyFontToAllText (FontOptions (16.0f));
-        setSize (440, TouchTop + 5 * TouchRowStep + TouchRowHeight + TouchTop);
+        // (20 above the OK button: the rows are 10 apart)
+        setSize (440, TouchTop + 5 * TouchRowStep + 10 + TouchRowHeight + TouchTop);
     }
     //[/Constructor]
 }
@@ -210,7 +212,7 @@ void ConnectionComponent::resized()
             row->setBounds (x, y, width, TouchRowHeight);
             y += TouchRowStep;
         }
-        okButton.setBounds ((getWidth() - OkWidth) / 2, y, OkWidth, TouchRowHeight);
+        okButton.setBounds ((getWidth() - OkWidth) / 2, y + 10, OkWidth, TouchRowHeight);
     }
     else
     {
