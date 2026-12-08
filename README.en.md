@@ -35,7 +35,7 @@
 >
 > The `Tools` folder has a script for the MIDI files saved from the piano's songs: it removes the empty measures at the beginning (the setup measure and any empty measures after it), so that the file, the score and the piano's song have the same measures (see [Tools/README.md](Tools/README.md), in Hungarian). The `Tools/pdf2musicxml` script makes MusicXML scores for the score view from the score PDFs of the piano's songs (vector and image pages), and checks them against the song's MIDI file (see [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md), in Hungarian).
 >
-> **Planned:** the plan of the next versions is in [docs/Tervek.md](docs/Tervek.md) (in Hungarian). After 5.2 the iPad version goes on (a touch-friendly user interface), then a chord progression player (5.3), a MIDI setup editor and live play on the mixer (5.4), and improvements of the score display (5.5); fixes found by the tests of 5.2 go into 5.2.1. A user manual (PDF, in Hungarian) is written in parallel.
+> **Planned:** the plan of the next versions is in [docs/Tervek.md](docs/Tervek.md) (in Hungarian). After 5.2 comes 5.3: the iPad version (a touch-friendly user interface, a built-in synthesizer) and the fixes found by the tests of 5.2; then a chord progression player (5.4), a MIDI setup editor and live play on the mixer (5.5), and improvements of the score display (5.6). A user manual (PDF, in Hungarian) is written in parallel.
 
 **ConPianist** or **Connected Pianist** is an app to control Yamaha digital pianos of CSP (Clavinova Smart Piano) series. This is an alternative to Yamaha's own app "Smart Pianist". Unlike Smart Pianist, which works on iOS and Android, Connected Pianist is designed for desktop systems - macOS, Windows and Linux. It works on iPad too though.
 
