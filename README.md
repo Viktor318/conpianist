@@ -55,7 +55,10 @@ A program egyelőre nem teljes értékű helyettesítője a hivatalos alkalmazá
 A ConPianist forráskódja a következő könyvtárakat tartalmazza:
 - [Lomse](https://github.com/lenmus/lomse) a kották megjelenítéséhez;
 - [PDFium](https://pdfium.googlesource.com/pdfium/) a PDF-kották megjelenítéséhez (a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) kész fordításaival, Windowson és iOS-en);
-- [Arduino AppleMIDI Library](https://github.com/lathoub/Arduino-AppleMIDI-Library) a zongorával való hálózati kommunikációhoz.
+- [Arduino AppleMIDI Library](https://github.com/lathoub/Arduino-AppleMIDI-Library) a zongorával való hálózati kommunikációhoz;
+- [TinySoundFont2](https://github.com/anzz1/TinySoundFont2) (a [TinySoundFont](https://github.com/schellingb/TinySoundFont) folytatása) és [stb_vorbis](https://github.com/nothings/stb) a beépített szintetizátorhoz (iPad).
+
+A beépített szintetizátor hangkészlete a [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) (S. Christian Collins), a licence a `Resources/soundfonts` mappában található.
 
 ## Erről a fork-ról
 
@@ -90,4 +93,4 @@ A részletes változáslista a [CHANGELOG.md](CHANGELOG.md) fájlban található
 
 A `Tools` mappában segédprogram van a zongora dalaiból mentett MIDI-fájlokhoz: törli az üres kezdő ütemeket (a beállító ütemet és az utána esetleg következő üres ütemeket), hogy a fájl, a kotta és a zongora dala ütemre egyezzen (leírás: [Tools/README.md](Tools/README.md)). A `Tools/pdf2musicxml` szkript a zongora dalaihoz tartozó kotta-PDF-ekből (vektoros és képként tárolt oldalakból is) MusicXML-kottát készít a kottanézethez, és a dal MIDI-fájljával összeveti (leírás: [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md)).
 
-**Tervezett fejlesztés:** a következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.2 után folytatódik az iPad-változat (a felület érintésre alakítása), majd az akkordmenet-lejátszó (5.3), a MIDI áthangszerelő és az élő játék a Keverőn (5.4), és a kottakezelés fejlesztése (5.5); az 5.2 tesztjeiből adódó javítások az 5.2.1-be kerülnek. Párhuzamosan készül egy magyar kézikönyv (PDF).
+**Tervezett fejlesztés:** a következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.2 után az 5.3 következik: az iPad-változat (érintésre alakított felület, beépített szintetizátor) és az 5.2 tesztjeiből adódó javítások; majd az akkordmenet-lejátszó (5.4), a MIDI áthangszerelő és az élő játék a Keverőn (5.5), és a kottakezelés fejlesztése (5.6). Párhuzamosan készül egy magyar kézikönyv (PDF).

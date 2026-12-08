@@ -112,27 +112,64 @@ void OtsComponent::FactorySlotButton::paintButton(Graphics& g, bool highlighted,
 		return;
 	}
 	// the number in the part left of the arrow; a line between them; the arrow
-	const int arrowX = getWidth() - ArrowWidth;
+	const int arrowX = getWidth() - ArrowWidth();
 	g.setFont(Font(FontOptions(15.0f, Font::plain)));
 	g.setColour(textColour);
 	g.drawFittedText(getButtonText(), Rectangle<int>(0, 0, arrowX, getHeight()).reduced(4, 2), Justification::centred, 1);
 	g.fillRect((float)arrowX, 7.0f, 1.0f, (float)getHeight() - 14.0f);
-	const float cx = arrowX + ArrowWidth / 2.0f;
+	const float cx = arrowX + ArrowWidth() / 2.0f;
 	const float cy = getHeight() / 2.0f;
 	Path arrow;
 	arrow.addTriangle(cx - 6.0f, cy - 3.0f, cx + 6.0f, cy - 3.0f, cx, cy + 4.0f);
 	g.fillPath(arrow);
 }
 
+// A long touch (iPad): the list of the versions, as a right click. The touch is not a
+// click any more: the button is released, and lifting the finger does not recall.
+OtsComponent::FactorySlotButton::FactorySlotButton()
+{
+	longPress.onLongPress = [this]()
+	{
+		if (hasVariants && onVariantMenu)
+		{
+			menuTouch = true;
+			setState(Button::buttonNormal);
+			onVariantMenu();
+		}
+	};
+}
+
 // A right click, or a click on the arrow: the list of the versions (not a recall).
 void OtsComponent::FactorySlotButton::mouseDown(const MouseEvent& event)
 {
-	if (hasVariants && onVariantMenu && (event.mods.isPopupMenu() || event.x >= getWidth() - ArrowWidth))
+	menuTouch = false;
+	if (hasVariants && onVariantMenu && (event.mods.isPopupMenu() || event.x >= getWidth() - ArrowWidth()))
 	{
 		onVariantMenu();
 		return;
 	}
 	TextButton::mouseDown(event);
+	longPress.Begin(event);
+}
+
+void OtsComponent::FactorySlotButton::mouseDrag(const MouseEvent& event)
+{
+	longPress.Moved(event);
+	if (!menuTouch)
+	{
+		TextButton::mouseDrag(event);
+	}
+}
+
+void OtsComponent::FactorySlotButton::mouseUp(const MouseEvent& event)
+{
+	longPress.End();
+	if (menuTouch)
+	{
+		menuTouch = false;
+		return;
+	}
+	TextButton::mouseUp(event);
 }
 
 //==============================================================================
@@ -299,10 +336,14 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 	}
 
 	initButton(storeButton, TRANS("Store"));
-	storeButton.setTooltip(TRANS("Press it, then an own button: the voice settings are stored there. Press it again (or Esc) to cancel. Shift+click on a button stores at once."));
+	storeButton.setTooltip(GuiHelper::TouchText(
+		TRANS("Press it, then an own button: the voice settings are stored there. Press it again (or Esc) to cancel. Shift+click on a button stores at once."),
+		TRANS("Press it, then an own button: the voice settings are stored there. Press it again to cancel.")));
 	storeButton.onClick = [this]() { setMode(mode == Mode::store ? Mode::none : Mode::store); };
 	initButton(deleteButton, TRANS("Delete"));
-	deleteButton.setTooltip(TRANS("Press it, then an own button: it is emptied. Press it again (or Esc) to cancel. Ctrl+Shift+click on a button deletes it (after asking)."));
+	deleteButton.setTooltip(GuiHelper::TouchText(
+		TRANS("Press it, then an own button: it is emptied. Press it again (or Esc) to cancel. Ctrl+Shift+click on a button deletes it (after asking)."),
+		TRANS("Press it, then an own button: it is emptied. Press it again to cancel.")));
 	deleteButton.onClick = [this]() { setMode(mode == Mode::erase ? Mode::none : Mode::erase); };
 	initButton(saveButton, TRANS("Save"));
 	saveButton.setTooltip(TRANS("Saves the changed voice settings into the active OTS"));
@@ -393,7 +434,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 			};
 		initLabel(part.volumeLabel, TRANS("Volume"));
 		initSlider(part.volumeSlider, PianoController::MinVolume, PianoController::MaxVolume, OneTouchSettings::Value::volume,
-			TRANS("The volume of the part (double click: the value of the active OTS)"), [this, ch](int volume)
+			GuiHelper::TouchText(TRANS("The volume of the part (double click: the value of the active OTS)"),
+				TRANS("The volume of the part (double touch: the value of the active OTS)")), [this, ch](int volume)
 			{
 				if (volume != this->pianoController.GetVolume(ch))
 				{
@@ -428,7 +470,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 
 		initLabel(part.panLabel, TRANS("Pan"));
 		initSlider(part.panSlider, PianoController::MinPan, PianoController::MaxPan, OneTouchSettings::Value::pan,
-			TRANS("The pan of the part (double click: the value of the active OTS)"), [this, ch](int pan)
+			GuiHelper::TouchText(TRANS("The pan of the part (double click: the value of the active OTS)"),
+				TRANS("The pan of the part (double touch: the value of the active OTS)")), [this, ch](int pan)
 			{
 				if (pan != this->pianoController.GetPan(ch))
 				{
@@ -437,7 +480,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 			});
 		initLabel(part.reverbLabel, TRANS("Reverb"));
 		initSlider(part.reverbSlider, PianoController::MinReverb, PianoController::MaxReverb, OneTouchSettings::Value::reverb,
-			TRANS("The reverb of the part (double click: the value of the active OTS)"), [this, ch](int reverb)
+			GuiHelper::TouchText(TRANS("The reverb of the part (double click: the value of the active OTS)"),
+				TRANS("The reverb of the part (double touch: the value of the active OTS)")), [this, ch](int reverb)
 			{
 				if (reverb != this->pianoController.GetReverb(ch))
 				{
@@ -783,8 +827,8 @@ void OtsComponent::update()
 		button.setEnabled(hasStyle);
 		String tooltip = ots.Describe(i);
 		tooltip << (tooltip.isEmpty() ? "" : "\n\n")
-			<< TRANS("Click: recall (Shift+FNUMBER), Shift+click: store, Ctrl+Shift+click: delete")
-				.replace("NUMBER", String(i + 1));
+			<< GuiHelper::TouchText(TRANS("Click: recall (Shift+FNUMBER), Shift+click: store, Ctrl+Shift+click: delete")
+				.replace("NUMBER", String(i + 1)), TRANS("Touch: recall"));
 		button.setTooltip(tooltip);
 		button.repaint();
 		anyUsed = anyUsed || button.used;
@@ -810,10 +854,12 @@ void OtsComponent::update()
 		button.setEnabled(hasStyle);
 		String tooltip = ots.DescribeFactory(i);
 		tooltip << (tooltip.isEmpty() ? "" : "\n\n")
-			<< TRANS("Click: recall the factory OTS (Ctrl+FNUMBER)").replace("NUMBER", String(i + 1));
+			<< GuiHelper::TouchText(TRANS("Click: recall the factory OTS (Ctrl+FNUMBER)").replace("NUMBER", String(i + 1)),
+				TRANS("Touch: recall the factory OTS"));
 		if (button.hasVariants)
 		{
-			tooltip << "\n" << TRANS("The arrow or a right click: the versions of other instruments");
+			tooltip << "\n" << GuiHelper::TouchText(TRANS("The arrow or a right click: the versions of other instruments"),
+				TRANS("The arrow or a long touch: the versions of other instruments"));
 		}
 		button.setTooltip(tooltip);
 		button.repaint();
@@ -885,25 +931,15 @@ void OtsComponent::updateParts()
 //==============================================================================
 
 OtsWindow::OtsWindow(Settings& settings, PianoController& pianoController, OneTouchSettings& ots) :
-	DocumentWindow("OTS", BackgroundColour, DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow("OTS", BackgroundColour),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new OtsComponent(settings, pianoController, ots), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void OtsWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 void OtsWindow::visibilityChanged()
 {
-	DocumentWindow::visibilityChanged();
+	ToolWindow::visibilityChanged();
 	if (onVisibilityChanged)
 	{
 		onVisibilityChanged();

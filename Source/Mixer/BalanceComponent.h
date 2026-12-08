@@ -88,11 +88,10 @@ private:
 //[EndFile] You can add extra defines here...
 // The Balance window: not modal and always on top, like the Accompaniment window.
 // Closing only hides it.
-class BalanceWindow : public DocumentWindow
+class BalanceWindow : public ToolWindow
 {
 public:
 	BalanceWindow(Settings& settings, PianoController& pianoController);
-	void closeButtonPressed() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).

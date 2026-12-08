@@ -36,7 +36,7 @@ void PdfScoreMap::Clear()
 	m_passStarts.clear();
 }
 
-bool PdfScoreMap::Load(const File& file)
+bool PdfScoreMap::Load(const File& file, int emptyLeadMeasures)
 {
 	Clear();
 	if (!file.existsAsFile())
@@ -87,6 +87,29 @@ bool PdfScoreMap::Load(const File& file)
 		}
 		m_seqs.push_back(played);
 	}
+
+	// the empty measures the piano leaves out: played measures at the beginning with no beat
+	// in the score
+	auto inScore = [this](const std::vector<int>& parts)
+	{
+		for (int part : parts)
+		{
+			for (const Beat& beat : m_measures[(size_t)part].beats)
+			{
+				if (beat.inScore)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	int leftOut = 0;
+	while (leftOut < emptyLeadMeasures && leftOut + 1 < (int)m_seqs.size() && !inScore(m_seqs[(size_t)leftOut]))
+	{
+		leftOut++;
+	}
+	m_seqs.erase(m_seqs.begin(), m_seqs.begin() + leftOut);
 
 	// a new pass of the repeats starts where the playback jumps back in the score
 	int last = -1;

@@ -1,0 +1,137 @@
+/*
+ *  This file is part of ConPianist. See <https://github.com/Viktor318/conpianist>.
+ *
+ *  Copyright (C) 2026 Viktor Oszkó <oszko.viktor@gmail.com>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+
+#pragma once
+
+#include "../JuceLibraryCode/JuceHeader.h"
+
+struct tsf;
+
+// The built-in synthesizer of the program: plays MIDI messages with the sounds of a
+// SoundFont file (.sf2, .sf3), with the TinySoundFont2 library (Library/TinySoundFont: a
+// continuation of TinySoundFont with the whole of SoundFont 2.01, see its
+// TECHNICAL_DETAILS.md). It is a MIDI output like a MIDI device (see
+// MidiDeviceConnector): 16 channels, channel 10 is the drums.
+//
+// The messages may come from any thread (Send); they are played by the audio thread, at
+// the time they were sent (one block later, so their distance is kept inside a block
+// too). The library itself is used by one thread at a time: by the audio thread, or by
+// the thread that holds the lock (loading a SoundFont, a change of the sample rate).
+//
+// The library has the reverb and the chorus (by the sends of the channels, CC 91 and 93),
+// the modulators of the SoundFont, the pedals (sustain, sostenuto, soft) and the
+// controllers of General MIDI 1; not GM2, GS and XG. A channel has some reverb by
+// default (DefaultReverbSend), so what sets none is not dry.
+class SoundFontSynth : public AudioIODeviceCallback, private Thread
+{
+public:
+	SoundFontSynth();
+	~SoundFontSynth() override;
+
+	static const int NumChannels = 16;
+	static const int DrumChannel = 9;                // (channel 10, counted from 0)
+	// The voices are set aside in advance (nothing is allocated while playing); a note
+	// that would need more is not played.
+	static const int MaxVoices = 256;
+	static constexpr float GainDb = -5.0f;           // room for many voices at once
+	static const int DefaultReverbSend = 40;         // CC 91 of a channel that set none (as GM2 and XG do)
+
+	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
+	// and plays with it from then on; the programs and the controllers of the channels
+	// are kept. false: the file cannot be read or it is not a SoundFont (the one loaded
+	// before stays).
+	bool Load(const File& file);
+	bool IsLoaded() const { return m_loaded.load(); }
+	File GetFile() const;
+	// Loads the SoundFont on a thread of its own, if it is not the one loaded (or being
+	// loaded) already. If it cannot be loaded, the other one is loaded instead (the one
+	// that comes with the program), unless a SoundFont is loaded already. The last call counts.
+	void LoadInBackground(const File& file, const File& fallback);
+	bool IsLoading() const { return m_loading.load(); }
+
+	// A MIDI message for the synthesizer, from any thread. Messages on channels, and the
+	// system exclusive messages that reset the instrument (GM, XG, GS), are used.
+	void Send(const MidiMessage& message);
+
+	// Gets the sound the synthesizer plays (for recording it inside the program).
+	class Listener
+	{
+	public:
+		virtual ~Listener() = default;
+		// (audio thread) a block that was played; both channels are there
+		virtual void SynthAudioRendered(const float* left, const float* right, int numSamples) = 0;
+		// (not the audio thread) the format of the output; the sound of a message is
+		// played one block after the message was sent
+		virtual void SynthAudioFormatChanged(double sampleRate, int blockSize) = 0;
+	};
+	// nullptr: none. When it returns, the listener set before is not called any more.
+	void SetListener(Listener* listener);
+	double GetSampleRate() const { return m_sampleRate; }
+	int GetBlockSize() const { return m_bufferSamples; }
+
+	// The number of the voices sounding now (for the tests and the log).
+	int GetActiveVoices() const { return m_activeVoices.load(); }
+
+	// (audio thread; also called directly by the tests)
+	void audioDeviceIOCallbackWithContext(const float* const* inputChannelData, int numInputChannels,
+		float* const* outputChannelData, int numOutputChannels, int numSamples,
+		const AudioIODeviceCallbackContext& context) override;
+	void audioDeviceAboutToStart(AudioIODevice* device) override;
+	void audioDeviceStopped() override;
+	// The format of the output (called by audioDeviceAboutToStart, and by the tests).
+	void Prepare(double sampleRate, int blockSize);
+
+private:
+	// What was set on a channel: sent again to a SoundFont that is loaded later.
+	struct ChannelState
+	{
+		int program = 0;
+		int controllers[128];
+		int pitchWheel = 8192;
+		ChannelState() { Reset(); }
+		void Reset();
+	};
+
+	tsf* m_synth = nullptr;            // guarded by m_lock
+	SpinLock m_lock;                   // the audio thread never waits for it (it plays silence)
+	std::atomic<bool> m_loaded{false};
+	std::atomic<int> m_activeVoices{0};
+	File m_file;                       // guarded by m_stateLock
+	File m_wanted, m_fallback;         // of LoadInBackground; guarded by m_stateLock
+	std::atomic<bool> m_loading{false};
+	CriticalSection m_stateLock;       // m_file, m_channels (never taken by the audio thread)
+	ChannelState m_channels[NumChannels];
+	double m_sampleRate = 44100.0;
+	MidiMessageCollector m_collector;  // the messages sent, with their times
+	MidiBuffer m_blockMessages;
+	HeapBlock<float> m_interleaved;    // a block of the library (left, right, left, ...)
+	int m_bufferSamples = 0;
+	Listener* m_listener = nullptr;    // guarded by m_listenerLock
+	SpinLock m_listenerLock;           // held by the audio thread only while the listener is called
+	HeapBlock<float> m_tap[2];         // the block for the listener when the output has not two channels
+
+	void tap(float* const* output, int usedChannels, int numSamples);
+
+	void run() override;
+	static void apply(tsf* synth, const MidiMessage& message);
+	static void applyState(tsf* synth, const ChannelState* channels);
+	void remember(const MidiMessage& message);
+	void renderPart(float* const* output, int numOutputChannels, int start, int count);
+};

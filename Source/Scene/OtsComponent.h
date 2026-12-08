@@ -23,6 +23,7 @@
 #include "PianoController.h"
 #include "OneTouchSettings.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 
 // The content of the OTS window: the eight own One Touch Settings of the style of the
 // piano, the buttons that store, delete, save and discard them; the four factory settings
@@ -75,9 +76,16 @@ public:
 		bool modified = false;
 		bool hasVariants = false;
 		std::function<void()> onVariantMenu;
-		static const int ArrowWidth = 26;
+		FactorySlotButton();
+		// the width of the part with the arrow (iPad: wider, for a finger)
+		static int ArrowWidth() { return GuiHelper::TouchUi() ? 36 : 26; }
 		void paintButton(Graphics& g, bool highlighted, bool down) override;
 		void mouseDown(const MouseEvent& event) override;
+		void mouseDrag(const MouseEvent& event) override;
+		void mouseUp(const MouseEvent& event) override;
+	private:
+		bool menuTouch = false; // the touch has opened the list: it is not a click
+		LongPress longPress;    // iPad: a long touch opens the list, as the right click
 	};
 
 private:
@@ -162,11 +170,10 @@ private:
 
 // The OTS window: not modal and always on top, like the Accompaniment window. Closing
 // only hides it.
-class OtsWindow : public DocumentWindow
+class OtsWindow : public ToolWindow
 {
 public:
 	OtsWindow(Settings& settings, PianoController& pianoController, OneTouchSettings& ots);
-	void closeButtonPressed() override;
 	void visibilityChanged() override;
 	// called when the window is shown or hidden (also by its close button)
 	std::function<void()> onVisibilityChanged;

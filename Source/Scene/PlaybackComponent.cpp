@@ -324,7 +324,34 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
 
     //[Constructor] You can add your own custom stuff here..
-    const String speedTip = TRANS("Speed of the own player (on the piano or on a MIDI device) compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%");
+    const String speedTip = GuiHelper::TouchText(
+        TRANS("Speed of the own player (on the piano or on a MIDI device) compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%"),
+        TRANS("Speed of the own player compared with the song's own tempo; the tempo changes of the song are kept; double touch: 100%"));
+    if (GuiHelper::TouchUi())
+    {
+        // iPad: the tooltips and the text that tell how something is done, for a finger
+        // (they replace the texts set above; there is no MIDI In 2 there)
+        rewindButton->setTooltip(TRANS("One touch: back by a beat; two quick touches: to the beginning of the measure; hold for 1 s: to the beginning of the song"));
+        forwardButton->setTooltip(TRANS("One touch: forward by a beat; two quick touches: to the next measure; hold for 1 s: to the last measure"));
+        loopButton->setTooltip(TRANS("Repeat selected fragment (touch twice to select)"));
+        songLabel->setText(TRANS("Touch here and select a Song"), NotificationType::dontSendNotification);
+        // the Playback and the Live Play are rows of buttons (see resized), with short texts
+        networkPlaybackButton->setButtonText(TRANS("Piano"));
+        usbPlaybackButton->setButtonText(TRANS("Own"));
+        midiDevicePlaybackButton->setButtonText(TRANS("MIDI Out"));
+        livePianoButton->setButtonText(TRANS("Piano"));
+        liveMixerButton->setButtonText(TRANS("Mixer"));
+        for (ToggleButton* button : {networkPlaybackButton.get(), usbPlaybackButton.get(), midiDevicePlaybackButton.get(),
+            livePianoButton.get(), liveMixerButton.get()})
+        {
+            button->getProperties().set("push", true);   // (see LookAndFeel::drawToggleButton)
+            button->getProperties().set("toggle", true); // orange when on, like the Part buttons
+        }
+        midiDevicePlaybackButton->setTooltip(TRANS("ConPianist's own player plays the song on the MIDI Out of the Connection Settings (the built-in synthesizer, or another app or device). Stream Lights and Guide do not work here."));
+        livePlayLabel->setTooltip(TRANS("Where the virtual keyboard sounds (the piano's own keys are not affected: they always play the piano's voices set on the Voice tab)"));
+        livePianoButton->setTooltip(TRANS("The virtual keyboard sounds with the piano's own voices (Voice tab settings); needs the USB connection"));
+        liveMixerButton->setTooltip(TRANS("The virtual keyboard sounds on the Mixer channels chosen for Live Play"));
+    }
     speedTitleLabel.setText(TRANS("Speed"), NotificationType::dontSendNotification);
     speedTitleLabel.setFont(Font(15.00f, Font::plain));
     speedTitleLabel.setJustificationType(Justification::centredLeft);
@@ -524,6 +551,43 @@ void PlaybackComponent::resized()
     livePlayLabel->setBounds (8, liveTop, 136, 24);
     livePianoButton->setBounds (10, liveTop + 24, 268, 24);
     liveMixerButton->setBounds (10, liveTop + 48, 268, 24);
+    if (GuiHelper::TouchUi())
+    {
+        // iPad: the buttons are larger, for a finger. The Playback and the Live Play are
+        // a row of buttons each (like the Part) instead of the rows of choices, so the
+        // panel is lower than on the desktop (GetMinimumHeight): what is below the
+        // Playback moves up by the two rows that are not there.
+        chooseSongButton->setBounds (getWidth() - 8 - 36, 10, 36, 36);
+        songLabel->setBounds (12, 8, getWidth() - 12 - 48, 41);
+        for (Button* button : {(Button*)rewindButton.get(), (Button*)playButton.get(), (Button*)forwardButton.get(),
+            (Button*)loopButton.get(), (Button*)guideButton.get(), (Button*)lightsButton.get()})
+        {
+            button->setBounds (button->getX(), playbackTop + 56, button->getWidth(), 36);
+        }
+        for (Button* button : {(Button*)backingPartButton.get(), (Button*)leftPartButton.get(), (Button*)rightPartButton.get()})
+        {
+            button->setBounds (button->getX(), playbackTop + 139, button->getWidth(), 34);
+        }
+        // (the places of the three Part buttons)
+        networkPlaybackButton->setBounds (backingPartButton->getX(), playbackTop + 206, backingPartButton->getWidth(), 34);
+        usbPlaybackButton->setBounds (leftPartButton->getX(), playbackTop + 206, leftPartButton->getWidth(), 34);
+        midiDevicePlaybackButton->setBounds (rightPartButton->getX(), playbackTop + 206, rightPartButton->getWidth(), 34);
+        const int up = 38;
+        for (Component* component : {(Component*)volumeTitleLabel.get(), (Component*)volumeSlider.get(), (Component*)volumeLabel.get(),
+            (Component*)tempoTitleLabel.get(), (Component*)tempoSlider.get(), (Component*)tempoLabel.get(),
+            (Component*)&speedTitleLabel, (Component*)&speedSlider, (Component*)&speedLabel,
+            (Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
+        {
+            component->setTopLeftPosition (component->getX(), component->getY() - up);
+        }
+        playbackGroup->setBounds (0, playbackTop, getWidth(), 506 - up);
+        const int touchLiveTop = liveTop - up;
+        livePlayLabel->setBounds (8, touchLiveTop, 136, 24);
+        const int left = backingPartButton->getX();
+        const int width = rightPartButton->getRight() - left;
+        livePianoButton->setBounds (left, touchLiveTop + 24, (width - 3) / 2, 34);
+        liveMixerButton->setBounds (livePianoButton->getRight() + 3, touchLiveTop + 24, width - 3 - livePianoButton->getWidth(), 34);
+    }
     //[/UserResized]
 }
 
@@ -587,6 +651,11 @@ void PlaybackComponent::buttonClicked (Button* buttonThatWasClicked)
             longPressDone = false; // held: already jumped to the beginning
             return;
         }
+        if (GuiHelper::TouchUi())
+        {
+            stepByTouch(rewindButton.get(), false);
+            return;
+        }
         pianoController.SetPosition({pianoController.GetPosition().measure -
         	(ModifierKeys::getCurrentModifiers().isShiftDown() ? 0 : 1),
         	(ModifierKeys::getCurrentModifiers().isShiftDown() ? pianoController.GetPosition().beat - 1 : 1)});
@@ -598,6 +667,11 @@ void PlaybackComponent::buttonClicked (Button* buttonThatWasClicked)
         if (longPressDone)
         {
             longPressDone = false; // held: already jumped to the end
+            return;
+        }
+        if (GuiHelper::TouchUi())
+        {
+            stepByTouch(forwardButton.get(), true);
             return;
         }
         const PianoController::Position position = pianoController.GetPosition();
@@ -858,7 +932,7 @@ void PlaybackComponent::updatePlaybackState(PianoController::Aspect aspect)
 		// a song of the piano is shown with its title
 		const String songPath = pianoController.GetSongName().replaceCharacter('\\', '/');
 		const Song* presetSong = songPath.startsWith("/SONG/") ? Presets::FindSong("PRESET:" + songPath) : nullptr;
-		songLabel->setText(!songLoaded ? TRANS("Click here and select a Song") :
+		songLabel->setText(!songLoaded ? GuiHelper::TouchText(TRANS("Click here and select a Song"), TRANS("Touch here and select a Song")) :
 			presetSong != nullptr ? presetSong->title :
 			File(pianoController.GetSongName()).getFileNameWithoutExtension(),
 			NotificationType::dontSendNotification);
@@ -987,6 +1061,30 @@ void PlaybackComponent::jumpToSongEdge(bool end)
 
 // The last measure of the song that can be played (see PianoController::GetLastMeasure):
 // with a score, its last measure.
+// iPad: there is no Shift for the step by beats. A touch steps a beat, at once (it does
+// not wait for a second touch); a second touch on the same button within DoubleTouchMs
+// makes it a jump by measures, counted from the position before the first touch: back
+// to the beginning of the measure (from its first beat: to the previous measure),
+// forward to the next measure (not past the last one). A third quick touch begins anew.
+void PlaybackComponent::stepByTouch(Button* button, bool forward)
+{
+	const uint32 now = Time::getMillisecondCounter();
+	if (button == stepTouchButton && now - stepTouchTime <= (uint32)DoubleTouchMs)
+	{
+		stepTouchButton = nullptr;
+		const PianoController::Position start = stepTouchStart;
+		const int measure = forward ? std::min(start.measure + 1, std::max(lastMeasure(), start.measure)) :
+			start.beat > 1 ? start.measure : start.measure - 1;
+		pianoController.SetPosition({measure, 1});
+		return;
+	}
+	const PianoController::Position position = pianoController.GetPosition();
+	stepTouchButton = button;
+	stepTouchTime = now;
+	stepTouchStart = position;
+	pianoController.SetPosition({position.measure, position.beat + (forward ? 1 : -1)});
+}
+
 int PlaybackComponent::lastMeasure()
 {
 	return pianoController.GetLastMeasure();

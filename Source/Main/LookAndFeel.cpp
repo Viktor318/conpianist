@@ -20,6 +20,7 @@
  */
 
 #include "LookAndFeel.h"
+#include "GuiHelper.h"
 
 void ::LookAndFeel::drawButtonBackground(Graphics& gr, Button& btn, const Colour& backgroundColour,
 	bool isMouseOverButton, bool isButtonDown)
@@ -92,6 +93,24 @@ void ::LookAndFeel::drawButtonText(Graphics& gr, TextButton& button,
 	gr.setColour(button.findColour(button.getToggleState() ? TextButton::textColourOnId : TextButton::textColourOffId)
 		.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f));
 	gr.drawFittedText(button.getButtonText(), area, Justification::centred, 1);
+}
+
+// A toggle button with the "push" property is drawn like a text button that is on or off
+// (a row of them is a choice: iPad, the Playback and Live Play of the left panel).
+void ::LookAndFeel::drawToggleButton(Graphics& gr, ToggleButton& button,
+	bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
+{
+	if (!button.getProperties().contains("push"))
+	{
+		LookAndFeel_V4::drawToggleButton(gr, button, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+		return;
+	}
+	drawButtonBackground(gr, button, button.findColour(TextButton::buttonColourId),
+		shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+	gr.setFont(withDefaultMetrics(FontOptions(jmin(16.0f, (float)button.getHeight() * 0.6f))));
+	gr.setColour(button.findColour(button.getToggleState() ? TextButton::textColourOnId : TextButton::textColourOffId)
+		.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f));
+	gr.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(4, 0), Justification::centred, 1);
 }
 
 void ::LookAndFeel::drawImageButton(Graphics& gr, Image* im,
@@ -201,4 +220,91 @@ auto ::LookAndFeel::createAlertWindowForOptions(const MessageBoxOptions& options
 	});
 #endif
 	return window;
+}
+
+// The title bar JUCE draws is used by the windows that have no title bar of the system.
+// For a tool window shown inside the main window the bar is high (for a finger), and the
+// text JUCE draws would grow with it: the name is drawn in a fixed size, on the left.
+void ::LookAndFeel::drawDocumentWindowTitleBar(DocumentWindow& window, Graphics& g, int w, int h,
+	int titleSpaceX, int titleSpaceW, const Image* icon, bool drawTitleTextOnLeft)
+{
+	if (!ToolWindow::HasTouchTitleBar(window))
+	{
+		LookAndFeel_V4::drawDocumentWindowTitleBar(window, g, w, h, titleSpaceX, titleSpaceW, icon, drawTitleTextOnLeft);
+		return;
+	}
+	if (w * h == 0)
+	{
+		return;
+	}
+	g.setColour(getCurrentColourScheme().getUIColour(ColourScheme::widgetBackground));
+	g.fillAll();
+	g.setColour(Colours::white.withAlpha(0.25f));
+	g.fillRect(0, h - 1, w, 1);
+	g.setColour(Colours::white);
+	g.setFont(withDefaultMetrics(FontOptions(18.0f, Font::bold)));
+	const int left = jmax(14, titleSpaceX);
+	g.drawText(window.getName(), left, 0, jmax(0, titleSpaceX + titleSpaceW - left), h,
+		Justification::centredLeft, true);
+}
+
+namespace
+{
+	// The close button of the title bars drawn by the program on the iPad.
+	class TitleBarCloseButton : public Button
+	{
+	public:
+		TitleBarCloseButton() : Button("close") {}
+
+		void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+		{
+			if (shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted)
+			{
+				g.fillAll(Colours::white.withAlpha(shouldDrawButtonAsDown ? 0.25f : 0.12f));
+			}
+			const Rectangle<float> cross = getLocalBounds().toFloat().withSizeKeepingCentre(16.0f, 16.0f);
+			g.setColour(Colours::white);
+			g.drawLine(cross.getX(), cross.getY(), cross.getRight(), cross.getBottom(), 2.0f);
+			g.drawLine(cross.getX(), cross.getBottom(), cross.getRight(), cross.getY(), 2.0f);
+		}
+	};
+}
+
+Button* ::LookAndFeel::createDocumentWindowButton(int buttonType)
+{
+	if (ToolWindow::Embedded() && buttonType == DocumentWindow::closeButton)
+	{
+		return new TitleBarCloseButton();
+	}
+	return LookAndFeel_V4::createDocumentWindowButton(buttonType);
+}
+
+void ::LookAndFeel::drawResizableWindowBorder(Graphics& g, int w, int h, const BorderSize<int>& border,
+	ResizableWindow& window)
+{
+	if (ToolWindow::HasTouchTitleBar(window))
+	{
+		g.setColour(Colours::white.withAlpha(0.35f));
+		g.drawRect(0, 0, w, h, 1);
+		return;
+	}
+	LookAndFeel_V4::drawResizableWindowBorder(g, w, h, border, window);
+}
+
+// The height of a row is the one JUCE gives (from the font of the menu, or from the
+// height of the combo box), but not less than the height for a finger; the width JUCE
+// derived from the height is kept.
+void ::LookAndFeel::getIdealPopupMenuItemSize(const String& text, bool isSeparator, int standardMenuItemHeight,
+	int& idealWidth, int& idealHeight)
+{
+	LookAndFeel_V4::getIdealPopupMenuItemSize(text, isSeparator, standardMenuItemHeight, idealWidth, idealHeight);
+	if (GuiHelper::TouchUi() && !isSeparator)
+	{
+		idealHeight = jmax(idealHeight, (int)GuiHelper::TouchMenuRowHeight);
+	}
+}
+
+int ::LookAndFeel::getDefaultScrollbarWidth()
+{
+	return GuiHelper::TouchUi() ? (int)GuiHelper::TouchScrollBarWidth : LookAndFeel_V4::getDefaultScrollbarWidth();
 }

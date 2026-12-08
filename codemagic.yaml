@@ -1,0 +1,101 @@
+# Reserve build of the iPad version on Codemagic (unsigned .ipa, signed when installed,
+# e.g. with Sideloadly), for the times when GitHub Actions gives no macOS runner.
+# It does the same as .github/workflows/ios.yml; keep the two in step (versions, steps).
+# No "triggering" section: it runs only when it is started by hand on codemagic.io.
+
+workflows:
+  ios-build:
+    name: iOS build
+    instance_type: mac_mini_m2 # (the machine of the free minutes)
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      vars:
+        JUCE_VERSION: "9.0.6"
+        FREETYPE_VERSION: "VER-2-14-3"
+        IOS_DEPLOYMENT_TARGET: "15.0" # (the Projucer's default for the iOS exporter)
+    cache:
+      cache_paths:
+        - $HOME/cm-cache # (JUCE with the built Projucer, and FreeType; kept after a successful build)
+
+    scripts:
+      # The .jucer expects JUCE's modules through the Projucer's global path, and the
+      # FreeType library in ExternalLibraries next to the repository (see the exporter's notes).
+      # Both are kept in $HOME/cm-cache, in folders named by their version.
+
+      - name: Get JUCE and build the Projucer
+        script: |
+          set -e
+          JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
+          if [ ! -x "$JUCE_DIR/Projucer.app/Contents/MacOS/Projucer" ]; then
+            rm -rf "$JUCE_DIR"
+            mkdir -p "$JUCE_DIR"
+            git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git "$JUCE_DIR/JUCE"
+            xcodebuild -project "$JUCE_DIR/JUCE/extras/Projucer/Builds/MacOSX/Projucer.xcodeproj" \
+              -configuration Release -quiet build
+            cp -R "$JUCE_DIR/JUCE/extras/Projucer/Builds/MacOSX/build/Release/Projucer.app" "$JUCE_DIR/"
+          fi
+
+      - name: Build FreeType for iOS
+        script: |
+          set -e
+          FT_DIR="$HOME/cm-cache/freetype-$FREETYPE_VERSION-ios-$IOS_DEPLOYMENT_TARGET"
+          if [ ! -f "$FT_DIR/ExternalLibraries/lib-ios/libfreetype.a" ]; then
+            rm -rf "$FT_DIR"
+            mkdir -p "$FT_DIR"
+            cd "$FT_DIR"
+            git clone --depth 1 --branch "$FREETYPE_VERSION" https://github.com/freetype/freetype.git freetype
+            cmake -S freetype -B freetype-build \
+              -DCMAKE_SYSTEM_NAME=iOS \
+              -DCMAKE_OSX_SYSROOT=iphoneos \
+              -DCMAKE_OSX_ARCHITECTURES=arm64 \
+              -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=OFF \
+              -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON \
+              -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
+            cmake --build freetype-build --config Release -j 4
+            mkdir -p ExternalLibraries/lib-ios ExternalLibraries/include
+            find freetype-build -name 'libfreetype*.a' -exec cp {} ExternalLibraries/lib-ios/libfreetype.a \;
+            cp -R freetype/include/ ExternalLibraries/include/
+            cp -R freetype-build/include/ ExternalLibraries/include/ # (the configuration of this build)
+            rm -rf freetype freetype-build
+          fi
+          lipo -info "$FT_DIR/ExternalLibraries/lib-ios/libfreetype.a"
+          # next to the repository, where the .jucer looks for it
+          rm -rf "$CM_BUILD_DIR/../ExternalLibraries"
+          ln -s "$FT_DIR/ExternalLibraries" "$CM_BUILD_DIR/../ExternalLibraries"
+
+      - name: Generate the Xcode project
+        script: |
+          set -e
+          JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
+          PROJUCER="$JUCE_DIR/Projucer.app/Contents/MacOS/Projucer"
+          "$PROJUCER" --set-global-search-path osx defaultJuceModulePath "$JUCE_DIR/JUCE/modules"
+          "$PROJUCER" --resave "$CM_BUILD_DIR/ConPianist.jucer"
+          ls "$CM_BUILD_DIR/Builds/iOS"
+
+      - name: Build ConPianist for iOS (unsigned)
+        script: |
+          set -o pipefail
+          cd "$CM_BUILD_DIR/Builds/iOS"
+          xcodebuild -project ConPianist.xcodeproj -target "ConPianist - App" \
+            -configuration Release -sdk iphoneos \
+            IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee "$CM_BUILD_DIR/build.log" | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release/ConPianist.app
+
+      - name: Make the .ipa
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R Builds/iOS/build/Release/ConPianist.app Payload/
+          zip -qry ConPianist.ipa Payload
+          ls -l ConPianist.ipa
+
+    artifacts:
+      - ConPianist.ipa
+      - build.log

@@ -24,6 +24,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 
 #include "MidiConnector.h"
+#include "SoundFontSynth.h"
 
 #include <mutex>
 
@@ -49,6 +50,25 @@ class MidiDeviceConnector : private MidiInputCallback
 public:
 	~MidiDeviceConnector() override;
 
+	// Two outputs that are not MIDI devices of the system, by the names they are saved
+	// by (they cannot be the names of devices):
+	// - the built-in synthesizer of the program (see SoundFontSynth; given by SetSynth);
+	// - a MIDI port made by the program, "ConPianist": other programs (synthesizers)
+	//   see it as a MIDI source. Only where the system has such ports (not on Windows).
+	static constexpr const char* BuiltInSynthOutput = "<built-in synthesizer>";
+	static constexpr const char* VirtualPortOutput = "<ConPianist port>";
+	static constexpr const char* VirtualPortName = "ConPianist";
+	static bool HasVirtualPorts();
+	// An input that is not one device: every MIDI input of the system that is not a port
+	// of a CSP piano (and not the port of the program), as they come and go. For a MIDI
+	// keyboard used instead of the piano (iPad: MIDI In "(automatic)").
+	static constexpr const char* AutoInput = "<automatic>";
+	// The port of a CSP piano, by its name ("CSP-170", "CSP-170-1", "CSP-170 1 port").
+	static bool IsPianoPort(const String& name);
+	// The name of an output as it is shown.
+	static String GetDisplayName(const String& outputName);
+	void SetSynth(SoundFontSynth* synth);
+
 	// Called from the MIDI thread for every message from MIDI In 2.
 	std::function<void(const MidiMessage&)> onIncoming;
 
@@ -66,6 +86,10 @@ private:
 	String m_outputName;
 	std::unique_ptr<MidiInput> m_input;
 	std::unique_ptr<MidiOutput> m_output;
+	SoundFontSynth* m_synth = nullptr;
+	// the inputs of AutoInput, by the identifiers of their devices
+	std::vector<std::unique_ptr<MidiInput>> m_autoInputs;
+	void refreshAutoInputs();
 
 	void handleIncomingMidiMessage(MidiInput* source, const MidiMessage& message) override;
 };

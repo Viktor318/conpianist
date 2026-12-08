@@ -287,6 +287,20 @@ def match_digits(page, glyphs, sp, log):
 
 
 # ------------------------------------------------------------ page analysis
+def _lines_from_fills(shapes):
+    """Thin axis-aligned filled rectangles as stroked lines (staff lines, ledger lines, stems, barlines)."""
+    from .extract import Shape
+    out = []
+    for s in shapes:
+        if s.kind == 'f' and s.ops and set(s.ops) <= {'l', 'r'} and len(s.ops) <= 5:
+            if s.h < 1.2 and s.w > 4 * s.h:
+                out.append(Shape('s', 'l', s.x0, s.cy, s.x1, s.cy, s.h, items=s.items)); continue
+            if s.w < 3.0 and s.h > 4 * s.w and s.h > 4:
+                out.append(Shape('s', 'l', s.cx, s.y0, s.cx, s.y1, s.w, items=s.items)); continue
+        out.append(s)
+    return out
+
+
 def find_staves(shapes):
     raw = [s for s in shapes if s.kind == 's' and s.ops == 'l' and s.h < 0.05 and s.w > 40 and s.width < 0.7]
     # line pieces at the same height (e.g. a Coda set apart at the end of the line) joined into one line
@@ -338,6 +352,10 @@ def analyse_page(page, log, jbars=None):
         from . import raster as _ras
         shapes = shapes + _ras.image_shapes(page, os.path.join(os.environ['P2M_DEBUG'], f'page{page.number + 1}.png') if os.environ.get('P2M_DEBUG') else None)
     staves = find_staves(shapes)
+    if not staves and not image_page:
+        # a PDF whose lines are drawn as thin filled rectangles (Bonus Songs: Autumn): they become stroked lines
+        shapes = _lines_from_fills(shapes)
+        staves = find_staves(shapes)
     if len(staves) % 2:
         log(f"  ! paratlan szamu kottasor ({len(staves)}), az utolsot kihagyom")
     # systems: the vertical line along the left edge joins the staves (4 staves for piano duets),
@@ -421,7 +439,9 @@ def analyse_page(page, log, jbars=None):
         # (with the small pieces next to them, e.g. the dot of "Ped.")
         gzone = lambda o: sy.bottom < o.cy < hi if any(p.x0 - sy.sp <= o.cx <= p.x1 + sy.sp and p.y0 - sy.sp <= o.cy <= p.y1 + sy.sp
                                                         for p in peds) else zone(o)
-        _analyse_system(sy, [g for g in glyphs if gzone(g)], [s for s in strokes if vzone(s)],
+        # (a segno above the first system may stand higher, below the tempo line: Sicilienne)
+        jzone = lambda o: gzone(o) or (k == 0 and o.name in ('segno', 'coda') and sy.top - 14 * sy.sp <= o.cy < sy.top)
+        _analyse_system(sy, [g for g in glyphs if jzone(g)], [s for s in strokes if vzone(s)],
                         [s for s in fills if gzone(s)], log)
     return systems, glyphs, shapes
 
@@ -456,6 +476,16 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     rdots = [g for g in glyphs if g.name == 'dot' and (g.w > 0.42 * sp or finale_page) and
              any(abs(g.cy - (st.ys[1] + st.ys[2]) / 2) < 0.2 * sp or abs(g.cy - (st.ys[2] + st.ys[3]) / 2) < 0.2 * sp
                  for st in S)]
+    # small repeat dots (the Bonus Songs: as small as the dot of a note) count only as a pair, one above the other
+    # in the two middle spaces of a staff
+    sdots = [g for g in glyphs if g.name == 'dot' and g not in rdots]
+    for st in S:
+        up = [g for g in sdots if abs(g.cy - (st.ys[1] + st.ys[2]) / 2) < 0.2 * sp]
+        low = [g for g in sdots if abs(g.cy - (st.ys[2] + st.ys[3]) / 2) < 0.2 * sp]
+        for g in up:
+            for o in low:
+                if abs(g.cx - o.cx) < 0.1 * sp:
+                    rdots += [d for d in (g, o) if d not in rdots]
     binfo = []
     for grp in groups:
         x = sum(b.x0 for b in grp) / len(grp)
@@ -809,13 +839,14 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             g.used = True
         elif g.name in ('ped', 'ped_up'):
             measure_at(g.x0).directions.append((g.x0, 1, 'pedal', 'start' if g.name == 'ped' else 'stop')); g.used = True
-        elif g.name == 'coda':
-            measure_at(g.x0).directions.append((g.x0, 0, 'coda', '')); g.used = True
+        elif g.name in ('coda', 'segno'):
+            # (a segno drawn over a barline marks the measure beginning there)
+            m_ = measure_at(g.x0 + (3 * sp if g.name == 'segno' else 0))
+            m_.directions.append((max(g.x0, m_.x0) if g.name == 'segno' else g.x0, 0, g.name, '')); g.used = True
         elif g.name in ('accent', 'fermata', 'stacciss') or (g.ops == 'llllllll' and 1.1 * sp < g.w < 1.7 * sp and abs(g.w - g.h) < 0.3 * sp):
             if g.name == '?': g.name = 'marcato'
             cand = [e for e in events if e.heads or g.name == 'fermata']
             if cand:
-                e = min(cand, key=lambda e: abs(e.x + 0.6 * sp - g.cx) + 0.25 * min([abs(h.g.cy - g.cy) for h in e.heads] + [abs(e.y - g.cy)]))
                 val = True
                 if g.name == 'fermata':
                     val = 'upright'
@@ -826,6 +857,13 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                         if dot is not None and (dot[1] + dot[3]) / 2 < g.cy: val = 'inverted'
                     except Exception:
                         pass
+                    # a fermata stands outside its chord: an upright one above every head, an inverted one below
+                    # them (the fermata between the staves belongs to the lower staff, though the stem end of the
+                    # chord above it may be nearer)
+                    out = [e for e in cand if not e.heads or (g.cy > max(h.g.cy for h in e.heads) if val == 'inverted'
+                                                              else g.cy < min(h.g.cy for h in e.heads))]
+                    cand = out or cand
+                e = min(cand, key=lambda e: abs(e.x + 0.6 * sp - g.cx) + 0.25 * min([abs(h.g.cy - g.cy) for h in e.heads] + [abs(e.y - g.cy)]))
                 setattr(e, g.name, val); g.used = True
 
     # --- ornaments (trill, mordent, turn): on the nearest note of the system
@@ -1021,7 +1059,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         m1.x0 = m0.x0
         sy.measures.pop(0)
     sy.measure_at = measure_at
-    absorb = [g for g in glyphs if g.used and (g.name in ('ped', 'ped_up', 'coda') or g.name.startswith(('dyn_', 'txt_')))]
+    absorb = [g for g in glyphs if g.used and (g.name in ('ped', 'ped_up', 'coda', 'segno') or g.name.startswith(('dyn_', 'txt_')))]
     for g in glyphs:
         if not g.used and any(u.x0 - 1 <= g.cx <= u.x1 + 2.5 and u.y0 - 1 <= g.cy <= u.y1 + 1.5 for u in absorb):
             g.used = True

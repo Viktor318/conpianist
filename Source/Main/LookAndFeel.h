@@ -32,6 +32,9 @@ public:
 	void drawButtonText(Graphics&, TextButton&, bool shouldDrawButtonAsHighlighted,
 		bool shouldDrawButtonAsDown) override;
 
+	void drawToggleButton(Graphics&, ToggleButton&, bool shouldDrawButtonAsHighlighted,
+		bool shouldDrawButtonAsDown) override;
+
 	// The area a button is drawn in: its bounds, except for the - and + buttons of a
 	// slider, which are drawn 3 pixels apart from the value box and from each other.
 	static Rectangle<int> buttonArea(Button& button);
@@ -53,6 +56,22 @@ public:
 	void drawTickBox(Graphics&, Component&, float x, float y, float w, float h,
 		bool ticked, bool isEnabled, bool shouldDrawButtonAsHighlighted,
 		bool shouldDrawButtonAsDown) override;
+
+	// The title bar of a tool window shown inside the main window (iPad, see ToolWindow):
+	// its name on the left in the size of the texts of the program, a line below it.
+	void drawDocumentWindowTitleBar(DocumentWindow&, Graphics&, int w, int h,
+		int titleSpaceX, int titleSpaceW, const Image* icon, bool drawTitleTextOnLeft) override;
+	// Its close button (a white cross, the red one of JUCE is hardly seen on the dark bar)
+	// and its frame (a light line: the window has the colour of the main window).
+	Button* createDocumentWindowButton(int buttonType) override;
+	void drawResizableWindowBorder(Graphics&, int w, int h, const BorderSize<int>& border,
+		ResizableWindow&) override;
+
+	// iPad (GuiHelper::TouchUi): the rows of the menus and of the lists of the combo
+	// boxes are high enough for a finger, and the scroll bars are wider.
+	void getIdealPopupMenuItemSize(const String& text, bool isSeparator, int standardMenuItemHeight,
+		int& idealWidth, int& idealHeight) override;
+	int getDefaultScrollbarWidth() override;
 
 	// The message boxes and questions of the program (iPad: above the tool windows).
 	std::unique_ptr<AlertWindow> createAlertWindowForOptions(const MessageBoxOptions&) override;

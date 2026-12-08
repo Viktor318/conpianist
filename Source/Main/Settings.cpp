@@ -20,7 +20,9 @@
  */
 
 #include "Settings.h"
+#include "GuiHelper.h"
 #include "Presets.h"
+#include "LocalMidiConnector.h"
 
 Settings::Settings()
 {
@@ -57,6 +59,10 @@ void Settings::Save()
 	prop.setValue("MidiPort", midiPort);
 	prop.setValue("Connection", ConnectionModeName(connectionMode));
 	prop.setValue("ZoomUi", zoomUi);
+	if (GuiHelper::TouchUi())
+	{
+		prop.setValue("ZoomUi.TouchDefault", true); // see Load
+	}
 	prop.setValue("Window.X", windowPos.getX());
 	prop.setValue("Window.Y", windowPos.getY());
 	prop.setValue("Window.Width", windowPos.getWidth());
@@ -85,6 +91,8 @@ void Settings::Save()
 	prop.setValue("LastSong", lastSong);
 	prop.setValue("MidiIn2", midiIn2);
 	prop.setValue("MidiOut", midiOut);
+	prop.setValue("SoundFont", soundFont);
+	prop.setValue("AudioSource", audioSource);
 	prop.setValue("PlaybackSource", playbackSource);
 	prop.setValue("Recorder.Automatic", recorderAutomatic);
 	prop.setValue("Recorder.Silence", recorderSilence);
@@ -164,6 +172,12 @@ void Settings::Load()
 	windowPos.setHeight(prop.getIntValue("Window.Height", windowPos.getHeight()));
 	windowState = prop.getValue("Window.State", windowState);
 	zoomUi = prop.getDoubleValue("ZoomUi", zoomUi);
+	// iPad: the default zoom is larger (for a finger). The versions before this default
+	// always saved a zoom, 1.0 if it was never changed: a saved 1.0 is replaced once.
+	if (GuiHelper::TouchUi() && !prop.getBoolValue("ZoomUi.TouchDefault", false) && zoomUi == 1.0f)
+	{
+		zoomUi = GuiHelper::TouchDefaultZoom;
+	}
 	keyboardVisible = prop.getIntValue("Keyboard.Visible", keyboardVisible);
 	// older versions stored a single channel
 	const int oldChannel = prop.getIntValue("Keyboard.Channel", 1);
@@ -213,6 +227,10 @@ void Settings::Load()
 	lastSong = prop.getValue("LastSong", lastSong);
 	midiIn2 = prop.getValue("MidiIn2", midiIn2);
 	midiOut = prop.getValue("MidiOut", midiOut);
+	soundFont = prop.getValue("SoundFont", soundFont);
+	audioSource = prop.getValue("AudioSource", audioSource);
+	ApplyTouchMidiDefaults();
+
 	playbackSource = prop.getValue("PlaybackSource", playbackSource);
 	recorderAutomatic = prop.getBoolValue("Recorder.Automatic", recorderAutomatic);
 	recorderSilence = jlimit(MinRecorderSilence, MaxRecorderSilence, prop.getIntValue("Recorder.Silence", recorderSilence));
@@ -323,6 +341,56 @@ File Settings::GetDataDirectory() const
 #else
 	return opt.getDefaultFile().getParentDirectory();
 #endif
+}
+
+// iPad: there is always a MIDI Out (the built-in synthesizer if none is set), and one
+// MIDI In stands for the port of the piano and for the keyboard input (MIDI In 2): with
+// the automatic port of the piano every other input is a keyboard; with a chosen port of
+// the piano there is no keyboard input; with a chosen keyboard there is no piano.
+void Settings::ApplyTouchMidiDefaults()
+{
+	if (!GuiHelper::TouchUi())
+	{
+		return;
+	}
+	if (midiOut.isEmpty())
+	{
+		midiOut = MidiDeviceConnector::BuiltInSynthOutput;
+	}
+	if (NoPiano())
+	{
+		if (midiIn2.isEmpty() || midiIn2 == MidiDeviceConnector::AutoInput)
+		{
+			// (a keyboard was chosen but its name is not there: automatic)
+			midiPort = String();
+			midiIn2 = MidiDeviceConnector::AutoInput;
+		}
+	}
+	else
+	{
+		midiIn2 = midiPort.isEmpty() ? String(MidiDeviceConnector::AutoInput) : String();
+	}
+}
+
+bool Settings::SynthIsAudioSource() const
+{
+	return audioSource == SynthAudioSource && midiOut == MidiDeviceConnector::BuiltInSynthOutput;
+}
+
+File Settings::GetSoundFontsDirectory() const
+{
+	return GetDataDirectory().getChildFile("SoundFonts");
+}
+
+File Settings::GetBuiltInSoundFont() const
+{
+	return File(resourcesPath).getChildFile("soundfonts").getChildFile("GeneralUser-GS.sf2");
+}
+
+File Settings::GetSoundFontFile() const
+{
+	return soundFont.isEmpty() ? GetBuiltInSoundFont() :
+		GetSoundFontsDirectory().getChildFile(File::createLegalFileName(soundFont));
 }
 
 File Settings::GetSongsDirectory() const

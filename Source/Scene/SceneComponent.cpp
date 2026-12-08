@@ -75,6 +75,211 @@ public:
 	}
 };
 
+// The strip of the buttons of the top bar (see iconStrip): a viewport without scroll bars
+// that tells when it was scrolled.
+class IconStripViewport : public Viewport
+{
+public:
+	std::function<void()> onScroll;
+
+	IconStripViewport()
+	{
+		setScrollBarsShown(false, false, false, true);
+	}
+
+	void visibleAreaChanged(const Rectangle<int>&) override
+	{
+		if (onScroll)
+		{
+			onScroll();
+		}
+	}
+};
+
+// An arrow at an end of the strip: there are more buttons that way; a click scrolls there.
+// It has the colour of the top bar, so the button under it does not show through.
+class IconStripArrow : public Button
+{
+public:
+	IconStripArrow(bool pointsLeft) : Button(pointsLeft ? "Scroll Left" : "Scroll Right"), left(pointsLeft) {}
+
+	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+	{
+		g.fillAll(Colour(0xff323e44));
+		const Rectangle<float> r = getLocalBounds().toFloat();
+		const float cx = r.getCentreX(), cy = r.getCentreY();
+		const float dx = left ? 2.5f : -2.5f;
+		Path arrow;
+		arrow.startNewSubPath(cx + dx, cy - 6.0f);
+		arrow.lineTo(cx - dx, cy);
+		arrow.lineTo(cx + dx, cy + 6.0f);
+		g.setColour(Colours::white.withAlpha(shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted ? 0.75f : 1.0f));
+		g.strokePath(arrow, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+	}
+
+private:
+	bool left;
+};
+
+// Remembers where the strip was when one of its buttons was pressed: a button released
+// after the strip was dragged with it (iPad) is not clicked (see iconStripWasDragged).
+class IconStripDragWatcher : public MouseListener
+{
+public:
+	IconStripDragWatcher(Viewport& strip, int& downX) : strip(strip), downX(downX) {}
+
+	void mouseDown(const MouseEvent&) override
+	{
+		downX = strip.getViewPositionX();
+	}
+
+private:
+	Viewport& strip;
+	int& downX;
+};
+
+// The "?" button of the top bar (iPad): a question mark in a circle; orange while the
+// help mode is on.
+class HelpButton : public Button
+{
+public:
+	HelpButton() : Button("Help Button") {}
+
+	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override
+	{
+		// (as large as the icons of the other buttons of the top bar, less the room of its line)
+		const float diameter = (float)GuiHelper::TopBarGlyphSize() - 2.0f;
+		const Rectangle<float> circle = getLocalBounds().toFloat().withSizeKeepingCentre(diameter, diameter);
+		const bool on = getToggleState();
+		if (on)
+		{
+			g.setColour(Colour(0xFFEE6C0A));
+			g.fillEllipse(circle);
+		}
+		else
+		{
+			g.setColour(Colours::white.withAlpha(shouldDrawButtonAsDown || shouldDrawButtonAsHighlighted ? 0.75f : 1.0f));
+			g.drawEllipse(circle.reduced(1.0f), 2.0f);
+		}
+		g.setColour(on ? Colours::black : Colours::white);
+		g.setFont(Font(FontOptions(diameter * 0.75f, Font::bold)));
+		g.drawText("?", circle, Justification::centred);
+	}
+};
+
+// The help mode (iPad): it covers the whole main window, with the tool windows shown in
+// it, and takes every touch, so nothing below it is pressed. The touched control (or
+// the nearest parent of it that has a tooltip) is framed, and its tooltip is shown in a
+// bubble beside it. Only the "?" button stays free: it switches the mode off.
+class HelpOverlay : public Component
+{
+public:
+	HelpOverlay(Component& host, Component& freeButton) : host(host), freeButton(freeButton)
+	{
+		setAlwaysOnTop(true);
+	}
+
+	bool hitTest(int x, int y) override
+	{
+		return !host.getLocalArea(&freeButton, freeButton.getLocalBounds()).contains(x, y);
+	}
+
+	void mouseDown(const MouseEvent& event) override
+	{
+		target = nullptr;
+		text.clear();
+		for (Component* c = componentAt(host, event.getEventRelativeTo(&host).getPosition()); c != nullptr && c != &host;
+			c = c->getParentComponent())
+		{
+			if (TooltipClient* client = dynamic_cast<TooltipClient*>(c))
+			{
+				const String tip = client->getTooltip();
+				if (tip.isNotEmpty())
+				{
+					target = c;
+					text = tip;
+					break;
+				}
+			}
+		}
+		repaint();
+	}
+
+	void paint(Graphics& g) override
+	{
+		if (target == nullptr || text.isEmpty())
+		{
+			return;
+		}
+		const Rectangle<int> frame = getLocalArea(target.getComponent(), target->getLocalBounds()).expanded(2);
+		g.setColour(Colour(0xFFEE6C0A));
+		g.drawRect(frame, 2);
+
+		AttributedString string;
+		string.setJustification(Justification::centredLeft);
+		string.append(text, Font(FontOptions(15.0f)), Colours::white);
+		TextLayout layout;
+		layout.createLayout(string, (float)BubbleTextWidth);
+		const int width = roundToInt(std::ceil(layout.getWidth())) + 2 * BubblePadding;
+		const int height = roundToInt(std::ceil(layout.getHeight())) + 2 * BubblePadding;
+
+		// beside the control: on its right, else on its left, else below it, else above it;
+		// always inside the window
+		const Rectangle<int> area = getLocalBounds().reduced(6);
+		Rectangle<int> bubble(frame.getRight() + BubbleGap, frame.getCentreY() - height / 2, width, height);
+		if (bubble.getRight() > area.getRight())
+		{
+			bubble.setX(frame.getX() - BubbleGap - width);
+		}
+		if (bubble.getX() < area.getX())
+		{
+			bubble.setPosition(frame.getCentreX() - width / 2, frame.getBottom() + BubbleGap);
+			if (bubble.getBottom() > area.getBottom())
+			{
+				bubble.setY(frame.getY() - BubbleGap - height);
+			}
+		}
+		bubble = bubble.constrainedWithin(area);
+
+		g.setColour(Colour(0xFF1B2327));
+		g.fillRoundedRectangle(bubble.toFloat(), 6.0f);
+		g.setColour(Colour(0xFFEE6C0A));
+		g.drawRoundedRectangle(bubble.toFloat().reduced(0.75f), 6.0f, 1.5f);
+		layout.draw(g, bubble.reduced(BubblePadding).toFloat());
+	}
+
+private:
+	// The deepest visible component at the point (in the coordinates of the parent) that
+	// would take a click there; this overlay is left out.
+	Component* componentAt(Component& parent, juce::Point<int> point)
+	{
+		for (int i = parent.getNumChildComponents(); --i >= 0;)
+		{
+			Component* child = parent.getChildComponent(i);
+			if (child == this || !child->isVisible() || !child->getBounds().contains(point))
+			{
+				continue;
+			}
+			const juce::Point<int> local = point - child->getPosition();
+			if (child->hitTest(local.x, local.y))
+			{
+				Component* inner = componentAt(*child, local);
+				return inner != nullptr ? inner : child;
+			}
+		}
+		return nullptr;
+	}
+
+	static const int BubbleTextWidth = 300;
+	static const int BubblePadding = 12;
+	static const int BubbleGap = 10;
+
+	Component& host;
+	Component& freeButton;
+	Component::SafePointer<Component> target;
+	String text;
+};
+
 // A thin bar on the upper edge of the virtual keyboard: dragging it with the mouse
 // changes the height of the keyboard, a double click restores the default height.
 class KeyboardResizer : public Component
@@ -312,6 +517,8 @@ SceneComponent::SceneComponent (Settings& settings)
     : settings(settings)
 {
     //[Constructor_pre] You can add your own custom stuff here..
+    // on the iPad the tool windows are shown inside the main window, in this component
+    ToolWindow::SetHost(this);
     //[/Constructor_pre]
 
     topbarPanel.reset (new GroupComponent ("Top Bar",
@@ -446,9 +653,10 @@ SceneComponent::SceneComponent (Settings& settings)
 			return String();
 		};
 	playbackViewport.reset(new Viewport());
+	GuiHelper::KeepSlidersFromScrolling(*playbackComponent); // iPad: dragging a slider does not scroll the panel
 	playbackViewport->setViewedComponent(playbackComponent.get(), false);
 	playbackViewport->setScrollBarsShown(true, false);
-	playbackViewport->setScrollBarThickness(8);
+	playbackViewport->setScrollBarThickness(GuiHelper::TouchUi() ? (int)GuiHelper::TouchScrollBarWidth : 8); // iPad: for a finger
 	playbackPanel->addAndMakeVisible(playbackViewport.get());
 
 	keyboardComponent.reset(new KeyboardComponent(settings, pianoController));
@@ -512,6 +720,15 @@ SceneComponent::SceneComponent (Settings& settings)
 		Image(), 1.000f, Colour(0x00000000));
 	pianoRoomButton->onClick = [this]() { showPianoRoom(); };
 	pianoRoomButton->setBounds(getWidth() - 150 - 32, 8, 32, 28);
+	if (GuiHelper::TouchUi())
+	{
+		// iPad: the help mode, in the place of the tooltips (the rightmost button)
+		helpButton.reset(new HelpButton());
+		addAndMakeVisible(helpButton.get());
+		helpButton->setTooltip(TRANS("Help mode: touch a control to see what it does"));
+		helpButton->onClick = [this]() { setHelpMode(helpOverlay == nullptr); };
+	}
+	createIconStrip();
 	// the folders of the own OTS files of the styles (see OneTouchSettings)
 	OneTouchSettings::CreateFolders(settings.GetLastStateFile().getSiblingFile("OTS"));
 	// the keyboard shortcuts of the Accompaniment window work in every window (see
@@ -547,6 +764,7 @@ SceneComponent::SceneComponent (Settings& settings)
 	pianoConnector.startThread();
     pianoController.SetPianoConnector(&pianoConnector);
     pianoController.AddListener(this);
+    midiDevice.SetSynth(&soundFontSynth);
     pianoController.sendToMidiDevice = [this](const MidiMessage& message) { midiDevice.Send(message); };
     pianoController.sendToPianoKeyboard = [this](const MidiMessage& message)
     	{
@@ -620,10 +838,16 @@ SceneComponent::~SceneComponent()
     pianoRoomWindow = nullptr;
     songSelectorWindow = nullptr;
     audioInputWindow = nullptr;
-    audioRecorder = nullptr; // (after its windows: closes the audio device)
+    audioRecorder = nullptr; // (after its windows: closes the audio devices; the built-in synthesizer plays no more)
+    if (iconPanel)
+    {
+        iconPanel->removeMouseListener(iconStripDragWatcher.get());
+    }
     styleMixerButton = nullptr;
     accompanimentButton = nullptr;
     otsButton = nullptr;
+    helpOverlay = nullptr;
+    helpButton = nullptr;
     pianoRoomButton = nullptr;
     recorderButton = nullptr;
     songSelectorButton = nullptr;
@@ -733,15 +957,13 @@ void SceneComponent::resized()
     scoreButton->setBounds (0 + 298, (-8) + 18, 80, 34);
     mixerButton->setBounds (0 + 458, (-8) + 18, 80, 34);
     //[UserResized] Add your own custom resize handling here..
-    if (styleMixerButton) // created after the first layout
+    if (iconStrip) // created after the first layout
     {
-        // Song Selector, Recording, Accompaniment, OTS, Accompaniment mixer, (Balance, keyboard, ...)
-        songSelectorButton->setBounds(getWidth() - 360 - 32, 8, 32, 28);
-        recorderButton->setBounds(getWidth() - 325 - 32, 8, 32, 28);
-        accompanimentButton->setBounds(getWidth() - 290 - 32, 8, 32, 28);
-        otsButton->setBounds(getWidth() - 255 - 32, 8, 32, 28);
-        styleMixerButton->setBounds(getWidth() - 220 - 32, 8, 32, 28);
-        pianoRoomButton->setBounds(getWidth() - 150 - 32, 8, 32, 28);
+        layoutTopBar();
+        if (helpOverlay)
+        {
+            helpOverlay->setBounds(getLocalBounds());
+        }
     }
     // the height of the virtual keyboard can be changed by the user
     const int keyboardHeight = getKeyboardHeight();
@@ -749,14 +971,15 @@ void SceneComponent::resized()
     const int contentHeight = getHeight() - 44 - (keyboardPanel->isVisible() ? keyboardHeight : 0);
     playbackPanel->setBounds(playbackPanel->getX(), playbackPanel->getY(), playbackPanel->getWidth(), contentHeight);
     largeContentPanel->setBounds(largeContentPanel->getX(), largeContentPanel->getY(), largeContentPanel->getWidth(), contentHeight);
-    keyboardResizer->setBounds(0, keyboardPanel->getY() - KeyboardResizerHeight / 2, getWidth(), KeyboardResizerHeight);
+    keyboardResizer->setBounds(0, keyboardPanel->getY() - GetKeyboardResizerHeight() / 2, getWidth(), GetKeyboardResizerHeight());
     keyboardResizer->setVisible(keyboardPanel->isVisible());
     keyboardResizer->toFront(false);
+    ToolWindow::HostResized(); // the tool windows shown inside the main window stay in it
 	// the left panel scrolls if it is lower than its controls need
 	playbackViewport->setBounds(0, 0, playbackPanel->getWidth(), playbackPanel->getHeight());
-	const bool scroll = playbackPanel->getHeight() < PlaybackComponent::MinimumHeight;
+	const bool scroll = playbackPanel->getHeight() < PlaybackComponent::GetMinimumHeight();
 	playbackComponent->setSize(playbackPanel->getWidth() - (scroll ? playbackViewport->getScrollBarThickness() : 0),
-		jmax(playbackPanel->getHeight(), (int)PlaybackComponent::MinimumHeight));
+		jmax(playbackPanel->getHeight(), PlaybackComponent::GetMinimumHeight()));
     keyboardComponent->setBounds(0, 0, keyboardPanel->getWidth(), keyboardPanel->getHeight());
 
 	if (voiceComponent->isVisible())
@@ -777,6 +1000,10 @@ void SceneComponent::resized()
 void SceneComponent::buttonClicked (Button* buttonThatWasClicked)
 {
     //[UserbuttonClicked_Pre]
+    if (buttonThatWasClicked->getParentComponent() == iconPanel.get() && iconPanel != nullptr && iconStripWasDragged())
+    {
+        return; // the strip of the top bar was dragged with the button: not a click
+    }
     //[/UserbuttonClicked_Pre]
 
     if (buttonThatWasClicked == muteButton.get())
@@ -888,7 +1115,7 @@ void SceneComponent::PianoStateChanged(PianoController::Aspect aspect, PianoCont
 void SceneComponent::updateSettingsState()
 {
 	bool mute = !pianoController.GetLocalControl() && pianoController.IsConnected();
-	muteButton->setImages(false, true, true, ImageCache::getFromMemory(
+	muteButton->setImages(false, true, true, GuiHelper::TopBarIcon(
 			mute ? BinaryData::buttonmute_png : BinaryData::buttonvolume_png,
 			mute ? BinaryData::buttonmute_pngSize : BinaryData::buttonvolume_pngSize),
 			1.000f, Colour (0x00000000), Image(), 0.750f, Colour (0x00000000), Image(), 1.000f, Colour (0x00000000));
@@ -916,11 +1143,14 @@ void SceneComponent::showMenu()
 	}
 	menu.addItem(1, TRANS("Connection Settings"));
 	menu.addItem(4, TRANS("Reset Connection"));
-	menu.addItem(2, TRANS("Resync State from Piano"));
-	menu.addItem(3, TRANS("Reset Piano to Default State"));
+	// these two talk to the piano: grey without it
+	menu.addItem(2, TRANS("Resync State from Piano"), pianoController.IsConnected());
+	menu.addItem(3, TRANS("Reset Piano to Default State"), pianoController.IsConnected());
 	menu.addSectionHeader(TRANS("REGISTRATION MEMORY"));
-	menu.addItem(101, TRANS("Load Piano State"));
-	menu.addItem(102, TRANS("Save Piano State"));
+	// (usable without the piano too: the file holds the channels of the Mixer and of the
+	// live play as well, hence the general name)
+	menu.addItem(101, TRANS("Load State"));
+	menu.addItem(102, TRANS("Save State"));
 	// (the Recording, Accompaniment and OTS windows are opened by the icons of the top bar)
 	menu.addSectionHeader(TRANS("TOOLS"));
 	menu.addItem(401, TRANS("Import factory OTS"));
@@ -1084,14 +1314,31 @@ void SceneComponent::checkConnection()
 	checkPianoAvailability(curTime);
 	restoreSongInPiano(curTime);
 
+	if (pianoController.IsConnected())
+	{
+		searchSince = Time(); // (the next search begins when the connection is lost)
+	}
 	if (!pianoController.IsConnected())
 	{
 		String prefix = midiConnector->IsConnected() ? TRANS("Connecting to the instrument") : TRANS("Looking for the instrument");
+		// the time of the search is counted anew when the piano's port appears or disappears
+		// (plugged in: "Connecting..." is shown again while the piano is being connected)
+		const bool portThere = networkConnection || midiConnector->IsConnected();
+		if (searchSince.toMilliseconds() == 0 || portThere != searchPortThere)
+		{
+			searchPortThere = portThere;
+			searchSince = curTime;
+		}
 		String status = statusLabel->getText();
 		if (pianoController.IsMidiDevicePlayback())
 		{
 			// playing on the MIDI device; the piano is still looked for in the background
-			status = TRANS("MIDI device: NAME").replace("NAME", midiDevice.GetOutputName());
+			status = midiDeviceStatus();
+		}
+		else if ((curTime - searchSince).inMilliseconds() >= (portThere ? PianoUnavailableMs : PianoUnavailableNoPortMs))
+		{
+			// not found for a while: said plainly, without the running dots (see PianoUnavailableMs)
+			status = TRANS("The piano is not available");
 		}
 		else if (status.startsWith(prefix) && status.length() < prefix.length() + 10)
 		{
@@ -1135,7 +1382,7 @@ void SceneComponent::checkConnection()
 		{
 			// with MIDI device playback the device is shown (the piano is connected too)
 			statusLabel->setText(pianoController.IsMidiDevicePlayback() ?
-				TRANS("MIDI device: NAME").replace("NAME", midiDevice.GetOutputName()) :
+				midiDeviceStatus() :
 				networkConnection ? TRANS("Connected (Network)") : TRANS("Connected (USB)"),
 				NotificationType::dontSendNotification);
 		}
@@ -1159,11 +1406,15 @@ void SceneComponent::applySettings()
 		updatePlaybackSource();
 	}
 
-	if (currentMidiIn2 != settings.midiIn2 || currentMidiOut != settings.midiOut)
+	if (currentMidiIn2 != settings.midiIn2 || currentMidiOut != settings.midiOut || currentSoundFont != settings.soundFont ||
+		currentAudioSource != settings.audioSource)
 	{
 		currentMidiIn2 = settings.midiIn2;
 		currentMidiOut = settings.midiOut;
+		currentSoundFont = settings.soundFont;
+		currentAudioSource = settings.audioSource;
 		midiDevice.SetPorts(settings.midiIn2, settings.midiOut);
+		updateBuiltInSynth();
 		updatePlaybackAvailability();
 	}
 
@@ -1216,12 +1467,14 @@ void SceneComponent::resetMidiConnector()
 	// if it is allowed and there is no USB; otherwise there is no connection (a USB
 	// connector without a port: the piano is not available until its port appears)
 	const String port = settings.connectionMode != Settings::cmNetworkOnly ? findAvailablePianoPort() : String();
-	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly;
+	// (a MIDI keyboard chosen instead of the piano: no connection to the piano at all)
+	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly && !settings.NoPiano();
 	usbPort = useNetwork ? String() : port;
 	networkConnection = useNetwork;
 	Logger::writeToLog("Connection (" + Settings::ConnectionModeName(settings.connectionMode) + "): " +
 		(useNetwork ? "network, " + settings.pianoIp :
 		port.isNotEmpty() ? "USB, " + port :
+		settings.NoPiano() ? String("none, a MIDI keyboard is used instead of the piano") :
 		"none, the piano's MIDI port " + (settings.midiPort.isEmpty() ? String("(automatic)") : settings.midiPort) +
 		" is not available"));
 
@@ -1380,12 +1633,47 @@ void SceneComponent::resetConnection()
 	midiDevice.SetPorts("", "");
 	midiDevice.SetPorts(settings.midiIn2, settings.midiOut);
 	midiDevice.Refresh();
+	updateBuiltInSynth();
 
 	usbUploadFailed = false;
 	pianoMissing = false;
 
 	lastAvailability = -1;
 	updatePlaybackAvailability();
+}
+
+// The built-in synthesizer is in use while it is the MIDI Out: its SoundFont is loaded (on
+// a thread of its own: the MIDI device becomes available when it is loaded, see
+// updatePlaybackAvailability) and the audio output is open. On the iPad the audio output
+// is open with any MIDI Out, silent: a program that plays no sound is stopped by the
+// system in the background, and nothing would be sent to the synthesizer app in front.
+void SceneComponent::updateBuiltInSynth()
+{
+	const bool synth = settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
+#if JUCE_IOS
+	const bool output = settings.midiOut.isNotEmpty();
+#else
+	const bool output = synth;
+#endif
+	if (synth)
+	{
+		soundFontSynth.LoadInBackground(settings.GetSoundFontFile(), settings.GetBuiltInSoundFont());
+	}
+	if (output || audioRecorder)
+	{
+		getAudioRecorder().SetOutputPlayer(output ? &soundFontSynth : nullptr);
+		// the audio recording takes the sound of the synthesizer if that was chosen in the
+		// Audio Interface window (only while the synthesizer is the MIDI Out)
+		getAudioRecorder().SetSynthSource(settings.SynthIsAudioSource() ? &soundFontSynth : nullptr);
+	}
+}
+
+// The status of the playback on the MIDI device. iPad: the name of the device is not
+// shown (it is seen in the Connection Settings).
+String SceneComponent::midiDeviceStatus() const
+{
+	return GuiHelper::TouchUi() ? TRANS("Output: MIDI Out") :
+		TRANS("MIDI device: NAME").replace("NAME", MidiDeviceConnector::GetDisplayName(midiDevice.GetOutputName()));
 }
 
 // Which players can be chosen now.
@@ -1496,12 +1784,12 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 
 	if (midiDevice.IsOutputOpen())
 	{
-		Logger::writeToLog("Piano not available, playing on MIDI device " + midiDevice.GetOutputName());
+		Logger::writeToLog("Piano not available, playing on MIDI device " + MidiDeviceConnector::GetDisplayName(midiDevice.GetOutputName()));
 		pianoController.SetPlaybackSource(PianoController::psMidiDevice, true);
 		loadLastSong();
 		updateSettingsState();
 	}
-	else if (!noMidiOutMessageShown)
+	else if (!noMidiOutMessageShown && !soundFontSynth.IsLoading()) // (the built-in synthesizer: when its SoundFont is loaded)
 	{
 		noMidiOutMessageShown = true;
 		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",
@@ -1519,6 +1807,10 @@ String SceneComponent::findAvailablePianoPort() const
 	for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
 	for (auto& device : MidiOutput::getAvailableDevices()) outputs.add(device.name);
 
+	if (settings.NoPiano())
+	{
+		return String(); // (a MIDI keyboard is used instead of the piano)
+	}
 	if (settings.midiPort.isNotEmpty())
 	{
 		return outputs.contains(settings.midiPort) ? settings.midiPort : String();
@@ -1528,7 +1820,7 @@ String SceneComponent::findAvailablePianoPort() const
 	{
 		const bool secondPort = name.endsWith("-2") || name.endsWithIgnoreCase(" 2 port") ||
 			name.endsWithIgnoreCase(" 2port");
-		if (name.startsWithIgnoreCase("CSP-") && !secondPort && inputs.contains(name))
+		if (MidiDeviceConnector::IsPianoPort(name) && !secondPort && inputs.contains(name))
 		{
 			return name;
 		}
@@ -1860,7 +2152,155 @@ int SceneComponent::getMaxKeyboardHeight() const
 	const int DefaultKeyWidth = 16; // as in KeyboardComponent
 	const int NumWhiteKeys = 52;
 	const int fullWidthHeight = DefaultKeyboardHeight * getWidth() / (DefaultKeyWidth * NumWhiteKeys);
-	return std::max(DefaultKeyboardHeight, std::min(fullWidthHeight, getHeight() / 2));
+	int maxHeight = std::min(fullWidthHeight, getHeight() / 2);
+	if (GuiHelper::TouchUi())
+	{
+		// iPad: and only as high as the whole left panel still fits above it (it does not
+		// have to be scrolled); 44: the top bar
+		maxHeight = std::min(maxHeight, getHeight() - 44 - PlaybackComponent::GetMinimumHeight());
+	}
+	return std::max(DefaultKeyboardHeight, maxHeight);
+}
+
+// The top bar after its buttons were created: the image buttons get their icons in the
+// common size, and the buttons between the tabs and the zoom buttons move into the strip.
+void SceneComponent::createIconStrip()
+{
+	const auto setIcon = [](ImageButton& button, const void* data, int size)
+		{
+			button.setImages(false, true, true, GuiHelper::TopBarIcon(data, size), 1.000f, Colour(0x00000000),
+				Image(), 0.750f, Colour(0x00000000), Image(), 1.000f, Colour(0x00000000));
+		};
+	if (GuiHelper::TouchUi())
+	{
+		// (the tooltips of the zoom buttons tell how the score is zoomed)
+		zoomInButton->setTooltip(TRANS("Zoom in the user interface (the score has its own zoom: pinch it with two fingers)"));
+		zoomOutButton->setTooltip(TRANS("Zoom out the user interface (the score has its own zoom: pinch it with two fingers)"));
+	}
+	setIcon(*menuButton, BinaryData::buttonmenu_png, BinaryData::buttonmenu_pngSize);
+	setIcon(*zoomInButton, BinaryData::buttonzoomin_png, BinaryData::buttonzoomin_pngSize);
+	setIcon(*zoomOutButton, BinaryData::buttonzoomout_png, BinaryData::buttonzoomout_pngSize);
+	setIcon(*muteButton, BinaryData::buttonvolume_png, BinaryData::buttonvolume_pngSize);
+	setIcon(*keyboardButton, BinaryData::buttonkeyboard_png, BinaryData::buttonkeyboard_pngSize);
+	setIcon(*balanceButton, BinaryData::buttonbalance_png, BinaryData::buttonbalance_pngSize);
+	setIcon(*pianoRoomButton, BinaryData::buttontune_png, BinaryData::buttontune_pngSize);
+
+	IconStripViewport* strip = new IconStripViewport();
+	iconStrip.reset(strip);
+	iconPanel.reset(new Component());
+	addAndMakeVisible(iconStrip.get());
+	// (the buttons are moved from the top bar into the panel of the strip, in their order)
+	for (Button* button : {(Button*)songSelectorButton.get(), (Button*)recorderButton.get(), (Button*)accompanimentButton.get(),
+		(Button*)otsButton.get(), (Button*)styleMixerButton.get(), (Button*)balanceButton.get(), (Button*)pianoRoomButton.get(),
+		(Button*)keyboardButton.get(), (Button*)muteButton.get()})
+	{
+		iconPanel->addAndMakeVisible(button);
+		// the buttons with a click function (the others are handled in buttonClicked)
+		if (button->onClick)
+		{
+			const std::function<void()> click = button->onClick;
+			button->onClick = [this, click]()
+				{
+					if (!iconStripWasDragged())
+					{
+						click();
+					}
+				};
+		}
+	}
+	iconStrip->setViewedComponent(iconPanel.get(), false);
+	iconStripDragWatcher.reset(new IconStripDragWatcher(*iconStrip, iconStripDownX));
+	iconPanel->addMouseListener(iconStripDragWatcher.get(), true);
+
+	iconScrollLeft.reset(new IconStripArrow(true));
+	iconScrollRight.reset(new IconStripArrow(false));
+	addChildComponent(iconScrollLeft.get());
+	addChildComponent(iconScrollRight.get());
+	const int step = GuiHelper::TopBarButtonSize() + GuiHelper::TopBarButtonGap;
+	iconScrollLeft->onClick = [this, step]() { iconStrip->setViewPosition(iconStrip->getViewPositionX() - step, 0); };
+	iconScrollRight->onClick = [this, step]() { iconStrip->setViewPosition(iconStrip->getViewPositionX() + step, 0); };
+	strip->onScroll = [this]() { updateIconStripArrows(); };
+
+	layoutTopBar();
+}
+
+// The buttons of the top bar: squares of the same size (GuiHelper::TopBarButtonSize) in
+// the middle of the height of the bar. From the right: the "?" button (iPad), the zoom
+// buttons, then the strip, which ends at the tabs.
+void SceneComponent::layoutTopBar()
+{
+	const int size = GuiHelper::TopBarButtonSize();
+	const int gap = GuiHelper::TopBarButtonGap;
+	const int barHeight = 44; // the part of the top bar that is seen
+	const int y = (barHeight - size) / 2;
+	const int margin = GuiHelper::TouchUi() ? 8 : 10;
+
+	menuButton->setBounds(margin - 2, y, size, size);
+	statusLabel->setBounds(menuButton->getRight() + 8, 11, 290 - (menuButton->getRight() + 8) - 2, 24);
+
+	int x = getWidth() - margin;
+	for (Button* button : {helpButton.get(), (Button*)zoomInButton.get(), (Button*)zoomOutButton.get()})
+	{
+		if (button != nullptr)
+		{
+			x -= size;
+			button->setBounds(x, y, size, size);
+			x -= gap;
+		}
+	}
+
+	const int count = iconPanel->getNumChildComponents();
+	const int contentWidth = count * (size + gap) - gap;
+	const int stripLeft = mixerButton->getRight() + 8;
+	const int stripWidth = jmax(0, jmin(contentWidth, x - stripLeft));
+	iconPanel->setSize(contentWidth, barHeight);
+	for (int i = 0; i < count; i++)
+	{
+		iconPanel->getChildComponent(i)->setBounds(i * (size + gap), y, size, size);
+	}
+	iconStrip->setBounds(x - stripWidth, 0, stripWidth, barHeight);
+	iconScrollLeft->setBounds(iconStrip->getX(), y, 14, size);
+	iconScrollRight->setBounds(iconStrip->getRight() - 14, y, 14, size);
+	updateIconStripArrows();
+}
+
+void SceneComponent::updateIconStripArrows()
+{
+	if (iconStrip == nullptr || iconScrollLeft == nullptr)
+	{
+		return;
+	}
+	const int position = iconStrip->getViewPositionX();
+	const int hidden = iconPanel->getWidth() - iconStrip->getWidth();
+	iconScrollLeft->setVisible(hidden > 0 && position > 0);
+	iconScrollRight->setVisible(hidden > 0 && position < hidden);
+	iconScrollLeft->toFront(false);
+	iconScrollRight->toFront(false);
+}
+
+bool SceneComponent::iconStripWasDragged() const
+{
+	return iconStrip != nullptr && std::abs(iconStrip->getViewPositionX() - iconStripDownX) > 3;
+}
+
+void SceneComponent::setHelpMode(bool on)
+{
+	if (helpButton == nullptr)
+	{
+		return;
+	}
+	helpButton->setToggleState(on, dontSendNotification);
+	if (on && helpOverlay == nullptr)
+	{
+		helpOverlay.reset(new HelpOverlay(*this, *helpButton));
+		addAndMakeVisible(helpOverlay.get());
+		helpOverlay->setBounds(getLocalBounds());
+		helpOverlay->toFront(false); // above the tool windows shown in the main window
+	}
+	else if (!on)
+	{
+		helpOverlay = nullptr;
+	}
 }
 
 int SceneComponent::getKeyboardHeight() const

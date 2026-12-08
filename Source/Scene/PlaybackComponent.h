@@ -21,6 +21,7 @@
 
 //[Headers]     -- You can add your own extra header files here --
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "GuiHelper.h"
 #include "PianoController.h"
 #include "Settings.h"
 //[/Headers]
@@ -49,6 +50,8 @@ public:
     //[UserMethods]     -- You can add your own custom methods in this section.
     // the height needed for all controls (the left panel scrolls if it is lower)
     const static int MinimumHeight = 648;
+    // (iPad: the rows of the Live Play are higher, for a finger, see resized)
+    static int GetMinimumHeight() { return GuiHelper::TouchUi() ? MinimumHeight - 52 : MinimumHeight; } // (iPad: see resized)
     // Opens the Song Selector (onChooseSong); without it, the file dialog.
     void chooseSong();
     // The file dialog for a MIDI file (also from the Song Selector).
@@ -107,6 +110,13 @@ private:
     const static int LongPressMs = 1000;
     int longPressId = 0;       // identifies the current press; older timers are ignored
     bool longPressDone = false; // the jump was done: the click on release is ignored
+    // iPad (GuiHelper::TouchUi): a touch on the rewind or forward button steps a beat, two
+    // quick touches a measure (see stepByTouch); the first touch of the two is kept here
+    Button* stepTouchButton = nullptr;
+    uint32 stepTouchTime = 0;
+    PianoController::Position stepTouchStart = {1, 1}; // the position before the first touch
+    void stepByTouch(Button* button, bool forward);
+    static const int DoubleTouchMs = 300;
     // Live Play: on the piano's own keyboard parts (Voice tab) or on the Mixer channels
     std::unique_ptr<Label> livePlayLabel;
     std::unique_ptr<ToggleButton> livePianoButton;

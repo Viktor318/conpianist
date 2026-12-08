@@ -21,6 +21,7 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 #include "AudioRecorder.h"
 
 // Audio Interface window (Main menu, Tools): the audio input the sound of the piano comes
@@ -58,6 +59,23 @@ private:
 	float levels[NumMeters] = {}; // the level shown, falling slowly
 	bool recording = false;       // audio is being recorded: the device cannot be changed
 	String latencyText;
+	// The source of the recording, above the device setup: the audio device, or the
+	// built-in synthesizer (see AudioRecorder::SetSynthSource). The row is there only
+	// while the built-in synthesizer is the MIDI Out (iPad).
+	Label sourceLabel;
+	ComboBox sourceComboBox;
+	bool sourceShown = false;
+	bool synthSource = false;
+	// The one button of the window, in the middle: closes it (the setup is in effect at once).
+	TextButton okButton;
+	static const int OkWidth = 100;
+
+	bool ShouldShowSource() const;
+	int RowHeight() const;     // of the source row and of the OK button
+	int SourceArea() const;    // the height of the source row with its space (0: not shown)
+	int OkArea() const;        // the height of the OK button with its space
+	int ContentBottom() const; // where the device setup, the levels and the latency end
+	void UpdateSource();
 
 	void changeListenerCallback(ChangeBroadcaster* source) override;
 	void timerCallback() override;
@@ -72,11 +90,10 @@ private:
 
 // The Audio Interface window: not modal and always on top, like the other windows.
 // Closing only hides it (and closes the device).
-class AudioInputWindow : public DocumentWindow
+class AudioInputWindow : public ToolWindow
 {
 public:
 	AudioInputWindow(Settings& settings, AudioRecorder& audioRecorder);
-	void closeButtonPressed() override;
 	void visibilityChanged() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not

@@ -31,10 +31,17 @@ A teljes lista a [CHANGELOG.md](https://github.com/Viktor318/conpianist/blob/dev
 - A PDF-ből átalakított MusicXML-kották egy része még hibás; a kotta ellenőrzése ilyenkor a PDF-kottát ajánlja, ha van.
 - Doricóból exportált kottánál a le nem zárt pedálvonalak egymás alá torlódhatnak, a sor elején több kapcsos zárójel jelenhet meg, és a tempófeliratok egymásra csúszhatnak.
 - A hang és a MIDI egymáshoz igazítása a meghajtó által jelzett késésen alapul; ha a meghajtó pontatlan értéket jelez, a hang néhány ezredmásodperccel elcsúszhat.
-- A PDF-kotta csak Windowson (és iPaden) jelenik meg.
+- A PDF-kotta csak Windowson és iPaden jelenik meg.
 
 ### Telepítés
 Csomagold ki a ZIP-fájlt egy tetszőleges mappába, és indítsd el a `ConPianist.exe`-t. A `Resources` mappának és a `.dll` fájloknak (köztük az új `pdfium.dll`-nek) az `.exe` mellett kell maradniuk. A PDF-kották a `%APPDATA%\ConPianist\Songs\PDF Score` mappába kerülnek (a Yamaha-kották PDF-, JSON- és MIDI-fájljai), vagy egy MIDI-fájl mellé, azonos néven. A hangfelvételhez a zongora USB-meghajtója kell (Yamaha Steinberg USB Driver), az MP3-hoz a LAME kódoló (lásd az 5.0.1 kiadási jegyzetét).
+
+### iPad-változat (próbaváltozat)
+A release-ben külön letölthető az iPad-változat is (`ConPianist-5.2-iPad-preview.zip`, benne az `.ipa` és a licencek). Ez próbaváltozat: a program fut, a zongorához csatlakozik, a kotta és az OTS működik, de a felülete még nincs érintésre alakítva (a gombokat néha többször kell megérinteni, az ablakok az asztali elrendezést követik).
+- **Telepítés:** az `.ipa` aláíratlan, a saját Apple ID-ddal kell aláírni és telepíteni, például a Sideloadlyval vagy az AltStore-ral. Ingyenes Apple ID-vel az aláírás 7 nap után lejár, ilyenkor újra kell telepíteni.
+- **Követelmény:** iPadOS 15 vagy újabb. Kipróbálva iPad Pro 12,9" (5. generáció, M1) gépen.
+- **Kapcsolat:** az alap a „Csak USB” (USB-kábellel a zongorához); hálózaton is működik, de iPaden lassú.
+- **Adatok:** a dalokat, kottákat, az OTS- és a stílusfájlokat a Fájlok alkalmazással lehet az iPad saját tárhelyén lévő ConPianist mappába másolni, ugyanabban a szerkezetben, mint a PC-n a `%APPDATA%\ConPianist` mappában. A program naplója ugyanitt, a Logs mappában van.
 
 <details>
 <summary>English</summary>
@@ -72,9 +79,16 @@ The full list is in [CHANGELOG.md](https://github.com/Viktor318/conpianist/blob/
 - Some of the MusicXML scores converted from PDF are still faulty; Check Score then recommends the PDF score, if there is one.
 - In scores exported from Dorico, pedal lines that are not closed may pile up, several braces may appear at the start of a system, and tempo texts may overlap.
 - The audio is lined up with the MIDI using the latency the driver reports; if the driver reports an inaccurate value, the audio may be off by a few milliseconds.
-- PDF scores are shown only on Windows (and the iPad).
+- PDF scores are shown only on Windows and on the iPad.
 
 ### Installation
 Unzip the file to any folder and start `ConPianist.exe`. The `Resources` folder and the `.dll` files (among them the new `pdfium.dll`) must stay next to the `.exe`. PDF scores go into `%APPDATA%\ConPianist\Songs\PDF Score` (the PDF, JSON and MIDI files of the Yamaha scores), or next to a MIDI file, with the same name. Audio recording needs the piano's USB driver (Yamaha Steinberg USB Driver), MP3 needs the LAME encoder (see the 5.0.1 release notes).
+
+### iPad version (preview)
+The release also has the iPad version as a separate download (`ConPianist-5.2-iPad-preview.zip`, with the `.ipa` and the licenses). It is a preview: the program runs, connects to the piano, the score and the OTS work, but the user interface is not adapted to touch yet (buttons sometimes need several taps, the windows follow the desktop layout).
+- **Installation:** the `.ipa` is unsigned; sign and install it with your own Apple ID, e.g. with Sideloadly or AltStore. With a free Apple ID the signature expires after 7 days, then it has to be installed again.
+- **Requirements:** iPadOS 15 or later. Tested on an iPad Pro 12.9" (5th generation, M1).
+- **Connection:** "USB only" is the default (USB cable to the piano); the network works too, but it is slow on the iPad.
+- **Data:** songs, scores, OTS and style files can be copied with the Files app into the ConPianist folder on the iPad (On My iPad › ConPianist), in the same structure as in `%APPDATA%\ConPianist` on the PC. The program's log is there too, in the Logs folder.
 
 </details>

@@ -335,6 +335,31 @@ def finish_part(measures, systems, sp):
             last.length = end; last.warnings = [w for w in last.warnings if 'rovidebb' not in w and 'utemhossz' not in w]
     link_curves(systems, measures)
     join_wedges(measures)
+    # a volta bracket without a recognized number (the Bonus Songs: the numbers are drawn in a text font): the bracket
+    # ending at a repeat sign is the first one, the one beginning after it the second. The line of a long first
+    # bracket is drawn only over its first and last systems (Classic03, Figaro): a bracket not ending at a repeat
+    # sign is the beginning of the first one if the line is there again at the next repeat sign.
+    cur = None; open_first = False; closed = False
+    for i, m in enumerate(measures):
+        v = m.volta
+        if isinstance(v, int):
+            cur = v
+            if v == 1: open_first = True
+        elif v == 'cont':
+            if closed:
+                m.volta = cur = 2
+            elif cur is None and not open_first:
+                j = i
+                while j + 1 < len(measures) and measures[j + 1].volta == 'cont' and measures[j].right_bar != 'repeat-end': j += 1
+                if measures[j].right_bar != 'repeat-end':
+                    j = next((k for k in range(j + 1, len(measures))
+                              if measures[k].right_bar == 'repeat-end' or isinstance(measures[k].volta, int)), None)
+                if j is not None and measures[j].right_bar == 'repeat-end' and measures[j].volta == 'cont':
+                    m.volta = cur = 1; open_first = True
+        else:
+            cur = None
+        closed = m.right_bar == 'repeat-end' and open_first and m.volta in (1, 'cont')
+        if m.right_bar == 'repeat-end': open_first = False
     cur = None
     for i, m in enumerate(measures):
         v = m.volta
@@ -419,7 +444,20 @@ def convert(pdf, out_dir, args):
                                                            and len(mm.group(1)) == 3 else [])
                     if not meta['tempo_text'] and word: meta['tempo_text'] = re.sub(r'\s+[A-Za-z]$', '', word.group(0).strip())
                     for g in c['g']: g.used = True
+                elif re.match(r'[^A-Za-z]{0,4}(\(c\)|[cC@])?\s*Yamaha\s+Mus', t):
+                    # the copyright line of Yamaha below the last system (Bonus Songs: "© Yamaha Music Entertainment
+                    # Holdings, Inc."), and only that: not a text of the score, it is kept in the data of the file
+                    # (the pedal mark would be drawn below it)
+                    if len(t) > len(meta.get('rights') or ''): meta['rights'] = t.replace('©', '(c)')
+                    for g in c['g']: g.used = True
+                elif re.search(r'Entertainment\s+Holdings', t):
+                    # the same line read without its beginning ("usic Entertainment Holdings,"): left out as well
+                    for g in c['g']: g.used = True
                 elif len(re.findall(r'[A-Za-z0-9]', t)) >= 2:
+                    # "cresc." in italics is often misread ("CTESC.", "CreSC.", "CYESC"), also with a dash read
+                    # from the line after it
+                    if re.search(r'\b[Cc][RrTtYy][Ee][Ss][Cc]\b', t) and not re.search(r'\bcresc\.', t):
+                        t = re.sub(r'\b[Cc][RrTtYy][Ee][Ss][Cc]\b\.?', 'cresc.', t).strip(' —–-:')
                     # full words are not abbreviations: a dot read after them is OCR noise
                     if t.endswith('.') and t[:-1].split()[-1].lower() in FULL_WORDS: t = t[:-1]
                     place = 'above' if (c['y0'] + c['y1']) / 2 < sy.staves[0].top else 'below'

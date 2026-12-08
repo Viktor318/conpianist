@@ -39,7 +39,10 @@
 class PdfScoreMap
 {
 public:
-	bool Load(const File& file);
+	// emptyLeadMeasures: the empty measures at the beginning of the song that the piano
+	// leaves out (see LocalSongPlayer::EmptyLeadMeasures); the score data has them as
+	// played measures not in the score, they are left out here too.
+	bool Load(const File& file, int emptyLeadMeasures = 0);
 	void Clear();
 	bool IsLoaded() const { return !m_seqs.empty(); }
 	int GetPlayedMeasures() const { return (int)m_seqs.size(); }

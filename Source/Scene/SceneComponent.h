@@ -21,6 +21,7 @@
 
 //[Headers]     -- You can add your own extra header files here --
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "GuiHelper.h"
 #include "PianoController.h"
 #include "PlaybackComponent.h"
 #include "VoiceComponent.h"
@@ -195,6 +196,28 @@ private:
     std::unique_ptr<TopBarButton> otsButton;
     std::unique_ptr<TopBarButton> styleMixerButton;
     std::unique_ptr<ImageButton> pianoRoomButton;
+    // iPad (GuiHelper::TouchUi): the tooltips do not appear there (no mouse to hover with).
+    // The "?" button of the top bar switches the help mode: a touched control shows its
+    // tooltip in a bubble beside it, and does nothing else (see HelpOverlay).
+    std::unique_ptr<Button> helpButton;
+    // The buttons of the top bar between the tabs and the zoom buttons are in a strip
+    // that scrolls sideways when they do not all fit (a narrow window, a large zoom): they
+    // do not run over the tabs. The zoom buttons (and on the iPad the "?" button) are not
+    // in it: they are always there, so the zoom can always be changed back. An arrow at
+    // an end of the strip shows that there are more buttons that way; the strip is scrolled
+    // with a finger (iPad), with the mouse wheel, or by clicking an arrow.
+    std::unique_ptr<Viewport> iconStrip;
+    std::unique_ptr<Component> iconPanel;
+    std::unique_ptr<Button> iconScrollLeft;
+    std::unique_ptr<Button> iconScrollRight;
+    std::unique_ptr<MouseListener> iconStripDragWatcher;
+    int iconStripDownX = 0; // the position of the strip when a button of it was pressed
+    void createIconStrip();
+    void layoutTopBar();
+    void updateIconStripArrows();
+    bool iconStripWasDragged() const;
+    std::unique_ptr<Component> helpOverlay;
+    void setHelpMode(bool on);
 	std::unique_ptr<LocalMidiConnector> localMidiConnector;
 	std::unique_ptr<RtpMidiConnector> rtpMidiConnector;
 	MidiConnector* midiConnector = nullptr;
@@ -209,9 +232,16 @@ private:
 	const static int ResetConnectingInterval = 15; // seconds
 	const static int DefaultKeyboardHeight = 67;
 	const static int KeyboardResizerHeight = 7;
+	// (iPad: thicker, so that a finger can take it)
+	static int GetKeyboardResizerHeight() { return GuiHelper::TouchUi() ? 16 : KeyboardResizerHeight; }
 	std::unique_ptr<Component> keyboardResizer;
 	// MIDI device (MIDI Out, MIDI In 2): used for playback when the piano is not
 	// available for this time (USB / network connection), or when chosen by the user
+	// The built-in synthesizer: the MIDI Out of the MIDI device when it is chosen there
+	// (see MidiDeviceConnector::BuiltInSynthOutput, updateBuiltInSynth).
+	SoundFontSynth soundFontSynth;
+	String currentSoundFont;
+	String currentAudioSource;
 	MidiDeviceConnector midiDevice;
 	// The piano's second MIDI port (e.g. "CSP-170-2", with a USB connection): it plays the
 	// piano's own keyboard parts (Voice tab), used for Live Play. If it is also the MIDI
@@ -229,6 +259,16 @@ private:
 	const static int PianoMissingDelayUsbNoPortMs = 500;
 	const static int PianoMissingDelayUsbMs = 1500;
 	const static int PianoMissingDelayNetworkMs = 5000;
+	// After this time without the piano the status says "The piano is not available"
+	// (no more "Looking for the instrument..."): soon if the piano's port is not there (it is
+	// known at once), later if the port is there but the piano does not answer. The piano is
+	// still looked for in the background, and it is connected when it appears.
+	void updateBuiltInSynth();
+	String midiDeviceStatus() const;
+	const static int PianoUnavailableNoPortMs = 3000;
+	const static int PianoUnavailableMs = 8000;
+	bool searchPortThere = false; // the piano's port was there at the last look
+	Time searchSince;             // the search began, or the port appeared or disappeared (0: connected)
 	// a song could not be uploaded over USB: the piano's player is not offered until the
 	// connection is set up again
 	bool usbUploadFailed = false;

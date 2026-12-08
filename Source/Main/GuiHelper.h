@@ -25,9 +25,105 @@
 
 struct Voice;
 
+// A long touch in the place of the right click (iPad, GuiHelper::TouchUi): a finger held
+// on a component for about half a second, without moving it away. The component calls
+// Begin, Moved and End from its mouseDown, mouseDrag and mouseUp; onLongPress is called
+// when the time is up. On the computer nothing happens (there is a right button).
+class LongPress : private Timer
+{
+public:
+	std::function<void()> onLongPress;
+
+	void Begin(const MouseEvent& event);
+	void Moved(const MouseEvent& event);
+	void End();
+
+	static const int Milliseconds = 500;
+	static const int MaxDistance = 10; // the finger may move this much (pixels)
+
+private:
+	void timerCallback() override;
+};
+
+// The base of the tool windows (Recording, Accompaniment, OTS, Balance, Accompaniment
+// mixer, Piano Room, Song Selector, Audio Interface): not modal, they stay open above
+// the main window while the program is used.
+// On the computer they are windows of their own, on top of the main window. On the iPad
+// they are shown inside the main window (Embedded): windows of their own cannot be
+// moved there, and the questions of the program were shown behind them. An embedded
+// window has a title bar high enough for a finger, with a close button only, it is
+// moved by its title bar and it cannot leave the main window.
+class ToolWindow : public DocumentWindow
+{
+public:
+	ToolWindow(const String& title, Colour background);
+
+	static bool Embedded();
+	// The component the embedded tool windows are shown in (the content of the main
+	// window); it has to be set before the first tool window is created.
+	static void SetHost(Component* host);
+	// The host has changed its size (e.g. the iPad was turned): the embedded windows are
+	// moved back into it.
+	static void HostResized();
+
+	void closeButtonPressed() override;
+	void visibilityChanged() override;
+	void parentHierarchyChanged() override;
+
+	static const int EmbeddedTitleBarHeight = 44; // Apple: at least 44 points for a finger
+	// The title bar of the tool windows is drawn by the program on the iPad (LookAndFeel);
+	// the dialog windows (GuiHelper::ShowDialogAsync) have the same one there.
+	static constexpr const char* TouchTitleBarProperty = "touchTitleBar";
+	static bool HasTouchTitleBar(Component& window);
+
+private:
+	void keepInsideHost();
+
+	static Component::SafePointer<Component> m_host;
+};
+
 class GuiHelper
 {
 public:
+	// true on the iPad: the program is used with a finger. The rows of the lists and menus
+	// and the scroll bars are larger there (the sizes below, in the pixels of the program;
+	// with the default zoom of the iPad, 1.3, they are 44 to 47 points on the screen: Apple
+	// recommends 44 points for a finger). 1.3 is the largest zoom at which every window of
+	// the program fits on the screen of the iPad (the highest one is the OTS window).
+	static bool TouchUi();
+	static const int TouchListRowHeight = 36;
+	static const int TouchMenuRowHeight = 34;
+	static const int TouchScrollBarWidth = 14;
+	static constexpr float TouchDefaultZoom = 1.3f;
+
+	// The text of a tooltip or of a label that tells how something is done: on the iPad
+	// the text written for a finger (no Ctrl, Shift, right button, mouse wheel or keys).
+	static String TouchText(const String& desktopText, const String& touchText)
+	{
+		return TouchUi() ? touchText : desktopText;
+	}
+	// A tooltip that ends with its keyboard shortcut in brackets ("One measure of break
+	// (G)"): on the iPad without the shortcut.
+	static String WithoutShortcut(const String& tooltip);
+
+	// The buttons of the top bar are squares of the same size, and their icons are drawn
+	// in the same size, in the middle of them: the longer side of the drawn part of every
+	// icon is the glyph size (the icons were of different sizes, 24 to 30 pixels high).
+	// On the iPad they are as large as 12 buttons still fit beside the tabs at the default
+	// zoom; 3 pixels are between them.
+	static int TopBarButtonSize() { return TouchUi() ? 38 : 32; }
+	static int TopBarGlyphSize() { return TouchUi() ? 32 : 26; }
+	static const int TopBarButtonGap = 3;
+	// The image of an image button of the top bar: the drawn (not transparent) part of
+	// the image in the middle of a square, so that the button draws it in the glyph size.
+	static Image TopBarIcon(const void* imageData, int dataSize);
+
+	// iPad: an area that can be scrolled (Viewport) is scrolled by dragging it with a
+	// finger, and it would scroll under a slider while the slider is dragged. The sliders
+	// in the component (and in its children) are marked: a drag on them is theirs only.
+	// The area is scrolled by dragging it anywhere else, or by its scroll bar.
+	static void KeepSlidersFromScrolling(Component& component);
+
 	static void ShowDialogAsync(Component* content, const String& title);
 	// Closes (deletes) a dialog shown by ShowDialogAsync that is still open, e.g. when the
 	// program exits: its content may save the settings when it is deleted.

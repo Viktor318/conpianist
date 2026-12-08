@@ -89,6 +89,11 @@ public:
 	String pianoIp = "192.168.0.79";
 	// The piano's MIDI port (USB); empty: found automatically by its name ("CSP-...").
 	String midiPort;
+	// (iPad, MIDI In: a MIDI keyboard was chosen instead of the piano; the program does
+	// not connect to the piano then, over the network either)
+	static constexpr const char* NoPianoPort = "<none>";
+	bool NoPiano() const { return midiPort == NoPianoPort; }
+	void ApplyTouchMidiDefaults(); // (after loading, and after the MIDI settings were changed)
 	// How the piano is reached: over USB, and over the network if USB is not available
 	// (the default; on the iPad only USB, as the network is too slow there), only over USB,
 	// or only over the network (e.g. while the Smart Pianist uses the piano's USB).
@@ -157,6 +162,19 @@ public:
 	String lastSong; // full path of the last loaded song, reloaded at start with USB playback
 	String midiIn2;  // secondary MIDI input, played through to MIDI Out in MIDI device mode
 	String midiOut;  // MIDI device used when the piano is not available (or chosen)
+	                 // (or the built-in synthesizer, or the port of the program: see MidiDeviceConnector)
+	// The SoundFont of the built-in synthesizer: the name of a file in the SoundFonts folder
+	// of the data folder; empty: the one that comes with the program.
+	String soundFont;
+	// The source of the audio recording: the audio input (empty), or the sound of the
+	// built-in synthesizer (used only while it is the MIDI Out).
+	String audioSource;
+	static constexpr const char* SynthAudioSource = "synth";
+	bool SynthIsAudioSource() const;
+	File GetSoundFontsDirectory() const;
+	File GetBuiltInSoundFont() const;
+	File GetSoundFontFile() const; // the file by soundFont
+	static constexpr const char* BuiltInSoundFontName = "GeneralUser GS";
 	// the playback output chosen by the user, used again at the next start:
 	// "network" (the piano's own player), "usb" (own player over USB) or "device" (MIDI Out)
 	String playbackSource = "network";

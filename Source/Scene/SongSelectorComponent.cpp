@@ -132,7 +132,8 @@ public:
 
 	bool mightContainSubItems() override { return getNumSubItems() > 0; }
 	String getUniqueName() const override { return path; }
-	int getItemHeight() const override { return 24; }
+	// (iPad: high enough for a finger)
+	int getItemHeight() const override { return GuiHelper::TouchUi() ? (int)GuiHelper::TouchListRowHeight : 24; }
 
 	void paintItem(Graphics& g, int width, int height) override
 	{
@@ -191,7 +192,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	folderTree.setRootItem(rootItem.get());
 	folderTree.setRootItemVisible(false);
 	folderTree.setDefaultOpenness(true);
-	folderTree.setIndentSize(14);
+	folderTree.setIndentSize(GuiHelper::TouchUi() ? 24 : 14); // iPad: larger arrows, for a finger
 	folderTree.setColour(TreeView::backgroundColourId, ListColour);
 	folderTree.setColour(TreeView::selectedItemBackgroundColourId, OrangeColour);
 	folderTree.setColour(TreeView::linesColourId, Colours::transparentBlack);
@@ -241,7 +242,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	header.setColour(TableHeaderComponent::textColourId, GreyTextColour);
 	header.setColour(TableHeaderComponent::outlineColourId, BackgroundColour.interpolatedWith(Colours::white, 0.25f));
 	songTable.setHeaderHeight(24);
-	songTable.setRowHeight(RowHeight);
+	songTable.setRowHeight(GuiHelper::TouchUi() ? (int)GuiHelper::TouchListRowHeight : RowHeight); // iPad: for a finger
 	songTable.setColour(ListBox::backgroundColourId, ListColour);
 	songTable.setColour(ListBox::outlineColourId, OutlineColour);
 	songTable.setOutlineThickness(1);
@@ -268,7 +269,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	closeButton.setButtonText(TRANS("Close Window"));
 	closeButton.onClick = [this]()
 		{
-			if (auto* window = findParentComponentOfClass<DocumentWindow>())
+			if (auto* window = findParentComponentOfClass<SongSelectorWindow>())
 			{
 				window->closeButtonPressed();
 			}
@@ -614,7 +615,7 @@ void SongSelectorComponent::UpdateInfo()
 				text = TRANS("Own player on MIDI device: the grey songs have no MIDI file in their folder.");
 				break;
 		}
-		text += "  " + TRANS("Double click = load");
+		text += "  " + GuiHelper::TouchText(TRANS("Double click = load"), TRANS("Double touch = load"));
 	}
 	infoLabel.setText(text, dontSendNotification);
 }
@@ -820,22 +821,12 @@ String SongSelectorComponent::getCellTooltip(int rowNumber, int columnId)
 
 //==============================================================================
 SongSelectorWindow::SongSelectorWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Song Selector"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Song Selector"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new SongSelectorComponent(settings, pianoController), true);
-	setResizable(true, !usingNativeTitleBar);
+	setResizable(true, !isUsingNativeTitleBar());
 	setResizeLimits(SongSelectorComponent::MinimumWidth, SongSelectorComponent::MinimumHeight, 10000, 10000);
-	setAlwaysOnTop(true);
-}
-
-void SongSelectorWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position and the size are remembered (saved with the settings when the program exits).

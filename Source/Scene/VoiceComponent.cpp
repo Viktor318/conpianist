@@ -39,7 +39,7 @@ public:
 
 	int getItemHeight() const override
 	{
-		return 28;
+		return GuiHelper::TouchUi() ? (int)GuiHelper::TouchListRowHeight : 28; // iPad: for a finger
 	}
 
 	void paintItem(Graphics& g, int width, int height) override

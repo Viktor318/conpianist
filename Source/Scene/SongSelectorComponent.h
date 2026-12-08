@@ -23,6 +23,7 @@
 #include "PianoController.h"
 #include "Presets.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 
 // Song Selector: the folders of the songs folder on the left (the piano's own song
 // categories, Bonus Songs, Music Library and the user's folders), the songs of the chosen
@@ -134,11 +135,10 @@ private:
 
 // The window of the Song Selector: it stays open after a song is loaded; it can be resized
 // and minimised (e.g. to see the score), its position and size are remembered.
-class SongSelectorWindow : public DocumentWindow
+class SongSelectorWindow : public ToolWindow
 {
 public:
 	SongSelectorWindow(Settings& settings, PianoController& pianoController);
-	void closeButtonPressed() override;
 	void moved() override;
 	void resized() override;
 	// Puts the window where it was the last time, with its size; false if that is not known

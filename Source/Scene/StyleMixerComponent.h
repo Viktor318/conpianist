@@ -23,6 +23,7 @@
 
 #include "PianoController.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 
 // The content of the Accompaniment mixer window: the eight parts of the accompaniment
 // (style) of the piano, each with on/off, voice name, pan, reverb and volume, and a
@@ -72,11 +73,10 @@ private:
 
 // The Accompaniment mixer window: not modal and always on top, like the Accompaniment
 // window. Closing only hides it.
-class StyleMixerWindow : public DocumentWindow
+class StyleMixerWindow : public ToolWindow
 {
 public:
 	StyleMixerWindow(Settings& settings, PianoController& pianoController);
-	void closeButtonPressed() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).
@@ -104,6 +104,10 @@ public:
 	void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
 
 private:
+	// The icon on its 22 x 22 grid, at the origin.
+	static void drawIcon(Graphics& g, Icon icon);
+	// The bounds of the drawn part of the icon on the grid (measured once, by drawing it).
+	static Rectangle<float> iconExtent(Icon icon);
 	// A drum seen from the side, between the given edges.
 	static void drawDrum(Graphics& g, float left, float right, float top, float bottom,
 		float rim, float shell, float lug, float lugInset);

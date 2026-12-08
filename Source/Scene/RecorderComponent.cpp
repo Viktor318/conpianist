@@ -174,7 +174,10 @@ RecorderComponent::RecorderComponent(Settings& settings, PianoController& pianoC
 	formatCombo.addItem("WAV", AudioCapture::fmtWav + 1);
 	formatCombo.addItem("FLAC", AudioCapture::fmtFlac + 1);
 	formatCombo.addItem("OGG (500 kb/s)", AudioCapture::fmtOgg + 1);
+#if !JUCE_IOS
+	// (the MP3 file is made by lame.exe: not on the iPad)
 	formatCombo.addItem("MP3 (320 kb/s)", AudioCapture::fmtMp3 + 1);
+#endif
 	formatCombo.onChange = [this]() { saveOptions(); };
 	addAndMakeVisible(formatCombo);
 
@@ -302,6 +305,10 @@ RecorderComponent::RecorderComponent(Settings& settings, PianoController& pianoC
 	separateButton.setToggleState(settings.recorderSeparateStyle, dontSendNotification);
 	audioButton.setToggleState(settings.recorderAudio, dontSendNotification);
 	formatCombo.setSelectedId(settings.recorderAudioFormat + 1, dontSendNotification);
+	if (formatCombo.getSelectedId() == 0)
+	{
+		formatCombo.setSelectedId(AudioCapture::fmtWav + 1, dontSendNotification); // a format not in the list (MP3 on the iPad)
+	}
 	normalizeButton.setToggleState(settings.recorderAudioNormalize, dontSendNotification);
 	continueButton.setToggleState(settings.recorderAudioContinue, dontSendNotification);
 	pianoController.SetRecordPlayback(settings.recorderPlayback);
@@ -322,7 +329,9 @@ RecorderComponent::RecorderComponent(Settings& settings, PianoController& pianoC
 	dateFoldersButton.setToggleState(settings.recorderDateFolders, dontSendNotification);
 	timestampButton.setToggleState(settings.recorderTimestamp, dontSendNotification);
 
-	setSize(440, 704 + AudioRowsHeight);
+	// (the row of the folder preview and the row of the position slider are not there any
+	// more: the window is 66 lower, so that it fits on the iPad with its default zoom)
+	setSize(440, 638 + AudioRowsHeight);
 
 	pianoController.AddListener(this);
 	updateMetronome();
@@ -352,7 +361,7 @@ RecorderComponent::~RecorderComponent()
 }
 
 // vertical positions of the lines between the groups of the controls
-static const int SeparatorY[] = {262, 378, 458, 610}; // (after the three rows of the audio: 84 lower)
+static const int SeparatorY[] = {262, 378, 458, 580}; // (after the three rows of the audio: 84 lower)
 
 void RecorderComponent::paint(Graphics& g)
 {
@@ -444,23 +453,24 @@ void RecorderComponent::resized()
 	// where the recording goes (like the tick boxes of the quantization), and the preview
 	dateFoldersButton.setBounds(12, 500, 222, 24);
 	timestampButton.setBounds(240, 500, 184, 24);
-	previewLabel.setBounds(16, 530, 408, 20);
-	updatePreview();
-	folderButton.setBounds(16, 564, 200, 32);
-	loadButton.setBounds(224, 564, 200, 32);
+	// (The folder the recording is saved to is not shown in a row of its own any more: the
+	// Open folder button shows it. The label is kept, hidden, for its tooltip and text.)
+	previewLabel.setVisible(false);
+	previewLabel.setBounds(16, 0, 408, 20);
+	folderButton.setBounds(16, 534, 200, 32);
+	loadButton.setBounds(224, 534, 200, 32);
 	// recording, saving, discarding; the messages; playing back
-	recordButton.setBounds(16, 622, 128, 32);
-	saveButton.setBounds(156, 622, 128, 32);
-	discardButton.setBounds(296, 622, 128, 32);
-	statusLabel.setBounds(16, 662, 408, 28);
-	listenButton.setBounds(16, 700, 140, 32);
-	positionLabel.setBounds(164, 700, 260, 32);
+	recordButton.setBounds(16, 592, 128, 32);
+	saveButton.setBounds(156, 592, 128, 32);
+	discardButton.setBounds(296, 592, 128, 32);
+	statusLabel.setBounds(16, 632, 408, 28);
+	// the position slider beside the Play button (it had a row of its own, with a caption),
+	// the length and the time in a small row under it
+	listenButton.setBounds(16, 670, 100, 32); // (just wide enough for the longer text; the slider gets the rest)
+	positionSlider.setBounds(124, 670, 300, 24);
+	positionLabel.setBounds(124, 694, 300, 18);
 	positionLabel.setJustificationType(Justification::centredRight);
-	{
-		const int labelWidth = jlimit(40, 120, textWidth(positionCaption.getText()) + 6);
-		positionCaption.setBounds(16, 748, labelWidth, 24);
-		positionSlider.setBounds(16 + labelWidth, 748, 428 - (16 + labelWidth), 24);
-	}
+	positionCaption.setVisible(false);
 }
 
 void RecorderComponent::mouseDoubleClick(const MouseEvent& event)
@@ -544,6 +554,18 @@ void RecorderComponent::buttonClicked(Button* button)
 	else if (button == &folderButton)
 	{
 		// the saved recording selected in its folder, or the folder where it will be saved
+#if JUCE_IOS
+		// iPad: the folder in the Files app (a file cannot be selected, and a folder
+		// cannot be started there); the address is the path of the folder, its parts escaped
+		const File directory = lastSavedFile.existsAsFile() ? lastSavedFile.getParentDirectory() : todayFolder();
+		directory.createDirectory();
+		StringArray parts = StringArray::fromTokens(directory.getFullPathName(), "/", "");
+		for (String& part : parts)
+		{
+			part = URL::addEscapeChars(part, false);
+		}
+		URL("shareddocuments://" + parts.joinIntoString("/")).launchInDefaultBrowser();
+#else
 		if (lastSavedFile.existsAsFile())
 		{
 			lastSavedFile.revealToUser();
@@ -555,6 +577,7 @@ void RecorderComponent::buttonClicked(Button* button)
 			directory.createDirectory();
 			directory.startAsProcess();
 		}
+#endif
 	}
 	else if (button == &autoButton || button == &manualButton || button == &noneButton ||
 		button == &styleButton || button == &playbackButton || button == &separateButton ||
@@ -1592,7 +1615,9 @@ void RecorderComponent::updateControls()
 		formatLabel.setEnabled(withAudio);
 		formatCombo.setEnabled(withAudio);
 		formatCombo.setItemEnabled(AudioCapture::fmtMp3 + 1, hasLame);
-		formatCombo.setTooltip(hasLame ? TRANS("The format of the audio file: WAV and FLAC keep the sound unchanged (FLAC is about half the size); OGG is smaller, of very high quality; MP3 is the smallest and plays everywhere") :
+		formatCombo.setTooltip(GuiHelper::TouchUi() ? // (iPad: no MP3, see the list of the formats)
+			TRANS("The format of the audio file: WAV and FLAC keep the sound unchanged (FLAC is about half the size); OGG is smaller, of very high quality") :
+			hasLame ? TRANS("The format of the audio file: WAV and FLAC keep the sound unchanged (FLAC is about half the size); OGG is smaller, of very high quality; MP3 is the smallest and plays everywhere") :
 			TRANS("The format of the audio file. MP3 needs the LAME encoder: put lame.exe (and its DLL) beside the program, or into this folder:") + " " + AudioRecorder::GetLameFolder().getFullPathName());
 		normalizeButton.setEnabled(withAudio);
 		continueButton.setEnabled(withAudio);
@@ -1895,26 +1920,15 @@ void RecorderComponent::LevelMeter::paint(Graphics& g)
 //==============================================================================
 
 RecorderWindow::RecorderWindow(Settings& settings, PianoController& pianoController, AudioRecorder& audioRecorder) :
-	DocumentWindow(TRANS("Recording"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Recording"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new RecorderComponent(settings, pianoController, audioRecorder), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
 }
 
 RecorderComponent& RecorderWindow::GetRecorderComponent()
 {
 	return *static_cast<RecorderComponent*>(getContentComponent());
-}
-
-void RecorderWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).

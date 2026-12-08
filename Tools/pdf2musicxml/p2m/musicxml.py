@@ -95,6 +95,14 @@ def write(score, path):
                 if snd:
                     k = next((j for j in range(n, min(n + 2, len(ms)) + 1) if ms[j - 1].right_bar in ('repeat-end', 'double', 'final')), n)
                     jumps.setdefault(k, set()).add(snd)
+    # Coda signs: with two of them the first is the "to Coda" (the jump is taken at the end of its measure), the
+    # last is the Coda itself (the target, at the beginning of its measure). A single sign is only drawn.
+    codas = [(n, m, k) for n, m in enumerate(parts[0][1], 1) for k, d in enumerate(m.directions) if d[2] == 'coda']
+    if len(codas) >= 2:
+        n, m, k = codas[0]
+        m.directions[k] = m.directions[k][:3] + ('to',) + m.directions[k][4:]; jumps.setdefault(n, set()).add('tocoda')
+        n, m, k = codas[-1]
+        m.directions[k] = m.directions[k][:3] + ('target',) + m.directions[k][4:]
     # A repeat sign with no forward repeat sign before it in its section: the repeat goes back to the start of the
     # section, the measure after the last repeat sign, double or final barline (the trio after the Fine). Written as
     # an implied forward repeat (a playback instruction, nothing is printed).
@@ -222,7 +230,7 @@ def write(score, path):
                 return int(round((td - now) * div))
             for st, vn, evs in m.voices:
                 t = F(0)
-                pend = [d for d in dirs if d[2] in ('dynamics', 'words', 'wedge', 'pedal', 'coda')] if first_voice else []
+                pend = [d for d in dirs if d[2] in ('dynamics', 'words', 'wedge', 'pedal', 'coda', 'segno')] if first_voice else []
                 for e in evs:
                     for d in [d for d in dirs if d[2] == 'clef' and d[1] == st and d[0] < e.x and cur_clef[st] != d[3]]:
                         cur_clef[st] = d[3]; clef[st] = d[3]
@@ -265,7 +273,7 @@ def write(score, path):
             # once, in the first part, at the end of the measure (see jumps)
             if pk == 0:
                 for snd in sorted(jumps.get(n, ())):
-                    A(f'   <sound {snd}="yes"/>')
+                    A(f'   <sound {snd}="{"1" if snd in ("dalsegno", "tocoda") else "yes"}"/>')
             ve = getattr(m, 'ending_stop', None)
             end = f'<ending number="{ve[0]}" type="{ve[1]}"/>' if ve else ''
             if ve and m.right_bar is None:
@@ -289,6 +297,8 @@ def _jump_sound(text):
     s = re.sub(r'\s+', ' ', text.lower()).strip()
     if re.search(r'(^|[^a-z])d\. ?c\.?($|[^a-z])', s) or 'da capo' in s:
         return 'dacapo'
+    if re.fullmatch(r'd\.? ?s\.?( al (coda|fine))?', s) or s.startswith('dal segno'):
+        return 'dalsegno'
     if s.strip(' .') == 'fine':
         return 'fine'
     return None
@@ -328,7 +338,10 @@ def _direction(d, offset=0, upper_empty=False):
         return '\n'.join(f'   <direction placement="below"><direction-type><pedal type="{t}" line="{ln}" sign="{sg}"/>'
                        f'</direction-type><staff>2</staff></direction>' for t, ln, sg in PEDAL[d[3]])
     if d[2] == 'coda':
-        return '   <direction placement="above"><direction-type><coda/></direction-type><staff>1</staff></direction>'
+        return ('   <direction placement="above"><direction-type><coda/></direction-type><staff>1</staff>' +
+                ('<sound coda="1"/>' if d[3] == 'target' else '') + '</direction>')
+    if d[2] == 'segno':
+        return '   <direction placement="above"><direction-type><segno/></direction-type><staff>1</staff><sound segno="1"/></direction>'
     if d[2] == 'words' and len(d) > 4:
         dy = f' default-y="{d[5]}"' if len(d) > 5 and d[5] is not None else ''
         if len(d) > 6 and d[6]: dy += f' relative-x="{d[6]}"'
@@ -414,7 +427,9 @@ def _event(e, vn, st, div, clef, ka, alter_state):
         if not i and getattr(e, 'ornament', ''):
             nt += '<ornaments><%s/></ornaments>' % {'trill': 'trill-mark', 'mordent': 'inverted-mordent', 'turn': 'turn'}[e.ornament]
         if e.arpeggio: nt += '<arpeggiate/>'
-        if not i and e.fermata: nt += f'<fermata type="{e.fermata if isinstance(e.fermata, str) else "upright"}"/>'
+        # the fermata of a chord belongs to its outer note (above: the top one), so that it is drawn beyond the chord
+        ft = (e.fermata if isinstance(e.fermata, str) else 'upright') if e.fermata else None
+        if ft and i == (0 if ft == 'inverted' else len(heads) - 1): nt += f'<fermata type="{ft}"/>'
         if nt:
             s += f'<notations>{nt}</notations>'
         out.append(s + '</note>')

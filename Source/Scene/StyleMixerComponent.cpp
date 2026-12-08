@@ -18,6 +18,7 @@
  */
 
 #include "StyleMixerComponent.h"
+#include <map>
 #include "GuiHelper.h"
 #include "Presets.h"
 
@@ -281,21 +282,10 @@ void StyleMixerComponent::update()
 //==============================================================================
 
 StyleMixerWindow::StyleMixerWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Accompaniment mixer"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Accompaniment mixer"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new StyleMixerComponent(settings, pianoController), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void StyleMixerWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).
@@ -335,17 +325,73 @@ void TopBarButton::drawDrum(Graphics& g, float left, float right, float top, flo
 	}
 }
 
+// The icons are drawn in the same size: the longer side of the drawn part of every icon
+// is the glyph size of the top bar (GuiHelper::TopBarGlyphSize), in the middle of the
+// button. (They were drawn on the grid as they are, so their sizes differed.)
 void TopBarButton::paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
 {
 	const float alpha = !isEnabled() ? 0.4f : shouldDrawButtonAsHighlighted && !shouldDrawButtonAsDown ? 0.75f : 1.0f;
 	g.setColour(Colours::white.withAlpha(alpha));
 
-	// every icon is drawn on a 22 x 22 grid in the middle of the button
-	const Rectangle<float> area = getLocalBounds().toFloat().withSizeKeepingCentre(22.0f, 22.0f);
-	const float x0 = area.getX();
-	const float y0 = area.getY();
+	const Rectangle<float> extent = iconExtent(m_icon);
+	const float scale = GuiHelper::TopBarGlyphSize() / jmax(extent.getWidth(), extent.getHeight());
+	const Rectangle<float> bounds = getLocalBounds().toFloat();
+	g.addTransform(AffineTransform::translation(-extent.getCentreX(), -extent.getCentreY())
+		.scaled(scale).translated(bounds.getCentreX(), bounds.getCentreY()));
+	drawIcon(g, m_icon);
+}
 
-	switch (m_icon)
+Rectangle<float> TopBarButton::iconExtent(Icon icon)
+{
+	static std::map<int, Rectangle<float>> extents;
+	const auto found = extents.find(icon);
+	if (found != extents.end())
+	{
+		return found->second;
+	}
+
+	// drawn 8 times larger, with a margin around the grid, and the drawn pixels are looked for
+	const int Zoom = 8;
+	const int Margin = 4; // in grid units
+	const int side = (22 + 2 * Margin) * Zoom;
+	Image image(Image::ARGB, side, side, true);
+	{
+		Graphics g(image);
+		g.setColour(Colours::white);
+		g.addTransform(AffineTransform::translation((float)Margin, (float)Margin).scaled((float)Zoom));
+		drawIcon(g, icon);
+	}
+	int left = side, top = side, right = -1, bottom = -1;
+	{
+		const Image::BitmapData data(image, Image::BitmapData::readOnly);
+		for (int y = 0; y < side; y++)
+		{
+			for (int x = 0; x < side; x++)
+			{
+				if (data.getPixelColour(x, y).getAlpha() > 64)
+				{
+					left = jmin(left, x);
+					right = jmax(right, x);
+					top = jmin(top, y);
+					bottom = jmax(bottom, y);
+				}
+			}
+		}
+	}
+	const Rectangle<float> extent = right < left ? Rectangle<float>(0.0f, 0.0f, 22.0f, 22.0f) :
+		Rectangle<float>((float)left / Zoom - Margin, (float)top / Zoom - Margin,
+			(float)(right - left + 1) / Zoom, (float)(bottom - top + 1) / Zoom);
+	extents[icon] = extent;
+	return extent;
+}
+
+void TopBarButton::drawIcon(Graphics& g, Icon icon)
+{
+	const Rectangle<float> area(0.0f, 0.0f, 22.0f, 22.0f);
+	const float x0 = 0.0f;
+	const float y0 = 0.0f;
+
+	switch (icon)
 	{
 		case iconRecord:
 			g.drawEllipse(x0 + 2.9f, y0 + 2.9f, 16.2f, 16.2f, 1.8f);

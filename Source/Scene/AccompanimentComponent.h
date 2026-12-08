@@ -23,6 +23,7 @@
 #include "PianoController.h"
 #include "Presets.h"
 #include "Settings.h"
+#include "GuiHelper.h"
 #include "OneTouchSettings.h"
 #include "LookAndFeel.h"
 
@@ -223,12 +224,14 @@ private:
 	class MemoryButton : public TextButton
 	{
 	public:
+		MemoryButton();
 		std::function<void()> onMenu;
 		void mouseDown(const MouseEvent& e) override;
 		void mouseDrag(const MouseEvent& e) override;
 		void mouseUp(const MouseEvent& e) override;
 	private:
 		bool menuClick = false;
+		LongPress longPress; // iPad: a long touch opens the menu, as the right click
 	};
 	TextButton memoryButton;
 	MemoryButton registrationButtons[NumRegistrations];
@@ -287,11 +290,10 @@ private:
 
 // The Accompaniment window: not modal and always on top, like the Recording window.
 // Closing only hides it.
-class AccompanimentWindow : public DocumentWindow
+class AccompanimentWindow : public ToolWindow
 {
 public:
 	AccompanimentWindow(Settings& settings, PianoController& pianoController);
-	void closeButtonPressed() override;
 	void moved() override;
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).

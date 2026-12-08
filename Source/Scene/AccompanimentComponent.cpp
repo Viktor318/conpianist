@@ -171,7 +171,7 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	addAndMakeVisible(styleCombo);
 
 	initButton(applyButton, TRANS("Apply"));
-	applyButton.setTooltip(TRANS("Loads the chosen style on the piano (Enter)"));
+	applyButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Loads the chosen style on the piano (Enter)")));
 
 	initLabel(currentLabel, TRANS("Current"));
 	initLabel(currentNameLabel, "");
@@ -278,9 +278,9 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	addAndMakeVisible(meterCombo);
 
 	initButton(resetTempoButton, TRANS("Reset"));
-	resetTempoButton.setTooltip(TRANS("Back to the default tempo of the style (R)"));
+	resetTempoButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Back to the default tempo of the style (R)")));
 	initButton(tapTempoButton, TRANS("Tap Tempo"));
-	tapTempoButton.setTooltip(TRANS("Press it several times in the tempo you want: the tempo is set from the presses (T)"));
+	tapTempoButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Press it several times in the tempo you want: the tempo is set from the presses (T)")));
 
 	initLabel(chordNameLabel, "");
 	chordNameLabel.setFont(Font(FontOptions(26.00f, Font::bold)));
@@ -306,10 +306,12 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	splitNameLabel.setColour(Label::outlineColourId, Colour(0xff4e5b62));
 	splitNameLabel.setTooltip(TRANS("The split point of the accompaniment: the chords are played below it. Setting it here moves the split point of the Left part with it; that one alone can be set on the Voice tab."));
 	initButton(splitLearnButton, TRANS("Learn"));
-	splitLearnButton.setTooltip(TRANS("Press it, then a key on the piano or on the MIDI keyboard: that key becomes the split point. Press it again (or Esc) to cancel."));
+	splitLearnButton.setTooltip(GuiHelper::TouchText(
+		TRANS("Press it, then a key on the piano or on the MIDI keyboard: that key becomes the split point. Press it again (or Esc) to cancel."),
+		TRANS("Press it, then a key on the piano: that key becomes the split point. Press it again to cancel.")));
 
 	initButton(startButton, TRANS("Start"));
-	startButton.setTooltip(TRANS("Starts and stops the accompaniment (Space)"));
+	startButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Starts and stops the accompaniment (Space)")));
 	initButton(syncStartButton, TRANS("Sync Start"));
 	syncStartButton.setTooltip(TRANS("The accompaniment starts with the first chord played on the piano"));
 
@@ -322,26 +324,26 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	for (int i = 0; i < NumIntros; i++)
 	{
 		initButton(introButtons[i], String(i + 1));
-		introButtons[i].setTooltip(TRANS("Intro NUMBER (Shift+NUMBER)").replace("NUMBER", String(i + 1)));
+		introButtons[i].setTooltip(GuiHelper::WithoutShortcut(TRANS("Intro NUMBER (Shift+NUMBER)").replace("NUMBER", String(i + 1))));
 	}
 	for (int i = 0; i < NumMains; i++)
 	{
 		initButton(mainButtons[i], String::charToString((juce_wchar)('A' + i)));
-		mainButtons[i].setTooltip(TRANS("Main section (key NUMBER)").replace("NUMBER", String(i + 1)));
+		mainButtons[i].setTooltip(GuiHelper::WithoutShortcut(TRANS("Main section (key NUMBER)").replace("NUMBER", String(i + 1))));
 	}
 	for (int i = 0; i < NumEndings; i++)
 	{
 		initButton(endingButtons[i], String(i + 1));
-		endingButtons[i].setTooltip(TRANS("Ending NUMBER (Ctrl+NUMBER)").replace("NUMBER", String(i + 1)));
+		endingButtons[i].setTooltip(GuiHelper::WithoutShortcut(TRANS("Ending NUMBER (Ctrl+NUMBER)").replace("NUMBER", String(i + 1))));
 	}
 	initButton(autoFillButton, TRANS("Auto Fill"));
-	autoFillButton.setTooltip(TRANS("When on, a fill in is played before the new main section when the main section is changed (A)"));
+	autoFillButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("When on, a fill in is played before the new main section when the main section is changed (A)")));
 	initButton(fillInButton, TRANS("Fill In"));
-	fillInButton.setTooltip(TRANS("One measure of fill in, staying in the same main section (F)"));
+	fillInButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("One measure of fill in, staying in the same main section (F)")));
 	initButton(breakButton, TRANS("Break"));
-	breakButton.setTooltip(TRANS("One measure of break (G)"));
+	breakButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("One measure of break (G)")));
 	initButton(otsButton, "OTS");
-	otsButton.setTooltip(TRANS("Opens and closes the window of the own One Touch Settings of the style (O)"));
+	otsButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Opens and closes the window of the own One Touch Settings of the style (O)")));
 
 	initLabel(volumeLabel, TRANS("Accompaniment volume"));
 	volumeSlider.setSliderStyle(Slider::LinearHorizontal);
@@ -359,7 +361,7 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	addAndMakeVisible(volumeSlider);
 
 	initButton(shortcutsButton, TRANS("Keyboard shortcuts"));
-	shortcutsButton.setTooltip(TRANS("Shows the keys that control the accompaniment while this window is active (H)"));
+	shortcutsButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Shows the keys that control the accompaniment while this window is active (H)")));
 
 	initLabel(hintLabel, "");
 	hintLabel.setJustificationType(Justification::centredRight);
@@ -369,12 +371,14 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	initButton(partGroupButtons[PianoController::sgRhythm], TRANS("Rhythm"));
 	initButton(partGroupButtons[PianoController::sgBass], TRANS("Bass"));
 	initButton(partGroupButtons[PianoController::sgOthers], TRANS("Others"));
-	partGroupButtons[PianoController::sgRhythm].setTooltip(TRANS("The drums of the accompaniment (Rhythm 1, Rhythm 2) on / off (D)"));
-	partGroupButtons[PianoController::sgBass].setTooltip(TRANS("The bass of the accompaniment on / off (B)"));
-	partGroupButtons[PianoController::sgOthers].setTooltip(TRANS("The other parts of the accompaniment (Chord 1, Chord 2, Pad, Phrase 1, Phrase 2) on / off (E)"));
+	partGroupButtons[PianoController::sgRhythm].setTooltip(GuiHelper::WithoutShortcut(TRANS("The drums of the accompaniment (Rhythm 1, Rhythm 2) on / off (D)")));
+	partGroupButtons[PianoController::sgBass].setTooltip(GuiHelper::WithoutShortcut(TRANS("The bass of the accompaniment on / off (B)")));
+	partGroupButtons[PianoController::sgOthers].setTooltip(GuiHelper::WithoutShortcut(TRANS("The other parts of the accompaniment (Chord 1, Chord 2, Pad, Phrase 1, Phrase 2) on / off (E)")));
 
 	initButton(memoryButton, TRANS("Memory"));
-	memoryButton.setTooltip(TRANS("Saves the style, the tempo, the key and the voices of the keyboard: press it, then the number of the memory (or F1 - F8). Press it again (or Esc) to cancel. Shift+click on a number saves at once."));
+	memoryButton.setTooltip(GuiHelper::TouchText(
+		TRANS("Saves the style, the tempo, the key and the voices of the keyboard: press it, then the number of the memory (or F1 - F8). Press it again (or Esc) to cancel. Shift+click on a number saves at once."),
+		TRANS("Saves the style, the tempo, the key and the voices of the keyboard: press it, then the number of the memory. Press it again to cancel.")));
 	for (int i = 0; i < NumRegistrations; i++)
 	{
 		initButton(registrationButtons[i], String(i + 1));
@@ -424,12 +428,20 @@ void AccompanimentComponent::ShowOts()
 		if (!otsWindow->RestorePosition())
 		{
 			// next to the Accompaniment window if there is room, otherwise in its middle
-			Component* window = getTopLevelComponent();
-			const Displays::Display* display = Desktop::getInstance().getDisplays()
+			// (shown inside the main window, the Accompaniment window is not the top level
+			// component, and the room is that of the main window)
+			Component* window = findParentComponentOfClass<ToolWindow>();
+			if (window == nullptr)
+			{
+				window = getTopLevelComponent();
+			}
+			Component* host = ToolWindow::Embedded() ? window->getParentComponent() : nullptr;
+			const Displays::Display* display = host ? nullptr : Desktop::getInstance().getDisplays()
 				.getDisplayForRect(window->getScreenBounds());
-			const Rectangle<int> screen = display ? display->userBounds.toNearestInt() : Rectangle<int>();
+			const Rectangle<int> screen = host ? host->getLocalBounds() :
+				display ? display->userBounds.toNearestInt() : Rectangle<int>();
 			const int x = window->getRight() + 8;
-			if (display && x + otsWindow->getWidth() <= screen.getRight())
+			if ((host || display) && x + otsWindow->getWidth() <= screen.getRight())
 			{
 				otsWindow->setTopLeftPosition(x, jmax(screen.getY(), window->getY()));
 			}
@@ -1517,6 +1529,21 @@ static const char* const RegistrationPartNames[] = {"Main", "Layer", "Left"};
 static const PianoController::Channel RegistrationPartChannels[] = {
 	PianoController::chMain, PianoController::chLayer, PianoController::chLeft};
 
+// A long touch (iPad): the menu of the button, as a right click. The touch is not a
+// click any more: the button is released, and lifting the finger does not recall.
+AccompanimentComponent::MemoryButton::MemoryButton()
+{
+	longPress.onLongPress = [this]()
+	{
+		menuClick = true;
+		setState(Button::buttonNormal);
+		if (onMenu)
+		{
+			onMenu();
+		}
+	};
+}
+
 void AccompanimentComponent::MemoryButton::mouseDown(const MouseEvent& e)
 {
 	menuClick = e.mods.isPopupMenu();
@@ -1529,10 +1556,12 @@ void AccompanimentComponent::MemoryButton::mouseDown(const MouseEvent& e)
 		return;
 	}
 	TextButton::mouseDown(e);
+	longPress.Begin(e);
 }
 
 void AccompanimentComponent::MemoryButton::mouseDrag(const MouseEvent& e)
 {
+	longPress.Moved(e);
 	if (!menuClick)
 	{
 		TextButton::mouseDrag(e);
@@ -1541,6 +1570,7 @@ void AccompanimentComponent::MemoryButton::mouseDrag(const MouseEvent& e)
 
 void AccompanimentComponent::MemoryButton::mouseUp(const MouseEvent& e)
 {
+	longPress.End();
 	if (menuClick)
 	{
 		menuClick = false;
@@ -2019,11 +2049,11 @@ String AccompanimentComponent::registrationTooltip(int index) const
 	const Registration& reg = registrations[index];
 	const String dash = " " + String(CharPointer_UTF8("\xe2\x80\x93")) + " ";
 	const String number = String(index + 1);
-	const String shortcut = " (F" + number + ")";
+	const String shortcut = GuiHelper::TouchUi() ? String() : " (F" + number + ")"; // (iPad: no keys)
 	if (!reg.used)
 	{
 		return TRANS("Memory NUMBER").replace("NUMBER", number) + shortcut + dash + TRANS("empty") + "\n" +
-			TRANS("To save: Memory, then this button, or Shift+click");
+			GuiHelper::TouchText(TRANS("To save: Memory, then this button, or Shift+click"), TRANS("To save: Memory, then this button"));
 	}
 	String text = (reg.name.isNotEmpty() ? number + ". " + reg.name : TRANS("Memory NUMBER").replace("NUMBER", number)) + shortcut + "\n";
 	text << TRANS("Style:") << " " << styleTitle(reg.style) << "\n";
@@ -2067,7 +2097,8 @@ String AccompanimentComponent::registrationTooltip(int index) const
 	{
 		text << TRANS("Transpose") << " (Piano Room): " << signedNumber(reg.keyboardTranspose) << "\n";
 	}
-	text << "\n" << TRANS("Shift+click: save, Ctrl+Shift+click: delete, right button: rename, delete");
+	text << "\n" << GuiHelper::TouchText(TRANS("Shift+click: save, Ctrl+Shift+click: delete, right button: rename, delete"),
+		TRANS("To save: Memory, then this button. Long touch: rename, delete"));
 	return text.trimEnd();
 }
 
@@ -2117,21 +2148,10 @@ void AccompanimentComponent::updateRegistrationButtons()
 //==============================================================================
 
 AccompanimentWindow::AccompanimentWindow(Settings& settings, PianoController& pianoController) :
-	DocumentWindow(TRANS("Accompaniment"), Colour(0xff323e44),
-		DocumentWindow::minimiseButton | DocumentWindow::closeButton),
+	ToolWindow(TRANS("Accompaniment"), Colour(0xff323e44)),
 	settings(settings)
 {
-	const bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
-		(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
-	setUsingNativeTitleBar(usingNativeTitleBar);
 	setContentOwned(new AccompanimentComponent(settings, pianoController), true);
-	setResizable(false, false);
-	setAlwaysOnTop(true);
-}
-
-void AccompanimentWindow::closeButtonPressed()
-{
-	setVisible(false);
 }
 
 // The position is remembered (saved with the settings when the program exits).
