@@ -92,6 +92,16 @@ public:
 	static const int TouchScrollBarWidth = 14;
 	static constexpr float TouchDefaultZoom = 1.3f;
 
+	// The text of a tooltip or of a label that tells how something is done: on the iPad
+	// the text written for a finger (no Ctrl, Shift, right button, mouse wheel or keys).
+	static String TouchText(const String& desktopText, const String& touchText)
+	{
+		return TouchUi() ? touchText : desktopText;
+	}
+	// A tooltip that ends with its keyboard shortcut in brackets ("One measure of break
+	// (G)"): on the iPad without the shortcut.
+	static String WithoutShortcut(const String& tooltip);
+
 	// The buttons of the top bar are squares of the same size, and their icons are drawn
 	// in the same size, in the middle of them: the longer side of the drawn part of every
 	// icon is the glyph size (the icons were of different sizes, 24 to 30 pixels high).

@@ -1615,7 +1615,9 @@ void RecorderComponent::updateControls()
 		formatLabel.setEnabled(withAudio);
 		formatCombo.setEnabled(withAudio);
 		formatCombo.setItemEnabled(AudioCapture::fmtMp3 + 1, hasLame);
-		formatCombo.setTooltip(hasLame ? TRANS("The format of the audio file: WAV and FLAC keep the sound unchanged (FLAC is about half the size); OGG is smaller, of very high quality; MP3 is the smallest and plays everywhere") :
+		formatCombo.setTooltip(GuiHelper::TouchUi() ? // (iPad: no MP3, see the list of the formats)
+			TRANS("The format of the audio file: WAV and FLAC keep the sound unchanged (FLAC is about half the size); OGG is smaller, of very high quality") :
+			hasLame ? TRANS("The format of the audio file: WAV and FLAC keep the sound unchanged (FLAC is about half the size); OGG is smaller, of very high quality; MP3 is the smallest and plays everywhere") :
 			TRANS("The format of the audio file. MP3 needs the LAME encoder: put lame.exe (and its DLL) beside the program, or into this folder:") + " " + AudioRecorder::GetLameFolder().getFullPathName());
 		normalizeButton.setEnabled(withAudio);
 		continueButton.setEnabled(withAudio);

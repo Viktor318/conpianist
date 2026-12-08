@@ -336,10 +336,14 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 	}
 
 	initButton(storeButton, TRANS("Store"));
-	storeButton.setTooltip(TRANS("Press it, then an own button: the voice settings are stored there. Press it again (or Esc) to cancel. Shift+click on a button stores at once."));
+	storeButton.setTooltip(GuiHelper::TouchText(
+		TRANS("Press it, then an own button: the voice settings are stored there. Press it again (or Esc) to cancel. Shift+click on a button stores at once."),
+		TRANS("Press it, then an own button: the voice settings are stored there. Press it again to cancel.")));
 	storeButton.onClick = [this]() { setMode(mode == Mode::store ? Mode::none : Mode::store); };
 	initButton(deleteButton, TRANS("Delete"));
-	deleteButton.setTooltip(TRANS("Press it, then an own button: it is emptied. Press it again (or Esc) to cancel. Ctrl+Shift+click on a button deletes it (after asking)."));
+	deleteButton.setTooltip(GuiHelper::TouchText(
+		TRANS("Press it, then an own button: it is emptied. Press it again (or Esc) to cancel. Ctrl+Shift+click on a button deletes it (after asking)."),
+		TRANS("Press it, then an own button: it is emptied. Press it again to cancel.")));
 	deleteButton.onClick = [this]() { setMode(mode == Mode::erase ? Mode::none : Mode::erase); };
 	initButton(saveButton, TRANS("Save"));
 	saveButton.setTooltip(TRANS("Saves the changed voice settings into the active OTS"));
@@ -430,7 +434,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 			};
 		initLabel(part.volumeLabel, TRANS("Volume"));
 		initSlider(part.volumeSlider, PianoController::MinVolume, PianoController::MaxVolume, OneTouchSettings::Value::volume,
-			TRANS("The volume of the part (double click: the value of the active OTS)"), [this, ch](int volume)
+			GuiHelper::TouchText(TRANS("The volume of the part (double click: the value of the active OTS)"),
+				TRANS("The volume of the part (double touch: the value of the active OTS)")), [this, ch](int volume)
 			{
 				if (volume != this->pianoController.GetVolume(ch))
 				{
@@ -465,7 +470,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 
 		initLabel(part.panLabel, TRANS("Pan"));
 		initSlider(part.panSlider, PianoController::MinPan, PianoController::MaxPan, OneTouchSettings::Value::pan,
-			TRANS("The pan of the part (double click: the value of the active OTS)"), [this, ch](int pan)
+			GuiHelper::TouchText(TRANS("The pan of the part (double click: the value of the active OTS)"),
+				TRANS("The pan of the part (double touch: the value of the active OTS)")), [this, ch](int pan)
 			{
 				if (pan != this->pianoController.GetPan(ch))
 				{
@@ -474,7 +480,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 			});
 		initLabel(part.reverbLabel, TRANS("Reverb"));
 		initSlider(part.reverbSlider, PianoController::MinReverb, PianoController::MaxReverb, OneTouchSettings::Value::reverb,
-			TRANS("The reverb of the part (double click: the value of the active OTS)"), [this, ch](int reverb)
+			GuiHelper::TouchText(TRANS("The reverb of the part (double click: the value of the active OTS)"),
+				TRANS("The reverb of the part (double touch: the value of the active OTS)")), [this, ch](int reverb)
 			{
 				if (reverb != this->pianoController.GetReverb(ch))
 				{
@@ -820,8 +827,8 @@ void OtsComponent::update()
 		button.setEnabled(hasStyle);
 		String tooltip = ots.Describe(i);
 		tooltip << (tooltip.isEmpty() ? "" : "\n\n")
-			<< TRANS("Click: recall (Shift+FNUMBER), Shift+click: store, Ctrl+Shift+click: delete")
-				.replace("NUMBER", String(i + 1));
+			<< GuiHelper::TouchText(TRANS("Click: recall (Shift+FNUMBER), Shift+click: store, Ctrl+Shift+click: delete")
+				.replace("NUMBER", String(i + 1)), TRANS("Touch: recall"));
 		button.setTooltip(tooltip);
 		button.repaint();
 		anyUsed = anyUsed || button.used;
@@ -847,10 +854,12 @@ void OtsComponent::update()
 		button.setEnabled(hasStyle);
 		String tooltip = ots.DescribeFactory(i);
 		tooltip << (tooltip.isEmpty() ? "" : "\n\n")
-			<< TRANS("Click: recall the factory OTS (Ctrl+FNUMBER)").replace("NUMBER", String(i + 1));
+			<< GuiHelper::TouchText(TRANS("Click: recall the factory OTS (Ctrl+FNUMBER)").replace("NUMBER", String(i + 1)),
+				TRANS("Touch: recall the factory OTS"));
 		if (button.hasVariants)
 		{
-			tooltip << "\n" << TRANS("The arrow or a right click: the versions of other instruments");
+			tooltip << "\n" << GuiHelper::TouchText(TRANS("The arrow or a right click: the versions of other instruments"),
+				TRANS("The arrow or a long touch: the versions of other instruments"));
 		}
 		button.setTooltip(tooltip);
 		button.repaint();

@@ -324,7 +324,21 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
 
     //[Constructor] You can add your own custom stuff here..
-    const String speedTip = TRANS("Speed of the own player (on the piano or on a MIDI device) compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%");
+    const String speedTip = GuiHelper::TouchText(
+        TRANS("Speed of the own player (on the piano or on a MIDI device) compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%"),
+        TRANS("Speed of the own player compared with the song's own tempo; the tempo changes of the song are kept; double touch: 100%"));
+    if (GuiHelper::TouchUi())
+    {
+        // iPad: the tooltips and the text that tell how something is done, for a finger
+        // (they replace the texts set above; there is no MIDI In 2 there)
+        rewindButton->setTooltip(TRANS("One touch: back by a beat; two quick touches: to the beginning of the measure; hold for 1 s: to the beginning of the song"));
+        forwardButton->setTooltip(TRANS("One touch: forward by a beat; two quick touches: to the next measure; hold for 1 s: to the last measure"));
+        loopButton->setTooltip(TRANS("Repeat selected fragment (touch twice to select)"));
+        songLabel->setText(TRANS("Touch here and select a Song"), NotificationType::dontSendNotification);
+        livePlayLabel->setTooltip(TRANS("Where the virtual keyboard sounds (the piano's own keys are not affected: they always play the piano's voices set on the Voice tab)"));
+        livePianoButton->setTooltip(TRANS("The virtual keyboard sounds with the piano's own voices (Voice tab settings); needs the USB connection"));
+        liveMixerButton->setTooltip(TRANS("The virtual keyboard sounds on the Mixer channels chosen for Live Play"));
+    }
     speedTitleLabel.setText(TRANS("Speed"), NotificationType::dontSendNotification);
     speedTitleLabel.setFont(Font(15.00f, Font::plain));
     speedTitleLabel.setJustificationType(Justification::centredLeft);
@@ -891,7 +905,7 @@ void PlaybackComponent::updatePlaybackState(PianoController::Aspect aspect)
 		// a song of the piano is shown with its title
 		const String songPath = pianoController.GetSongName().replaceCharacter('\\', '/');
 		const Song* presetSong = songPath.startsWith("/SONG/") ? Presets::FindSong("PRESET:" + songPath) : nullptr;
-		songLabel->setText(!songLoaded ? TRANS("Click here and select a Song") :
+		songLabel->setText(!songLoaded ? GuiHelper::TouchText(TRANS("Click here and select a Song"), TRANS("Touch here and select a Song")) :
 			presetSong != nullptr ? presetSong->title :
 			File(pianoController.GetSongName()).getFileNameWithoutExtension(),
 			NotificationType::dontSendNotification);

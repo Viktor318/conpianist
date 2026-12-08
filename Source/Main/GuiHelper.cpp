@@ -147,6 +147,19 @@ Image GuiHelper::TopBarIcon(const void* imageData, int dataSize)
 	return icon;
 }
 
+String GuiHelper::WithoutShortcut(const String& tooltip)
+{
+	if (TouchUi() && tooltip.endsWithChar(')'))
+	{
+		const int open = tooltip.lastIndexOf(" (");
+		if (open > 0)
+		{
+			return tooltip.substring(0, open);
+		}
+	}
+	return tooltip;
+}
+
 void GuiHelper::KeepSlidersFromScrolling(Component& component)
 {
 	if (!TouchUi())

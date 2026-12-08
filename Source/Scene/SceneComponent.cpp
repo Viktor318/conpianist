@@ -2122,6 +2122,12 @@ void SceneComponent::createIconStrip()
 			button.setImages(false, true, true, GuiHelper::TopBarIcon(data, size), 1.000f, Colour(0x00000000),
 				Image(), 0.750f, Colour(0x00000000), Image(), 1.000f, Colour(0x00000000));
 		};
+	if (GuiHelper::TouchUi())
+	{
+		// (the tooltips of the zoom buttons tell how the score is zoomed)
+		zoomInButton->setTooltip(TRANS("Zoom in the user interface (the score has its own zoom: pinch it with two fingers)"));
+		zoomOutButton->setTooltip(TRANS("Zoom out the user interface (the score has its own zoom: pinch it with two fingers)"));
+	}
 	setIcon(*menuButton, BinaryData::buttonmenu_png, BinaryData::buttonmenu_pngSize);
 	setIcon(*zoomInButton, BinaryData::buttonzoomin_png, BinaryData::buttonzoomin_pngSize);
 	setIcon(*zoomOutButton, BinaryData::buttonzoomout_png, BinaryData::buttonzoomout_pngSize);

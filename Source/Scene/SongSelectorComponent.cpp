@@ -615,7 +615,7 @@ void SongSelectorComponent::UpdateInfo()
 				text = TRANS("Own player on MIDI device: the grey songs have no MIDI file in their folder.");
 				break;
 		}
-		text += "  " + TRANS("Double click = load");
+		text += "  " + GuiHelper::TouchText(TRANS("Double click = load"), TRANS("Double touch = load"));
 	}
 	infoLabel.setText(text, dontSendNotification);
 }
