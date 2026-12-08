@@ -39,6 +39,9 @@ struct tsf;
 // the modulators of the SoundFont, the pedals (sustain, sostenuto, soft) and the
 // controllers of General MIDI 1; not GM2, GS and XG. A channel has some reverb by
 // default (DefaultReverbSend), so what sets none is not dry.
+//
+// The gain suits the usual songs (a piano piece peaks at about -5 dBFS); a limiter after
+// the library holds the peaks of the dense ones below full scale (see limit).
 class SoundFontSynth : public AudioIODeviceCallback, private Thread
 {
 public:
@@ -50,7 +53,9 @@ public:
 	// The voices are set aside in advance (nothing is allocated while playing); a note
 	// that would need more is not played.
 	static const int MaxVoices = 256;
-	static constexpr float GainDb = -5.0f;           // room for many voices at once
+	static constexpr float GainDb = 1.0f;            // the dense pieces are held by the limiter
+	static constexpr float LimiterThreshold = 0.891f; // -1 dBFS: no sample of the output is above it
+	static constexpr float LimiterReleaseMs = 150.0f; // the time the gain needs to come back
 	static const int DefaultReverbSend = 40;         // CC 91 of a channel that set none (as GM2 and XG do)
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
@@ -86,6 +91,8 @@ public:
 	double GetSampleRate() const { return m_sampleRate; }
 	int GetBlockSize() const { return m_bufferSamples; }
 
+	// The lowest gain of the limiter since the last call (1: it did nothing); for the tests.
+	float TakeLowestLimiterGain() { return m_limiterLowest.exchange(1.0f); }
 	// The number of the voices sounding now (for the tests and the log).
 	int GetActiveVoices() const { return m_activeVoices.load(); }
 
@@ -126,6 +133,9 @@ private:
 	Listener* m_listener = nullptr;    // guarded by m_listenerLock
 	SpinLock m_listenerLock;           // held by the audio thread only while the listener is called
 	HeapBlock<float> m_tap[2];         // the block for the listener when the output has not two channels
+	float m_limiterGain = 1.0f;        // (audio thread) the gain of the limiter now, 1: it does nothing
+	float m_limiterRelease = 0.0f;     // the part of the way back to 1 taken in a sample
+	std::atomic<float> m_limiterLowest{1.0f};
 
 	void tap(float* const* output, int usedChannels, int numSamples);
 
@@ -134,4 +144,5 @@ private:
 	static void applyState(tsf* synth, const ChannelState* channels);
 	void remember(const MidiMessage& message);
 	void renderPart(float* const* output, int numOutputChannels, int start, int count);
+	void limit(float* interleaved, int numSamples);
 };

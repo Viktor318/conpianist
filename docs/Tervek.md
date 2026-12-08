@@ -208,6 +208,24 @@ Felvéve: december 6. (Viktor ötlete, a Segéd próbája közben: egy oktávval
 - **3. lépés, értékelés a végén** (Kö; Viktor ötlete, december 6.): a dal végén a program kiértékeli a játékot: hány hang volt helyes és hány rontott, százalékosan. A részletek (például ütemenként, a rontott ütemek listája, mentés) skiccel, később.
 - **Később:** a saját lejátszóval is (ott a program maga várna a helyes billentyűre, mint a Segéd).
 
+### 5.4 – XG a beépített szintetizátorban
+
+Felvéve: december 8. (Viktor kérése: a zongora dalai XG-fájlok, a beépített szintetizátor értse az XG-t). Az 5.3-ba csak a hangerő javítása került, az XG az iPad-próbák után jön.
+
+**Felmérés (december 8.)** – a zenekari kíséretes dalok (Score › 50 Popular, mind az 50) hangszínválasztásai: Yamaha panelhang (nem XG) 79% (189-féle), Yamaha panel-dobkészlet 7% (13-féle, pl. 127:86–91), XG-dobkészlet 6%, General MIDI alaphang 5%, XG-hangszínváltozat 2% (10-féle), XG SFX 1%. A 383 PDF-kottás lecke szinte csak zongorát használ. A dalok tehát parancsaikban XG-sek, hangszíneikben főleg panelhangok. Amit a szintetizátor ma nem ért, és a dalok használják: fényesség, rezonancia, felfutás, lecsengés (CC 71–74; mind az 50 dalban), zengetés-, kórus- és Variation-típus, Variation-küldés (CC 94; mind az 50-ben), Insertion effektek (42 dal), szólamonkénti hangszínszabályzó (Multi Part 72/73; 46 dal), szólam mód (dob/dallam; 46 dal), dobhangonkénti beállítás (Drum Setup: hangolás, hangerő, tér, zengetés; 30 dal), portamento (3 dal), NRPN (2 dal).
+
+**Hangkészletek** (egyik sem kerül a repóba; saját fájlként a `SoundFonts` mappába):
+- **Myshor GS XG 3.4** (70 MB; GeneralUser GS 2.0.1 alapú): a dallamhangszínek GS-kiosztásúak, XG-ből 9 dobkészletet (SoundFont-bank 127) és 47 SFX-hangot (64-es, 126-os bank) ad hozzá, XG-hangszínváltozatot nem. „Fair Use – Non-Commercial” jelzésű, más hangkészletekből és az XG SoundMAX DLS készletből átvett mintákkal (Yamaha-eredetű): nem terjeszthető a programmal.
+- **SFXGM ProSF2** (Viktor vásárolta; 1,49 GB, 550 hangszín, 19 dobkészlet, 6468 minta, 44,1 kHz): teljes XG-készlet, személyes használatra. A bank száma az XG LSB, de bankon belül a hangszínek 0-tól sorban vannak számozva (XG programszám szerinti növekvő sorrendben), nem az XG programszámukon – átszámozás nélkül egy lejátszó sem találja meg bennük a kért XG-hangot. Egészben betöltve iPaden kb. 3 GB memóriát kérne.
+
+**Lépések:**
+- **A. XG-parancsok** (közepes): külön fordítóréteg a programban a szintetizátor előtt (a könyvtár változatlan marad): CC 71–74, Multi Part (szólam mód, hangszínszabályzó, hangolás, transzponálás), Drum Setup, zengetés- és kórustípus a könyvtár effektjére hangolva, fő hangerő. A Variation és az Insertion effektekből legfeljebb a leggyakoribbak; a többi kimarad. A beépített hangkészlettel is hat.
+- **B. Megfeleltető fájl a hangkészlet mellé** (kicsi–közepes): XG bank és program → a fájl saját bank- és sorszáma, a hangkészlettel azonos néven, más kiterjesztéssel a `SoundFonts` mappában; a táblázat név szerint, géppel készül, kézi ellenőrzéssel. Ha a hangkészlet más programban is kell: szkript, amely a táblázat alapján a fájl átszámozott másolatát készíti el (csak a hangszínek fejlécét írja át, az eredeti megmarad) – kézi átszámozás szerkesztőben nem kell.
+- **C. A panelhangok megfeleltetése XG-hangra** (közepes, Viktor döntéseivel, mint a gyári OTS-nél): ma a 128 General MIDI hang egyikére képződnek le (`Presets::GmVoiceForYamahaVoice`); XG-hangkészlettel a legközelebbi XG-hangra, a panel-dobkészletek a legközelebbi XG-készletre.
+- **D. Nagy hangkészlet betöltése iPaden** (közepes, a könyvtár forkjában): a minták ne kerüljenek egészben a memóriába. Csak ha az SFXGM iPaden is kell; Windowson enélkül is megy.
+
+Sorrend: A az iPad-próbák után, utána B és C együtt (Windowson kipróbálva), D csak szükség esetén.
+
 ### 5.4 – Akkordmenet-lejátszó
 
 A kíséret előre megírt akkordokkal és átmenetekkel szól, a zongora beépített stílusaival. Kipróbálandó előfeltétele nincs: a zongora elfogadja a második portra küldött akkordhangokat, küldi a stílus ütempozícióját, és a Keverő csatornáin játszott hangok nem zavarják a stílust (tesztelve).

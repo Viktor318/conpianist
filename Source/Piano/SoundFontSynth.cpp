@@ -146,6 +146,8 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 	const SpinLock::ScopedLockType lock(m_lock);
 	m_sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
 	m_bufferSamples = jmax(blockSize, 64);
+	m_limiterGain = 1.0f;
+	m_limiterRelease = 1.0f - std::exp(-1.0f / (LimiterReleaseMs * 0.001f * (float)m_sampleRate));
 	m_interleaved.allocate((size_t)m_bufferSamples * 2, true);
 	{
 		const SpinLock::ScopedLockType listenerLock(m_listenerLock);
@@ -362,6 +364,33 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	}
 }
 
+// The limiter: it does nothing below the threshold. A sample above it lowers the gain at
+// once, by as much as needed (both channels alike, so the sound does not move aside); the
+// gain comes back slowly, so the sound is not distorted but turned down for a moment. It
+// adds no delay (the live play and the recording stay in time).
+void SoundFontSynth::limit(float* interleaved, int numSamples)
+{
+	float gain = m_limiterGain;
+	float lowest = 1.0f;
+	for (int i = 0; i < numSamples; i++)
+	{
+		const float peak = jmax(std::abs(interleaved[i * 2]), std::abs(interleaved[i * 2 + 1]));
+		gain += (1.0f - gain) * m_limiterRelease;
+		if (peak * gain > LimiterThreshold)
+		{
+			gain = LimiterThreshold / peak;
+		}
+		interleaved[i * 2] *= gain;
+		interleaved[i * 2 + 1] *= gain;
+		lowest = jmin(lowest, gain);
+	}
+	m_limiterGain = gain;
+	if (lowest < m_limiterLowest.load(std::memory_order_relaxed))
+	{
+		m_limiterLowest.store(lowest, std::memory_order_relaxed);
+	}
+}
+
 void SoundFontSynth::renderPart(float* const* output, int numOutputChannels, int start, int count)
 {
 	// (m_lock is held, m_synth is there)
@@ -369,6 +398,7 @@ void SoundFontSynth::renderPart(float* const* output, int numOutputChannels, int
 	{
 		const int part = jmin(count, m_bufferSamples);
 		tsf_render_float(m_synth, m_interleaved, part, 0);
+		limit(m_interleaved, part);
 		if (numOutputChannels >= 2)
 		{
 			float* left = output[0] + start;
