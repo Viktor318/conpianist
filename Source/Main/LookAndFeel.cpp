@@ -95,6 +95,24 @@ void ::LookAndFeel::drawButtonText(Graphics& gr, TextButton& button,
 	gr.drawFittedText(button.getButtonText(), area, Justification::centred, 1);
 }
 
+// A toggle button with the "push" property is drawn like a text button that is on or off
+// (a row of them is a choice: iPad, the Playback and Live Play of the left panel).
+void ::LookAndFeel::drawToggleButton(Graphics& gr, ToggleButton& button,
+	bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
+{
+	if (!button.getProperties().contains("push"))
+	{
+		LookAndFeel_V4::drawToggleButton(gr, button, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+		return;
+	}
+	drawButtonBackground(gr, button, button.findColour(TextButton::buttonColourId),
+		shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
+	gr.setFont(withDefaultMetrics(FontOptions(jmin(16.0f, (float)button.getHeight() * 0.6f))));
+	gr.setColour(button.findColour(button.getToggleState() ? TextButton::textColourOnId : TextButton::textColourOffId)
+		.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f));
+	gr.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(4, 0), Justification::centred, 1);
+}
+
 void ::LookAndFeel::drawImageButton(Graphics& gr, Image* im,
 	int imageX, int imageY, int imageW, int imageH,
 	const Colour& overlayColour, float imageOpacity, ImageButton& btn)
@@ -210,7 +228,7 @@ auto ::LookAndFeel::createAlertWindowForOptions(const MessageBoxOptions& options
 void ::LookAndFeel::drawDocumentWindowTitleBar(DocumentWindow& window, Graphics& g, int w, int h,
 	int titleSpaceX, int titleSpaceW, const Image* icon, bool drawTitleTextOnLeft)
 {
-	if (!ToolWindow::Embedded() || dynamic_cast<ToolWindow*>(&window) == nullptr)
+	if (!ToolWindow::HasTouchTitleBar(window))
 	{
 		LookAndFeel_V4::drawDocumentWindowTitleBar(window, g, w, h, titleSpaceX, titleSpaceW, icon, drawTitleTextOnLeft);
 		return;
@@ -264,7 +282,7 @@ Button* ::LookAndFeel::createDocumentWindowButton(int buttonType)
 void ::LookAndFeel::drawResizableWindowBorder(Graphics& g, int w, int h, const BorderSize<int>& border,
 	ResizableWindow& window)
 {
-	if (ToolWindow::Embedded() && dynamic_cast<ToolWindow*>(&window) != nullptr)
+	if (ToolWindow::HasTouchTitleBar(window))
 	{
 		g.setColour(Colours::white.withAlpha(0.35f));
 		g.drawRect(0, 0, w, h, 1);

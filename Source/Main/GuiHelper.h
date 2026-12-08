@@ -71,6 +71,10 @@ public:
 	void parentHierarchyChanged() override;
 
 	static const int EmbeddedTitleBarHeight = 44; // Apple: at least 44 points for a finger
+	// The title bar of the tool windows is drawn by the program on the iPad (LookAndFeel);
+	// the dialog windows (GuiHelper::ShowDialogAsync) have the same one there.
+	static constexpr const char* TouchTitleBarProperty = "touchTitleBar";
+	static bool HasTouchTitleBar(Component& window);
 
 private:
 	void keepInsideHost();

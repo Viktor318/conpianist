@@ -1,0 +1,385 @@
+/*
+ *  This file is part of ConPianist. See <https://github.com/Viktor318/conpianist>.
+ *
+ *  Copyright (C) 2026 Viktor Oszkó <oszko.viktor@gmail.com>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "SoundFontSynth.h"
+
+// The TinySoundFont library is compiled in SoundFontLibrary.cpp; only its functions are
+// declared here.
+#define TSF_NO_STDIO
+#include "../../Library/TinySoundFont/tsf.h"
+
+void SoundFontSynth::ChannelState::Reset()
+{
+	program = 0;
+	pitchWheel = 8192;
+	for (int& value : controllers)
+	{
+		value = -1; // not set
+	}
+}
+
+SoundFontSynth::SoundFontSynth() : Thread("SoundFont loader")
+{
+	Reverb::Parameters parameters;
+	parameters.roomSize = 0.55f;
+	parameters.damping = 0.5f;
+	parameters.width = 1.0f;
+	parameters.wetLevel = 1.0f; // (the level is set where the reverb is added to the sound)
+	parameters.dryLevel = 0.0f;
+	m_reverb.setParameters(parameters);
+	Prepare(m_sampleRate, 512);
+}
+
+SoundFontSynth::~SoundFontSynth()
+{
+	stopThread(30000); // (a SoundFont being loaded is loaded to the end)
+	const SpinLock::ScopedLockType lock(m_lock);
+	if (m_synth != nullptr)
+	{
+		tsf_close(m_synth);
+		m_synth = nullptr;
+	}
+}
+
+File SoundFontSynth::GetFile() const
+{
+	const ScopedLock stateLock(m_stateLock);
+	return m_file;
+}
+
+bool SoundFontSynth::Load(const File& file)
+{
+	MemoryBlock data;
+	if (!file.loadFileAsData(data) || data.getSize() < 12)
+	{
+		return false;
+	}
+	tsf* synth = tsf_load_memory(data.getData(), (int)data.getSize());
+	data.reset();
+	if (synth == nullptr)
+	{
+		return false;
+	}
+	if (!tsf_set_max_voices(synth, MaxVoices))
+	{
+		tsf_close(synth);
+		return false;
+	}
+
+	tsf* old = nullptr;
+	{
+		const ScopedLock stateLock(m_stateLock);
+		// set up like the one in use, before the audio thread gets it
+		tsf_set_output(synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
+		applyState(synth, m_channels);
+		{
+			const SpinLock::ScopedLockType lock(m_lock);
+			old = m_synth;
+			m_synth = synth;
+		}
+		m_file = file;
+		m_loaded = true;
+	}
+	if (old != nullptr)
+	{
+		tsf_close(old);
+	}
+	return true;
+}
+
+void SoundFontSynth::LoadInBackground(const File& file, const File& fallback)
+{
+	{
+		const ScopedLock stateLock(m_stateLock);
+		if (file == m_wanted || (!m_loading && m_loaded && file == m_file))
+		{
+			return;
+		}
+		m_wanted = file;
+		m_fallback = fallback;
+		m_loading = true;
+	}
+	startThread(); // (if it is running, it takes the new file when it has finished)
+}
+
+void SoundFontSynth::run()
+{
+	for (;;)
+	{
+		File file, fallback;
+		{
+			const ScopedLock stateLock(m_stateLock);
+			file = m_wanted;
+			fallback = m_fallback;
+		}
+		const double start = Time::getMillisecondCounterHiRes();
+		bool ok = Load(file);
+		Logger::writeToLog("SoundFont " + file.getFileName() + (ok ? ": loaded in " +
+			String(roundToInt(Time::getMillisecondCounterHiRes() - start)) + " ms" : ": cannot be loaded"));
+		if (!ok && !m_loaded && fallback != File() && fallback != file)
+		{
+			ok = Load(fallback);
+			Logger::writeToLog("SoundFont " + fallback.getFileName() + (ok ? ": loaded instead" : ": cannot be loaded"));
+		}
+		const ScopedLock stateLock(m_stateLock);
+		if (file == m_wanted)
+		{
+			m_wanted = File();
+			m_loading = false;
+			return;
+		}
+	}
+}
+
+void SoundFontSynth::Prepare(double sampleRate, int blockSize)
+{
+	const ScopedLock stateLock(m_stateLock);
+	const SpinLock::ScopedLockType lock(m_lock);
+	m_sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
+	m_bufferSamples = jmax(blockSize, 64);
+	m_interleaved.allocate((size_t)m_bufferSamples * 2, true);
+	m_wet[0].allocate((size_t)m_bufferSamples, true);
+	m_wet[1].allocate((size_t)m_bufferSamples, true);
+	m_collector.reset(m_sampleRate);
+	m_blockMessages.ensureSize(4096);
+	m_reverb.setSampleRate(m_sampleRate);
+	m_reverb.reset();
+	if (m_synth != nullptr)
+	{
+		// (the voices sounding are of the old rate: they are stopped)
+		tsf_reset(m_synth);
+		tsf_set_output(m_synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
+		applyState(m_synth, m_channels);
+	}
+}
+
+void SoundFontSynth::audioDeviceAboutToStart(AudioIODevice* device)
+{
+	Prepare(device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples());
+}
+
+void SoundFontSynth::audioDeviceStopped()
+{
+}
+
+void SoundFontSynth::Send(const MidiMessage& message)
+{
+	const bool reset = message.isSysEx() && message.getSysExDataSize() >= 4 &&
+		// GM System On / Off, XG System On, GS Reset: the instrument is set to its defaults
+		((message.getSysExData()[0] == 0x7E && message.getSysExData()[2] == 0x09) ||
+		 (message.getSysExData()[0] == 0x43 && message.getSysExDataSize() >= 7 && message.getSysExData()[2] == 0x4C &&
+			message.getSysExData()[3] == 0x00 && message.getSysExData()[4] == 0x00 && message.getSysExData()[5] == 0x7E) ||
+		 (message.getSysExData()[0] == 0x41 && message.getSysExDataSize() >= 8 && message.getSysExData()[3] == 0x12 &&
+			message.getSysExData()[4] == 0x40 && message.getSysExData()[5] == 0x00 && message.getSysExData()[6] == 0x7F));
+	if (message.getChannel() == 0 && !reset)
+	{
+		return;
+	}
+	{
+		const ScopedLock stateLock(m_stateLock);
+		if (reset)
+		{
+			for (ChannelState& channel : m_channels)
+			{
+				channel.Reset();
+			}
+		}
+		else
+		{
+			remember(message);
+		}
+	}
+	MidiMessage timed(message);
+	timed.setTimeStamp(Time::getMillisecondCounterHiRes() * 0.001);
+	m_collector.addMessageToQueue(timed);
+}
+
+void SoundFontSynth::remember(const MidiMessage& message)
+{
+	ChannelState& channel = m_channels[message.getChannel() - 1];
+	if (message.isProgramChange())
+	{
+		channel.program = message.getProgramChangeNumber();
+	}
+	else if (message.isController())
+	{
+		const int number = message.getControllerNumber();
+		if (number == 121)
+		{
+			// Reset All Controllers: the program stays
+			const int program = channel.program;
+			channel.Reset();
+			channel.program = program;
+		}
+		else if (number != 120 && number != 123 && number != 64)
+		{
+			channel.controllers[number] = message.getControllerValue();
+		}
+	}
+	else if (message.isPitchWheel())
+	{
+		channel.pitchWheel = message.getPitchWheelValue();
+	}
+}
+
+void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
+{
+	// in the order that gives the same result as the messages gave: the bank before the
+	// program, the number of a registered parameter before its value
+	static const int order[] = {0, 32, 101, 100, 6, 38, 7, 39, 10, 42, 11, 43};
+	for (int ch = 0; ch < NumChannels; ch++)
+	{
+		const ChannelState& channel = channels[ch];
+		tsf_channel_midi_control(synth, ch, 121, 0);
+		for (int number : order)
+		{
+			if (channel.controllers[number] >= 0)
+			{
+				tsf_channel_midi_control(synth, ch, number, channel.controllers[number]);
+			}
+			if (number == 32)
+			{
+				tsf_channel_set_presetnumber(synth, ch, channel.program, ch == DrumChannel);
+			}
+		}
+		tsf_channel_set_pitchwheel(synth, ch, channel.pitchWheel);
+	}
+}
+
+void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
+{
+	if (message.isSysEx())
+	{
+		// (only the resets get here, see Send)
+		tsf_reset(synth);
+		ChannelState defaults[NumChannels];
+		applyState(synth, defaults);
+		return;
+	}
+	const int ch = message.getChannel() - 1;
+	if (ch < 0 || ch >= NumChannels)
+	{
+		return;
+	}
+	if (message.isNoteOn())
+	{
+		tsf_channel_note_on(synth, ch, message.getNoteNumber(), message.getFloatVelocity());
+	}
+	else if (message.isNoteOff())
+	{
+		tsf_channel_note_off(synth, ch, message.getNoteNumber());
+	}
+	else if (message.isController())
+	{
+		tsf_channel_midi_control(synth, ch, message.getControllerNumber(), message.getControllerValue());
+	}
+	else if (message.isProgramChange())
+	{
+		tsf_channel_set_presetnumber(synth, ch, message.getProgramChangeNumber(), ch == DrumChannel);
+	}
+	else if (message.isPitchWheel())
+	{
+		tsf_channel_set_pitchwheel(synth, ch, message.getPitchWheelValue());
+	}
+}
+
+void SoundFontSynth::renderPart(float* const* output, int numOutputChannels, int start, int count)
+{
+	// (m_lock is held, m_synth is there)
+	while (count > 0)
+	{
+		const int part = jmin(count, m_bufferSamples);
+		tsf_render_float(m_synth, m_interleaved, part, 0);
+		for (int i = 0; i < part; i++)
+		{
+			m_wet[0][i] = m_interleaved[i * 2];
+			m_wet[1][i] = m_interleaved[i * 2 + 1];
+		}
+		m_reverb.processStereo(m_wet[0], m_wet[1], part);
+		if (numOutputChannels >= 2)
+		{
+			float* left = output[0] + start;
+			float* right = output[1] + start;
+			for (int i = 0; i < part; i++)
+			{
+				left[i] = m_interleaved[i * 2] + ReverbLevel * m_wet[0][i];
+				right[i] = m_interleaved[i * 2 + 1] + ReverbLevel * m_wet[1][i];
+			}
+		}
+		else if (numOutputChannels == 1)
+		{
+			float* mono = output[0] + start;
+			for (int i = 0; i < part; i++)
+			{
+				mono[i] = 0.5f * (m_interleaved[i * 2] + m_interleaved[i * 2 + 1] +
+					ReverbLevel * (m_wet[0][i] + m_wet[1][i]));
+			}
+		}
+		start += part;
+		count -= part;
+	}
+}
+
+void SoundFontSynth::audioDeviceIOCallbackWithContext(const float* const*, int,
+	float* const* outputChannelData, int numOutputChannels, int numSamples,
+	const AudioIODeviceCallbackContext&)
+{
+	for (int ch = 0; ch < numOutputChannels; ch++)
+	{
+		if (outputChannelData[ch] != nullptr)
+		{
+			FloatVectorOperations::clear(outputChannelData[ch], numSamples);
+		}
+	}
+	if (numSamples <= 0)
+	{
+		return;
+	}
+
+	// the messages are taken even if nothing can be played: they must not pile up
+	m_blockMessages.clear();
+	m_collector.removeNextBlockOfMessages(m_blockMessages, numSamples);
+
+	const SpinLock::ScopedTryLockType lock(m_lock);
+	if (!lock.isLocked() || m_synth == nullptr)
+	{
+		// a SoundFont is being put in place, or there is none yet: silence (the state of
+		// the channels is kept by Send, so nothing is lost but the notes of this block)
+		return;
+	}
+	const int usedChannels = (numOutputChannels >= 2 && outputChannelData[0] != nullptr && outputChannelData[1] != nullptr) ? 2 :
+		(numOutputChannels >= 1 && outputChannelData[0] != nullptr) ? 1 : 0;
+
+	int position = 0;
+	for (const MidiMessageMetadata metadata : m_blockMessages)
+	{
+		const int at = jlimit(position, numSamples, metadata.samplePosition);
+		if (at > position)
+		{
+			renderPart(outputChannelData, usedChannels, position, at - position);
+			position = at;
+		}
+		apply(m_synth, metadata.getMessage());
+	}
+	if (position < numSamples)
+	{
+		renderPart(outputChannelData, usedChannels, position, numSamples - position);
+	}
+	m_activeVoices = tsf_active_voice_count(m_synth);
+}

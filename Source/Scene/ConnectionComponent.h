@@ -69,6 +69,19 @@ private:
 	std::unique_ptr<Label> midiOutLabel;
 	std::unique_ptr<ComboBox> midiOutComboBox;
 	static void fillPorts(ComboBox& comboBox, const StringArray& ports, const String& selected);
+	// The outputs of the MIDI Out list by the names they are saved by (item id - 2): the
+	// built-in synthesizer and the port of the program are shown by other names.
+	StringArray midiOutNames;
+	void fillMidiOut();
+	// iPad: the SoundFont of the built-in synthesizer (item 1: the one of the program,
+	// then the files of the SoundFonts folder)
+	std::unique_ptr<Label> soundFontLabel;
+	std::unique_ptr<ComboBox> soundFontComboBox;
+	void fillSoundFonts();
+	// iPad: the rows of the window
+	static const int TouchTop = 16;
+	static const int TouchRowHeight = 34;
+	static const int TouchRowStep = 44;
     //[/UserVariables]
 
     //==============================================================================

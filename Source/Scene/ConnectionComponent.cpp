@@ -19,6 +19,7 @@
 
 //[Headers] You can add your own extra header files here...
 #include "GuiHelper.h"
+#include "LocalMidiConnector.h"
 //[/Headers]
 
 #include "ConnectionComponent.h"
@@ -109,6 +110,18 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 	midiOutComboBox->setTooltip(TRANS("MIDI device (e.g. loopMIDI to a software instrument): used for playback when the piano is not available"));
 	midiIn2Label->attachToComponent(midiIn2ComboBox.get(), true);
 	midiOutLabel->attachToComponent(midiOutComboBox.get(), true);
+	midiOutComboBox->addListener(this);
+
+	if (GuiHelper::TouchUi())
+	{
+		// iPad: the built-in synthesizer is the first MIDI Out, with its SoundFont below
+		midiOutComboBox->setTooltip(TRANS("Where the own player plays when the piano is not available or MIDI Out is chosen: the built-in synthesizer, the ConPianist port (seen by synthesizer apps as a MIDI source), or a MIDI port of another app or device"));
+		makeLabel(soundFontLabel, TRANS("SoundFont"));
+		soundFontComboBox.reset(new ComboBox("SoundFont ComboBox"));
+		addAndMakeVisible(soundFontComboBox.get());
+		soundFontComboBox->setTooltip(TRANS("The sounds of the built-in synthesizer: the SoundFont of the program, or an .sf2 or .sf3 file copied into the SoundFonts folder of ConPianist (Files app)"));
+		soundFontLabel->attachToComponent(soundFontComboBox.get(), true);
+	}
 
 	load();
     //[/UserPreSize]
@@ -120,13 +133,14 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
     setSize (400, 210);
     if (GuiHelper::TouchUi())
     {
-        // iPad: only the piano is connected, there is no other MIDI device: MIDI In 2 and
-        // MIDI Out are not shown (their values are kept, "none")
+        // iPad: there is no other MIDI input than the piano: MIDI In 2 is not shown (its
+        // value is kept, "none"). The rows are higher, for a finger (see resized).
         midiIn2ComboBox->setVisible (false);
-        midiOutComboBox->setVisible (false);
         midiIn2Label->setVisible (false);
-        midiOutLabel->setVisible (false);
-        setSize (400, 130);
+        // (the text of the address as large as in the lists, in the middle of its row)
+        pianoIpEdit->setJustification (Justification::centredLeft);
+        pianoIpEdit->applyFontToAllText (FontOptions (16.0f));
+        setSize (440, TouchTop + 5 * TouchRowStep - (TouchRowStep - TouchRowHeight) + TouchTop);
     }
     //[/Constructor]
 }
@@ -172,13 +186,26 @@ void ConnectionComponent::resized()
     midiPortComboBox->setBounds (proportionOfWidth (0.3997f), 96, proportionOfWidth (0.5428f), 24);
     midiIn2ComboBox->setBounds (proportionOfWidth (0.3997f), 136, proportionOfWidth (0.5428f), 24);
     midiOutComboBox->setBounds (proportionOfWidth (0.3997f), 176, proportionOfWidth (0.5428f), 24);
+    if (GuiHelper::TouchUi())
+    {
+        // iPad: five rows of the same height (the IP address too), MIDI In 2 is not shown
+        const int x = proportionOfWidth (0.3997f);
+        const int width = getWidth() - x - 16;
+        int y = TouchTop;
+        for (Component* row : {(Component*)pianoIpEdit.get(), (Component*)connectionComboBox.get(),
+            (Component*)midiPortComboBox.get(), (Component*)midiOutComboBox.get(), (Component*)soundFontComboBox.get()})
+        {
+            row->setBounds (x, y, width, TouchRowHeight);
+            y += TouchRowStep;
+        }
+    }
     //[/UserResized]
 }
 
 void ConnectionComponent::comboBoxChanged (ComboBox* comboBoxThatHasChanged)
 {
     //[UsercomboBoxChanged_Pre]
-	if (comboBoxThatHasChanged == connectionComboBox.get())
+	if (comboBoxThatHasChanged == connectionComboBox.get() || comboBoxThatHasChanged == midiOutComboBox.get())
 	{
 		updateEnabledFields();
 		return;
@@ -206,6 +233,7 @@ void ConnectionComponent::save()
 
 	auto oldMidiIn2 = settings.midiIn2;
 	auto oldMidiOut = settings.midiOut;
+	auto oldSoundFont = settings.soundFont;
 
 	settings.pianoIp = pianoIpEdit->getText().trim(); // a pasted address may have spaces
 	if (connectionComboBox->getSelectedId() >= 1)
@@ -218,13 +246,18 @@ void ConnectionComponent::save()
 		settings.midiPort = midiPortComboBox->getSelectedId() == 1 ? "" : midiPortComboBox->getText();
 	}
 	settings.midiIn2 = midiIn2ComboBox->getSelectedId() <= 1 ? "" : midiIn2ComboBox->getText();
-	settings.midiOut = midiOutComboBox->getSelectedId() <= 1 ? "" : midiOutComboBox->getText();
+	settings.midiOut = midiOutComboBox->getSelectedId() <= 1 ? String() : midiOutNames[midiOutComboBox->getSelectedId() - 2];
+	if (soundFontComboBox && soundFontComboBox->getSelectedId() >= 1)
+	{
+		settings.soundFont = soundFontComboBox->getSelectedId() == 1 ? String() : soundFontComboBox->getText();
+	}
 
 	if (oldPianoIp != settings.pianoIp ||
 		oldMidiPort != settings.midiPort ||
 		oldConnectionMode != settings.connectionMode ||
 		oldMidiIn2 != settings.midiIn2 ||
-		oldMidiOut != settings.midiOut)
+		oldMidiOut != settings.midiOut ||
+		oldSoundFont != settings.soundFont)
 	{
 		settings.Save();
 	}
@@ -253,13 +286,68 @@ void ConnectionComponent::load()
 	midiPortComboBox->setSelectedId(settings.midiPort.isEmpty() ? 1 : pianoPorts.indexOf(settings.midiPort) + 2,
 		NotificationType::dontSendNotification);
 
-	StringArray outputs;
-	for (auto& device : MidiOutput::getAvailableDevices())
-		outputs.addIfNotAlreadyThere(device.name);
 	fillPorts(*midiIn2ComboBox, ports, settings.midiIn2);
-	fillPorts(*midiOutComboBox, outputs, settings.midiOut);
+	fillMidiOut();
+	if (soundFontComboBox)
+	{
+		fillSoundFonts();
+	}
 
 	updateEnabledFields();
+}
+
+// Item 1 is "(none)". On the iPad the built-in synthesizer and the port of the program
+// come first. The output that is set is shown even if it is not available now.
+void ConnectionComponent::fillMidiOut()
+{
+	midiOutNames.clear();
+	if (GuiHelper::TouchUi())
+	{
+		midiOutNames.add(MidiDeviceConnector::BuiltInSynthOutput);
+		if (MidiDeviceConnector::HasVirtualPorts())
+		{
+			midiOutNames.add(MidiDeviceConnector::VirtualPortOutput);
+		}
+	}
+	for (auto& device : MidiOutput::getAvailableDevices())
+	{
+		// (the port of the program is seen by the system too: it is in the list already)
+		if (!(GuiHelper::TouchUi() && device.name == MidiDeviceConnector::VirtualPortName))
+		{
+			midiOutNames.addIfNotAlreadyThere(device.name);
+		}
+	}
+	if (settings.midiOut.isNotEmpty())
+	{
+		midiOutNames.addIfNotAlreadyThere(settings.midiOut);
+	}
+	midiOutComboBox->addItem(TRANS("(none)"), 1);
+	for (int i = 0; i < midiOutNames.size(); i++)
+	{
+		midiOutComboBox->addItem(MidiDeviceConnector::GetDisplayName(midiOutNames[i]), i + 2);
+	}
+	const int index = midiOutNames.indexOf(settings.midiOut);
+	midiOutComboBox->setSelectedId(settings.midiOut.isEmpty() || index < 0 ? 1 : index + 2, NotificationType::dontSendNotification);
+}
+
+void ConnectionComponent::fillSoundFonts()
+{
+	const File folder = settings.GetSoundFontsDirectory();
+	folder.createDirectory(); // (so it is there in the Files app, to copy the files into)
+	StringArray names;
+	for (const File& file : folder.findChildFiles(File::findFiles, false, "*.sf2;*.sf3"))
+	{
+		names.add(file.getFileName());
+	}
+	names.sortNatural();
+	if (settings.soundFont.isNotEmpty())
+	{
+		names.addIfNotAlreadyThere(settings.soundFont);
+	}
+	soundFontComboBox->addItem(TRANS("NAME (built-in)").replace("NAME", Settings::BuiltInSoundFontName), 1);
+	soundFontComboBox->addItemList(names, 2);
+	const int index = names.indexOf(settings.soundFont);
+	soundFontComboBox->setSelectedId(settings.soundFont.isEmpty() || index < 0 ? 1 : index + 2, NotificationType::dontSendNotification);
 }
 
 // The IP address is not used with "USB only", the piano's port not with "Network only".
@@ -272,6 +360,14 @@ void ConnectionComponent::updateEnabledFields()
 	pianoIpLabel->setEnabled(network);
 	midiPortComboBox->setEnabled(usb);
 	midiPortLabel->setEnabled(usb);
+	if (soundFontComboBox)
+	{
+		// the SoundFont belongs to the built-in synthesizer
+		const int id = midiOutComboBox->getSelectedId();
+		const bool synth = id >= 2 && midiOutNames[id - 2] == MidiDeviceConnector::BuiltInSynthOutput;
+		soundFontComboBox->setEnabled(synth);
+		soundFontLabel->setEnabled(synth);
+	}
 }
 
 // Item 1 is "(none)"; a port that is not available now is still shown if it is set,

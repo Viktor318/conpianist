@@ -36,11 +36,87 @@ AudioRecorder::AudioRecorder(Settings& settings) :
 AudioRecorder::~AudioRecorder()
 {
 	capture.Clear();
+	SetOutputPlayer(nullptr);
 	if (users > 0)
 	{
 		deviceManager.removeAudioCallback(this);
 		deviceManager.closeAudioDevice();
 	}
+}
+
+// Opens the device of the input by what is needed now. On the iPad it is the device of
+// the output of the built-in synthesizer too (see SetOutputPlayer).
+void AudioRecorder::openDevice()
+{
+	const bool input = users > 0;
+#if JUCE_IOS
+	const bool output = outputPlayer != nullptr;
+#else
+	const bool output = false;
+#endif
+	if (!input && !output)
+	{
+		deviceManager.closeAudioDevice();
+		return;
+	}
+	// the device chosen the last time, and no other one if it is not available; without a
+	// chosen device the default input of the system. Without an input the saved setup is
+	// not used: it would open the input too.
+	std::unique_ptr<XmlElement> state = input ? parseXML(settings.audioState) : nullptr;
+	const String error = deviceManager.initialise(input ? (int)NumChannels : 0,
+		output ? (int)NumOutputChannels : 0, state.get(), !input);
+	if (error.isNotEmpty())
+	{
+		Logger::writeToLog(String(input ? "Audio input: " : "Audio output: ") + error);
+	}
+}
+
+void AudioRecorder::SetOutputPlayer(AudioIODeviceCallback* player)
+{
+	if (player == outputPlayer)
+	{
+		return;
+	}
+#if JUCE_IOS
+	if (outputPlayer != nullptr)
+	{
+		deviceManager.removeAudioCallback(outputPlayer);
+	}
+	outputPlayer = player;
+	openDevice();
+	if (outputPlayer != nullptr)
+	{
+		deviceManager.addAudioCallback(outputPlayer);
+	}
+#else
+	if (outputPlayer != nullptr)
+	{
+		outputManager.removeAudioCallback(outputPlayer);
+		outputManager.closeAudioDevice();
+	}
+	outputPlayer = player;
+	if (outputPlayer != nullptr)
+	{
+		const String error = outputManager.initialise(0, NumOutputChannels, nullptr, true);
+		if (error.isNotEmpty())
+		{
+			Logger::writeToLog("Audio output: " + error);
+		}
+		outputManager.addAudioCallback(outputPlayer);
+	}
+#endif
+	Logger::writeToLog(String("Audio output: ") + (outputPlayer == nullptr ? "closed" : IsOutputOpen() ? "open" : "not available"));
+}
+
+bool AudioRecorder::IsOutputOpen() const
+{
+#if JUCE_IOS
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+#else
+	AudioIODevice* device = outputManager.getCurrentAudioDevice();
+#endif
+	return outputPlayer != nullptr && device != nullptr && device->isOpen() &&
+		device->getActiveOutputChannels().countNumberOfSetBits() > 0;
 }
 
 void AudioRecorder::Acquire()
@@ -49,26 +125,21 @@ void AudioRecorder::Acquire()
 	{
 		return;
 	}
-	// the device chosen the last time, and no other one if it is not available; without a
-	// chosen device the default input of the system
-	std::unique_ptr<XmlElement> state = parseXML(settings.audioState);
-	const String error = deviceManager.initialise(NumChannels, 0, state.get(), false);
-	if (error.isNotEmpty())
-	{
-		Logger::writeToLog("Audio input: " + error);
-	}
+	openDevice();
 	deviceManager.addAudioCallback(this);
 }
 
 void AudioRecorder::Release()
 {
-	if (users <= 0 || --users > 0)
+	if (users <= 0 || users > 1)
 	{
+		users = jmax(0, users - 1);
 		return;
 	}
 	deviceManager.removeAudioCallback(this);
 	SaveState();
-	deviceManager.closeAudioDevice();
+	users = 0;
+	openDevice(); // closed (on the iPad it stays open for the output, without the input)
 	Logger::writeToLog("Audio input: closed");
 	for (auto& meter : peaks)
 	{
@@ -148,7 +219,8 @@ void AudioRecorder::audioDeviceIOCallbackWithContext(const float* const* inputCh
 	{
 		capture.Feed(inputChannelData, numInputChannels, numSamples, nowMs);
 	}
-	// nothing is played (the device may have outputs, e.g. an ASIO driver)
+	// nothing is played here (the device may have outputs, e.g. an ASIO driver, or the
+	// output of the built-in synthesizer on the iPad, which is added by its own callback)
 	for (int ch = 0; ch < numOutputChannels; ch++)
 	{
 		if (outputChannelData[ch] != nullptr)

@@ -71,4 +71,7 @@ The program is not an adequate replacement for the official app yet. Nonetheless
 
 The source code of ConPianist includes following libraries:
 - [Lomse](https://github.com/lenmus/lomse) to display scores;
-- [Arduino AppleMIDI Library](https://github.com/lathoub/Arduino-AppleMIDI-Library) to communicate with piano via network.
+- [Arduino AppleMIDI Library](https://github.com/lathoub/Arduino-AppleMIDI-Library) to communicate with piano via network;
+- [TinySoundFont](https://github.com/schellingb/TinySoundFont) and [stb_vorbis](https://github.com/nothings/stb) for the built-in synthesizer (iPad).
+
+The SoundFont of the built-in synthesizer is [GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) by S. Christian Collins; its license is in the `Resources/soundfonts` folder.

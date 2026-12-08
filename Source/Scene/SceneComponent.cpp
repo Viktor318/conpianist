@@ -764,6 +764,7 @@ SceneComponent::SceneComponent (Settings& settings)
 	pianoConnector.startThread();
     pianoController.SetPianoConnector(&pianoConnector);
     pianoController.AddListener(this);
+    midiDevice.SetSynth(&soundFontSynth);
     pianoController.sendToMidiDevice = [this](const MidiMessage& message) { midiDevice.Send(message); };
     pianoController.sendToPianoKeyboard = [this](const MidiMessage& message)
     	{
@@ -837,7 +838,7 @@ SceneComponent::~SceneComponent()
     pianoRoomWindow = nullptr;
     songSelectorWindow = nullptr;
     audioInputWindow = nullptr;
-    audioRecorder = nullptr; // (after its windows: closes the audio device)
+    audioRecorder = nullptr; // (after its windows: closes the audio devices; the built-in synthesizer plays no more)
     if (iconPanel)
     {
         iconPanel->removeMouseListener(iconStripDragWatcher.get());
@@ -1329,7 +1330,7 @@ void SceneComponent::checkConnection()
 		if (pianoController.IsMidiDevicePlayback())
 		{
 			// playing on the MIDI device; the piano is still looked for in the background
-			status = TRANS("MIDI device: NAME").replace("NAME", midiDevice.GetOutputName());
+			status = midiDeviceStatus();
 		}
 		else if ((curTime - searchSince).inMilliseconds() >= (portThere ? PianoUnavailableMs : PianoUnavailableNoPortMs))
 		{
@@ -1378,7 +1379,7 @@ void SceneComponent::checkConnection()
 		{
 			// with MIDI device playback the device is shown (the piano is connected too)
 			statusLabel->setText(pianoController.IsMidiDevicePlayback() ?
-				TRANS("MIDI device: NAME").replace("NAME", midiDevice.GetOutputName()) :
+				midiDeviceStatus() :
 				networkConnection ? TRANS("Connected (Network)") : TRANS("Connected (USB)"),
 				NotificationType::dontSendNotification);
 		}
@@ -1402,11 +1403,13 @@ void SceneComponent::applySettings()
 		updatePlaybackSource();
 	}
 
-	if (currentMidiIn2 != settings.midiIn2 || currentMidiOut != settings.midiOut)
+	if (currentMidiIn2 != settings.midiIn2 || currentMidiOut != settings.midiOut || currentSoundFont != settings.soundFont)
 	{
 		currentMidiIn2 = settings.midiIn2;
 		currentMidiOut = settings.midiOut;
+		currentSoundFont = settings.soundFont;
 		midiDevice.SetPorts(settings.midiIn2, settings.midiOut);
+		updateBuiltInSynth();
 		updatePlaybackAvailability();
 	}
 
@@ -1623,12 +1626,44 @@ void SceneComponent::resetConnection()
 	midiDevice.SetPorts("", "");
 	midiDevice.SetPorts(settings.midiIn2, settings.midiOut);
 	midiDevice.Refresh();
+	updateBuiltInSynth();
 
 	usbUploadFailed = false;
 	pianoMissing = false;
 
 	lastAvailability = -1;
 	updatePlaybackAvailability();
+}
+
+// The built-in synthesizer is in use while it is the MIDI Out: its SoundFont is loaded (on
+// a thread of its own: the MIDI device becomes available when it is loaded, see
+// updatePlaybackAvailability) and the audio output is open. On the iPad the audio output
+// is open with any MIDI Out, silent: a program that plays no sound is stopped by the
+// system in the background, and nothing would be sent to the synthesizer app in front.
+void SceneComponent::updateBuiltInSynth()
+{
+	const bool synth = settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
+#if JUCE_IOS
+	const bool output = settings.midiOut.isNotEmpty();
+#else
+	const bool output = synth;
+#endif
+	if (synth)
+	{
+		soundFontSynth.LoadInBackground(settings.GetSoundFontFile(), settings.GetBuiltInSoundFont());
+	}
+	if (output || audioRecorder)
+	{
+		getAudioRecorder().SetOutputPlayer(output ? &soundFontSynth : nullptr);
+	}
+}
+
+// The status of the playback on the MIDI device. iPad: the name of the device is not
+// shown (it is seen in the Connection Settings).
+String SceneComponent::midiDeviceStatus() const
+{
+	return GuiHelper::TouchUi() ? TRANS("Output: MIDI Out") :
+		TRANS("MIDI device: NAME").replace("NAME", MidiDeviceConnector::GetDisplayName(midiDevice.GetOutputName()));
 }
 
 // Which players can be chosen now.
@@ -1739,12 +1774,12 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 
 	if (midiDevice.IsOutputOpen())
 	{
-		Logger::writeToLog("Piano not available, playing on MIDI device " + midiDevice.GetOutputName());
+		Logger::writeToLog("Piano not available, playing on MIDI device " + MidiDeviceConnector::GetDisplayName(midiDevice.GetOutputName()));
 		pianoController.SetPlaybackSource(PianoController::psMidiDevice, true);
 		loadLastSong();
 		updateSettingsState();
 	}
-	else if (!noMidiOutMessageShown && !GuiHelper::TouchUi()) // (iPad: there is no MIDI Out to choose)
+	else if (!noMidiOutMessageShown && !soundFontSynth.IsLoading()) // (the built-in synthesizer: when its SoundFont is loaded)
 	{
 		noMidiOutMessageShown = true;
 		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",

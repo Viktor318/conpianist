@@ -22,6 +22,7 @@
 #include "Settings.h"
 #include "GuiHelper.h"
 #include "Presets.h"
+#include "LocalMidiConnector.h"
 
 Settings::Settings()
 {
@@ -90,6 +91,11 @@ void Settings::Save()
 	prop.setValue("LastSong", lastSong);
 	prop.setValue("MidiIn2", midiIn2);
 	prop.setValue("MidiOut", midiOut);
+	prop.setValue("SoundFont", soundFont);
+	if (GuiHelper::TouchUi())
+	{
+		prop.setValue("MidiOut.TouchDefault", true); // see Load
+	}
 	prop.setValue("PlaybackSource", playbackSource);
 	prop.setValue("Recorder.Automatic", recorderAutomatic);
 	prop.setValue("Recorder.Silence", recorderSilence);
@@ -224,6 +230,13 @@ void Settings::Load()
 	lastSong = prop.getValue("LastSong", lastSong);
 	midiIn2 = prop.getValue("MidiIn2", midiIn2);
 	midiOut = prop.getValue("MidiOut", midiOut);
+	soundFont = prop.getValue("SoundFont", soundFont);
+	// iPad: the MIDI Out is the built-in synthesizer by default (once: earlier versions
+	// had no MIDI Out there and saved it empty; "none" chosen later is kept)
+	if (GuiHelper::TouchUi() && !prop.getBoolValue("MidiOut.TouchDefault", false) && midiOut.isEmpty())
+	{
+		midiOut = MidiDeviceConnector::BuiltInSynthOutput;
+	}
 	playbackSource = prop.getValue("PlaybackSource", playbackSource);
 	recorderAutomatic = prop.getBoolValue("Recorder.Automatic", recorderAutomatic);
 	recorderSilence = jlimit(MinRecorderSilence, MaxRecorderSilence, prop.getIntValue("Recorder.Silence", recorderSilence));
@@ -334,6 +347,22 @@ File Settings::GetDataDirectory() const
 #else
 	return opt.getDefaultFile().getParentDirectory();
 #endif
+}
+
+File Settings::GetSoundFontsDirectory() const
+{
+	return GetDataDirectory().getChildFile("SoundFonts");
+}
+
+File Settings::GetBuiltInSoundFont() const
+{
+	return File(resourcesPath).getChildFile("soundfonts").getChildFile("GeneralUser-GS.sf2");
+}
+
+File Settings::GetSoundFontFile() const
+{
+	return soundFont.isEmpty() ? GetBuiltInSoundFont() :
+		GetSoundFontsDirectory().getChildFile(File::createLegalFileName(soundFont));
 }
 
 File Settings::GetSongsDirectory() const

@@ -35,6 +35,12 @@ public:
 		bool usingNativeTitleBar = (SystemStats::getOperatingSystemType() & SystemStats::Windows) ||
 			(SystemStats::getOperatingSystemType() & SystemStats::MacOSX);
 		setUsingNativeTitleBar(usingNativeTitleBar);
+		if (ToolWindow::Embedded())
+		{
+			// iPad: the title bar of the tool windows (higher, for a finger)
+			getProperties().set(ToolWindow::TouchTitleBarProperty, true);
+			setTitleBarHeight(ToolWindow::EmbeddedTitleBarHeight);
+		}
 		setContentOwned(content, true);
 		centreAroundComponent(nullptr, getWidth(), getHeight());
 		setResizable(false, false);
@@ -241,6 +247,12 @@ ToolWindow::ToolWindow(const String& title, Colour background) :
 			m_host->addChildComponent(this);
 		}
 	}
+}
+
+bool ToolWindow::HasTouchTitleBar(Component& window)
+{
+	return Embedded() && (dynamic_cast<ToolWindow*>(&window) != nullptr ||
+		window.getProperties().contains(TouchTitleBarProperty));
 }
 
 void ToolWindow::closeButtonPressed()

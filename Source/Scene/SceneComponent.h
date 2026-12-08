@@ -237,6 +237,10 @@ private:
 	std::unique_ptr<Component> keyboardResizer;
 	// MIDI device (MIDI Out, MIDI In 2): used for playback when the piano is not
 	// available for this time (USB / network connection), or when chosen by the user
+	// The built-in synthesizer: the MIDI Out of the MIDI device when it is chosen there
+	// (see MidiDeviceConnector::BuiltInSynthOutput, updateBuiltInSynth).
+	SoundFontSynth soundFontSynth;
+	String currentSoundFont;
 	MidiDeviceConnector midiDevice;
 	// The piano's second MIDI port (e.g. "CSP-170-2", with a USB connection): it plays the
 	// piano's own keyboard parts (Voice tab), used for Live Play. If it is also the MIDI
@@ -258,6 +262,8 @@ private:
 	// (no more "Looking for the instrument..."): soon if the piano's port is not there (it is
 	// known at once), later if the port is there but the piano does not answer. The piano is
 	// still looked for in the background, and it is connected when it appears.
+	void updateBuiltInSynth();
+	String midiDeviceStatus() const;
 	const static int PianoUnavailableNoPortMs = 3000;
 	const static int PianoUnavailableMs = 8000;
 	bool searchPortThere = false; // the piano's port was there at the last look

@@ -63,6 +63,27 @@ MidiDeviceConnector::~MidiDeviceConnector()
 	SetPorts("", "");
 }
 
+bool MidiDeviceConnector::HasVirtualPorts()
+{
+#if JUCE_WINDOWS
+	return false;
+#else
+	return true;
+#endif
+}
+
+String MidiDeviceConnector::GetDisplayName(const String& outputName)
+{
+	return outputName == BuiltInSynthOutput ? TRANS("Built-in synthesizer") :
+		outputName == VirtualPortOutput ? TRANS("ConPianist (virtual port)") : outputName;
+}
+
+void MidiDeviceConnector::SetSynth(SoundFontSynth* synth)
+{
+	std::lock_guard<std::mutex> guard(m_mutex);
+	m_synth = synth;
+}
+
 void MidiDeviceConnector::SetPorts(const String& inputName, const String& outputName)
 {
 	std::unique_ptr<MidiInput> oldInput;
@@ -91,11 +112,18 @@ void MidiDeviceConnector::Refresh()
 		// the same port for input and output (e.g. loopMIDI) would send everything
 		// back to itself endlessly, so the input is not used then
 		needInput = !m_input && inputName.isNotEmpty() && inputName != outputName;
-		needOutput = !m_output && outputName.isNotEmpty();
+		needOutput = !m_output && outputName.isNotEmpty() && outputName != BuiltInSynthOutput;
 	}
 
 	std::unique_ptr<MidiOutput> output;
-	if (needOutput)
+	if (needOutput && outputName == VirtualPortOutput)
+	{
+		if (HasVirtualPorts())
+		{
+			output = MidiOutput::createNewDevice(VirtualPortName);
+		}
+	}
+	else if (needOutput)
 	{
 		for (auto& device : MidiOutput::getAvailableDevices())
 		{
@@ -134,13 +162,21 @@ void MidiDeviceConnector::Refresh()
 bool MidiDeviceConnector::IsOutputOpen()
 {
 	std::lock_guard<std::mutex> guard(m_mutex);
-	return m_output != nullptr;
+	// (the built-in synthesizer: once its SoundFont is loaded)
+	return m_outputName == BuiltInSynthOutput ? (m_synth != nullptr && m_synth->IsLoaded()) : m_output != nullptr;
 }
 
 void MidiDeviceConnector::Send(const MidiMessage& message)
 {
 	std::lock_guard<std::mutex> guard(m_mutex);
-	if (m_output)
+	if (m_outputName == BuiltInSynthOutput)
+	{
+		if (m_synth != nullptr)
+		{
+			m_synth->Send(message);
+		}
+	}
+	else if (m_output)
 	{
 		m_output->sendMessageNow(message);
 	}

@@ -157,6 +157,14 @@ public:
 	String lastSong; // full path of the last loaded song, reloaded at start with USB playback
 	String midiIn2;  // secondary MIDI input, played through to MIDI Out in MIDI device mode
 	String midiOut;  // MIDI device used when the piano is not available (or chosen)
+	                 // (or the built-in synthesizer, or the port of the program: see MidiDeviceConnector)
+	// The SoundFont of the built-in synthesizer: the name of a file in the SoundFonts folder
+	// of the data folder; empty: the one that comes with the program.
+	String soundFont;
+	File GetSoundFontsDirectory() const;
+	File GetBuiltInSoundFont() const;
+	File GetSoundFontFile() const; // the file by soundFont
+	static constexpr const char* BuiltInSoundFontName = "GeneralUser GS";
 	// the playback output chosen by the user, used again at the next start:
 	// "network" (the piano's own player), "usb" (own player over USB) or "device" (MIDI Out)
 	String playbackSource = "network";

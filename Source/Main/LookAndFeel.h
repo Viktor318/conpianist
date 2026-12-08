@@ -32,6 +32,9 @@ public:
 	void drawButtonText(Graphics&, TextButton&, bool shouldDrawButtonAsHighlighted,
 		bool shouldDrawButtonAsDown) override;
 
+	void drawToggleButton(Graphics&, ToggleButton&, bool shouldDrawButtonAsHighlighted,
+		bool shouldDrawButtonAsDown) override;
+
 	// The area a button is drawn in: its bounds, except for the - and + buttons of a
 	// slider, which are drawn 3 pixels apart from the value box and from each other.
 	static Rectangle<int> buttonArea(Button& button);

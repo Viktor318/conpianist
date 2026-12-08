@@ -58,6 +58,15 @@ public:
 
 	AudioCapture& GetCapture() { return capture; }
 
+	// The audio output of the built-in synthesizer (SoundFontSynth): the default output of
+	// the system, open while there is a player. On the iPad the system has one audio
+	// device for the input and the output, and closing one use of it would stop the
+	// other: there the output is on the device manager of the input, which is opened
+	// again when the input begins or ends to be used (a short gap in the sound). Elsewhere
+	// the output has a device manager of its own (the input may be an ASIO device).
+	void SetOutputPlayer(AudioIODeviceCallback* player); // nullptr: none
+	bool IsOutputOpen() const;
+
 	// A level meter bar, the same in every window: from -60 dBFS to 0, green up to -12 dBFS,
 	// yellow up to -3 dBFS, red above it (the signal is too high). level: 0..1.
 	static void DrawLevelBar(Graphics& g, Rectangle<float> bar, float level);
@@ -71,6 +80,13 @@ private:
 	AudioDeviceManager deviceManager;
 	AudioCapture capture;
 	int users = 0;
+	AudioIODeviceCallback* outputPlayer = nullptr;
+#if !JUCE_IOS
+	AudioDeviceManager outputManager;
+#endif
+	static const int NumOutputChannels = 2;
+
+	void openDevice(); // opens the device of the input (again) by what is needed now
 	std::atomic<float> peaks[NumMeters][NumChannels];
 
 	void audioDeviceIOCallbackWithContext(const float* const* inputChannelData, int numInputChannels,
