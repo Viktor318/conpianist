@@ -72,6 +72,11 @@ bool MidiDeviceConnector::HasVirtualPorts()
 #endif
 }
 
+bool MidiDeviceConnector::IsPianoPort(const String& name)
+{
+	return name.startsWithIgnoreCase("CSP-");
+}
+
 String MidiDeviceConnector::GetDisplayName(const String& outputName)
 {
 	return outputName == BuiltInSynthOutput ? TRANS("Built-in synthesizer") :
@@ -101,6 +106,74 @@ void MidiDeviceConnector::SetPorts(const String& inputName, const String& output
 	Refresh();
 }
 
+// The inputs of AutoInput follow the devices of the system: the new ones are opened, the
+// ones that are not there any more (or not wanted any more) are closed.
+void MidiDeviceConnector::refreshAutoInputs()
+{
+	String outputName;
+	bool automatic;
+	std::vector<std::unique_ptr<MidiInput>> closed, opened;
+	StringArray openIdentifiers;
+	const Array<MidiDeviceInfo> devices = MidiInput::getAvailableDevices();
+	{
+		std::lock_guard<std::mutex> guard(m_mutex);
+		automatic = m_inputName == AutoInput;
+		outputName = m_outputName;
+		for (auto it = m_autoInputs.begin(); it != m_autoInputs.end(); )
+		{
+			bool there = false;
+			for (auto& device : devices)
+			{
+				there = there || device.identifier == (*it)->getIdentifier();
+			}
+			if (!automatic || !there)
+			{
+				closed.push_back(std::move(*it));
+				it = m_autoInputs.erase(it);
+			}
+			else
+			{
+				openIdentifiers.add((*it)->getIdentifier());
+				++it;
+			}
+		}
+	}
+	for (auto& input : closed) input->stop();
+	closed.clear(); // (outside the lock, like the input of SetPorts)
+	if (!automatic)
+	{
+		return;
+	}
+	for (auto& device : devices)
+	{
+		// (the port of the program, and the port that is the output, would send everything back)
+		if (IsPianoPort(device.name) || device.name == VirtualPortName || device.name == outputName ||
+			openIdentifiers.contains(device.identifier))
+		{
+			continue;
+		}
+		if (std::unique_ptr<MidiInput> input = MidiInput::openDevice(device.identifier, this))
+		{
+			opened.push_back(std::move(input));
+		}
+	}
+	if (opened.empty())
+	{
+		return;
+	}
+	std::lock_guard<std::mutex> guard(m_mutex);
+	if (m_inputName != AutoInput)
+	{
+		return; // (changed meanwhile: the new inputs are closed as they go out of scope)
+	}
+	for (auto& input : opened)
+	{
+		input->start();
+		m_autoInputs.push_back(std::move(input));
+	}
+	opened.clear();
+}
+
 void MidiDeviceConnector::Refresh()
 {
 	String inputName, outputName;
@@ -111,7 +184,7 @@ void MidiDeviceConnector::Refresh()
 		outputName = m_outputName;
 		// the same port for input and output (e.g. loopMIDI) would send everything
 		// back to itself endlessly, so the input is not used then
-		needInput = !m_input && inputName.isNotEmpty() && inputName != outputName;
+		needInput = !m_input && inputName.isNotEmpty() && inputName != outputName && inputName != AutoInput;
 		needOutput = !m_output && outputName.isNotEmpty() && outputName != BuiltInSynthOutput;
 	}
 
@@ -157,6 +230,7 @@ void MidiDeviceConnector::Refresh()
 			m_input->start();
 		}
 	}
+	refreshAutoInputs();
 }
 
 bool MidiDeviceConnector::IsOutputOpen()

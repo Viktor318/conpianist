@@ -68,6 +68,22 @@ public:
 	// system exclusive messages that reset the instrument (GM, XG, GS), are used.
 	void Send(const MidiMessage& message);
 
+	// Gets the sound the synthesizer plays (for recording it inside the program).
+	class Listener
+	{
+	public:
+		virtual ~Listener() = default;
+		// (audio thread) a block that was played; both channels are there
+		virtual void SynthAudioRendered(const float* left, const float* right, int numSamples) = 0;
+		// (not the audio thread) the format of the output; the sound of a message is
+		// played one block after the message was sent
+		virtual void SynthAudioFormatChanged(double sampleRate, int blockSize) = 0;
+	};
+	// nullptr: none. When it returns, the listener set before is not called any more.
+	void SetListener(Listener* listener);
+	double GetSampleRate() const { return m_sampleRate; }
+	int GetBlockSize() const { return m_bufferSamples; }
+
 	// The number of the voices sounding now (for the tests and the log).
 	int GetActiveVoices() const { return m_activeVoices.load(); }
 
@@ -107,6 +123,11 @@ private:
 	HeapBlock<float> m_wet[2];         // the same for the reverb
 	int m_bufferSamples = 0;
 	Reverb m_reverb;
+	Listener* m_listener = nullptr;    // guarded by m_listenerLock
+	SpinLock m_listenerLock;           // held by the audio thread only while the listener is called
+	HeapBlock<float> m_tap[2];         // the block for the listener when the output has not two channels
+
+	void tap(float* const* output, int usedChannels, int numSamples);
 
 	void run() override;
 	static void apply(tsf* synth, const MidiMessage& message);

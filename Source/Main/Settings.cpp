@@ -92,10 +92,7 @@ void Settings::Save()
 	prop.setValue("MidiIn2", midiIn2);
 	prop.setValue("MidiOut", midiOut);
 	prop.setValue("SoundFont", soundFont);
-	if (GuiHelper::TouchUi())
-	{
-		prop.setValue("MidiOut.TouchDefault", true); // see Load
-	}
+	prop.setValue("AudioSource", audioSource);
 	prop.setValue("PlaybackSource", playbackSource);
 	prop.setValue("Recorder.Automatic", recorderAutomatic);
 	prop.setValue("Recorder.Silence", recorderSilence);
@@ -231,12 +228,9 @@ void Settings::Load()
 	midiIn2 = prop.getValue("MidiIn2", midiIn2);
 	midiOut = prop.getValue("MidiOut", midiOut);
 	soundFont = prop.getValue("SoundFont", soundFont);
-	// iPad: the MIDI Out is the built-in synthesizer by default (once: earlier versions
-	// had no MIDI Out there and saved it empty; "none" chosen later is kept)
-	if (GuiHelper::TouchUi() && !prop.getBoolValue("MidiOut.TouchDefault", false) && midiOut.isEmpty())
-	{
-		midiOut = MidiDeviceConnector::BuiltInSynthOutput;
-	}
+	audioSource = prop.getValue("AudioSource", audioSource);
+	ApplyTouchMidiDefaults();
+
 	playbackSource = prop.getValue("PlaybackSource", playbackSource);
 	recorderAutomatic = prop.getBoolValue("Recorder.Automatic", recorderAutomatic);
 	recorderSilence = jlimit(MinRecorderSilence, MaxRecorderSilence, prop.getIntValue("Recorder.Silence", recorderSilence));
@@ -347,6 +341,40 @@ File Settings::GetDataDirectory() const
 #else
 	return opt.getDefaultFile().getParentDirectory();
 #endif
+}
+
+// iPad: there is always a MIDI Out (the built-in synthesizer if none is set), and one
+// MIDI In stands for the port of the piano and for the keyboard input (MIDI In 2): with
+// the automatic port of the piano every other input is a keyboard; with a chosen port of
+// the piano there is no keyboard input; with a chosen keyboard there is no piano.
+void Settings::ApplyTouchMidiDefaults()
+{
+	if (!GuiHelper::TouchUi())
+	{
+		return;
+	}
+	if (midiOut.isEmpty())
+	{
+		midiOut = MidiDeviceConnector::BuiltInSynthOutput;
+	}
+	if (NoPiano())
+	{
+		if (midiIn2.isEmpty() || midiIn2 == MidiDeviceConnector::AutoInput)
+		{
+			// (a keyboard was chosen but its name is not there: automatic)
+			midiPort = String();
+			midiIn2 = MidiDeviceConnector::AutoInput;
+		}
+	}
+	else
+	{
+		midiIn2 = midiPort.isEmpty() ? String(MidiDeviceConnector::AutoInput) : String();
+	}
+}
+
+bool Settings::SynthIsAudioSource() const
+{
+	return audioSource == SynthAudioSource && midiOut == MidiDeviceConnector::BuiltInSynthOutput;
 }
 
 File Settings::GetSoundFontsDirectory() const

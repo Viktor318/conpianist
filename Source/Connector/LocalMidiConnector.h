@@ -59,6 +59,12 @@ public:
 	static constexpr const char* VirtualPortOutput = "<ConPianist port>";
 	static constexpr const char* VirtualPortName = "ConPianist";
 	static bool HasVirtualPorts();
+	// An input that is not one device: every MIDI input of the system that is not a port
+	// of a CSP piano (and not the port of the program), as they come and go. For a MIDI
+	// keyboard used instead of the piano (iPad: MIDI In "(automatic)").
+	static constexpr const char* AutoInput = "<automatic>";
+	// The port of a CSP piano, by its name ("CSP-170", "CSP-170-1", "CSP-170 1 port").
+	static bool IsPianoPort(const String& name);
 	// The name of an output as it is shown.
 	static String GetDisplayName(const String& outputName);
 	void SetSynth(SoundFontSynth* synth);
@@ -81,6 +87,9 @@ private:
 	std::unique_ptr<MidiInput> m_input;
 	std::unique_ptr<MidiOutput> m_output;
 	SoundFontSynth* m_synth = nullptr;
+	// the inputs of AutoInput, by the identifiers of their devices
+	std::vector<std::unique_ptr<MidiInput>> m_autoInputs;
+	void refreshAutoInputs();
 
 	void handleIncomingMidiMessage(MidiInput* source, const MidiMessage& message) override;
 };

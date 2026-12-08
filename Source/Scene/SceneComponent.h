@@ -241,6 +241,7 @@ private:
 	// (see MidiDeviceConnector::BuiltInSynthOutput, updateBuiltInSynth).
 	SoundFontSynth soundFontSynth;
 	String currentSoundFont;
+	String currentAudioSource;
 	MidiDeviceConnector midiDevice;
 	// The piano's second MIDI port (e.g. "CSP-170-2", with a USB connection): it plays the
 	// piano's own keyboard parts (Voice tab), used for Live Play. If it is also the MIDI

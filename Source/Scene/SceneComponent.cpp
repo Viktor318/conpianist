@@ -1403,11 +1403,13 @@ void SceneComponent::applySettings()
 		updatePlaybackSource();
 	}
 
-	if (currentMidiIn2 != settings.midiIn2 || currentMidiOut != settings.midiOut || currentSoundFont != settings.soundFont)
+	if (currentMidiIn2 != settings.midiIn2 || currentMidiOut != settings.midiOut || currentSoundFont != settings.soundFont ||
+		currentAudioSource != settings.audioSource)
 	{
 		currentMidiIn2 = settings.midiIn2;
 		currentMidiOut = settings.midiOut;
 		currentSoundFont = settings.soundFont;
+		currentAudioSource = settings.audioSource;
 		midiDevice.SetPorts(settings.midiIn2, settings.midiOut);
 		updateBuiltInSynth();
 		updatePlaybackAvailability();
@@ -1462,12 +1464,14 @@ void SceneComponent::resetMidiConnector()
 	// if it is allowed and there is no USB; otherwise there is no connection (a USB
 	// connector without a port: the piano is not available until its port appears)
 	const String port = settings.connectionMode != Settings::cmNetworkOnly ? findAvailablePianoPort() : String();
-	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly;
+	// (a MIDI keyboard chosen instead of the piano: no connection to the piano at all)
+	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly && !settings.NoPiano();
 	usbPort = useNetwork ? String() : port;
 	networkConnection = useNetwork;
 	Logger::writeToLog("Connection (" + Settings::ConnectionModeName(settings.connectionMode) + "): " +
 		(useNetwork ? "network, " + settings.pianoIp :
 		port.isNotEmpty() ? "USB, " + port :
+		settings.NoPiano() ? String("none, a MIDI keyboard is used instead of the piano") :
 		"none, the piano's MIDI port " + (settings.midiPort.isEmpty() ? String("(automatic)") : settings.midiPort) +
 		" is not available"));
 
@@ -1655,6 +1659,9 @@ void SceneComponent::updateBuiltInSynth()
 	if (output || audioRecorder)
 	{
 		getAudioRecorder().SetOutputPlayer(output ? &soundFontSynth : nullptr);
+		// the audio recording takes the sound of the synthesizer if that was chosen in the
+		// Audio Interface window (only while the synthesizer is the MIDI Out)
+		getAudioRecorder().SetSynthSource(settings.SynthIsAudioSource() ? &soundFontSynth : nullptr);
 	}
 }
 
@@ -1797,6 +1804,10 @@ String SceneComponent::findAvailablePianoPort() const
 	for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
 	for (auto& device : MidiOutput::getAvailableDevices()) outputs.add(device.name);
 
+	if (settings.NoPiano())
+	{
+		return String(); // (a MIDI keyboard is used instead of the piano)
+	}
 	if (settings.midiPort.isNotEmpty())
 	{
 		return outputs.contains(settings.midiPort) ? settings.midiPort : String();
@@ -1806,7 +1817,7 @@ String SceneComponent::findAvailablePianoPort() const
 	{
 		const bool secondPort = name.endsWith("-2") || name.endsWithIgnoreCase(" 2 port") ||
 			name.endsWithIgnoreCase(" 2port");
-		if (name.startsWithIgnoreCase("CSP-") && !secondPort && inputs.contains(name))
+		if (MidiDeviceConnector::IsPianoPort(name) && !secondPort && inputs.contains(name))
 		{
 			return name;
 		}

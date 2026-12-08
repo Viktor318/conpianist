@@ -18,6 +18,7 @@
  */
 
 #include "AudioInputComponent.h"
+#include "LocalMidiConnector.h"
 
 namespace
 {
@@ -58,7 +59,85 @@ AudioInputComponent::AudioInputComponent(Settings& settings, AudioRecorder& audi
 	}
 	selector->setSize(Width, 200);
 	addAndMakeVisible(selector.get());
-	setSize(Width, selector->getHeight() + MeterAreaHeight);
+
+	sourceLabel.setText(TRANS("Source"), NotificationType::dontSendNotification);
+	sourceLabel.setJustificationType(Justification::centredRight);
+	sourceLabel.setFont(Font(FontOptions(15.0f)));
+	addChildComponent(sourceLabel);
+	sourceComboBox.addItem(TRANS("Audio device"), 1);
+	sourceComboBox.addItem(TRANS("Built-in synthesizer"), 2);
+	sourceComboBox.setTooltip(TRANS("What the audio recording records: the audio device set up below (the piano, a microphone), or the sound of the built-in synthesizer, taken inside the program (the song it plays and what is played on a MIDI keyboard or on the virtual keyboard; nothing else is mixed to it)"));
+	sourceComboBox.onChange = [this]
+	{
+		// (the audio recorder takes the new source at the next check of the main window, see UpdateSource)
+		this->settings.audioSource = sourceComboBox.getSelectedId() == 2 ? String(Settings::SynthAudioSource) : String();
+	};
+	addChildComponent(sourceComboBox);
+
+	okButton.setButtonText(TRANS("OK"));
+	okButton.onClick = [this]
+	{
+		if (DocumentWindow* window = findParentComponentOfClass<DocumentWindow>())
+		{
+			window->closeButtonPressed();
+		}
+	};
+	addAndMakeVisible(okButton);
+
+	sourceShown = ShouldShowSource();
+	sourceLabel.setVisible(sourceShown);
+	sourceComboBox.setVisible(sourceShown);
+	sourceComboBox.setSelectedId(settings.audioSource == Settings::SynthAudioSource ? 2 : 1, NotificationType::dontSendNotification);
+	setSize(Width, SourceArea() + selector->getHeight() + MeterAreaHeight + OkArea());
+}
+
+bool AudioInputComponent::ShouldShowSource() const
+{
+	return GuiHelper::TouchUi() && settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
+}
+
+int AudioInputComponent::RowHeight() const
+{
+	return GuiHelper::TouchUi() ? GuiHelper::TouchMenuRowHeight : 26;
+}
+
+int AudioInputComponent::SourceArea() const
+{
+	return sourceShown ? 8 + RowHeight() : 0;
+}
+
+int AudioInputComponent::OkArea() const
+{
+	return 4 + RowHeight() + 12;
+}
+
+int AudioInputComponent::ContentBottom() const
+{
+	return getHeight() - OkArea();
+}
+
+// Follows the MIDI Out (the source row is there only with the built-in synthesizer) and
+// the source the audio recorder uses (the device setup is not for the synthesizer).
+void AudioInputComponent::UpdateSource()
+{
+	const bool show = ShouldShowSource();
+	if (show != sourceShown)
+	{
+		sourceShown = show;
+		sourceLabel.setVisible(show);
+		sourceComboBox.setVisible(show);
+		sourceComboBox.setSelectedId(settings.audioSource == Settings::SynthAudioSource ? 2 : 1, NotificationType::dontSendNotification);
+		childBoundsChanged(selector.get()); // (the height of the window)
+		resized();
+	}
+	const bool synth = audioRecorder.IsSynthSource();
+	if (synth != synthSource)
+	{
+		synthSource = synth;
+		selector->setEnabled(!recording && !synthSource);
+		UpdateLatency();
+		repaint();
+	}
 }
 
 AudioInputComponent::~AudioInputComponent()
@@ -102,7 +181,7 @@ void AudioInputComponent::SetActive(bool shouldBeActive)
 int AudioInputComponent::GetMeterTop() const
 {
 	const int contentBottom = selector->getY() + LowestControlBottom(*selector);
-	const int latencyTop = getHeight() - MeterRowHeight * 3 / 2;
+	const int latencyTop = ContentBottom() - MeterRowHeight * 3 / 2;
 	return jmax(contentBottom + 4, contentBottom + (latencyTop - contentBottom - LevelRows * MeterRowHeight) / 2);
 }
 
@@ -143,13 +222,18 @@ void AudioInputComponent::paint(Graphics& g)
 	}
 
 	g.setColour(Colours::white);
-	g.drawText(TRANS("Latency") + " " + latencyText, controlsX, getHeight() - MeterRowHeight * 3 / 2, right - controlsX,
+	g.drawText(TRANS("Latency") + " " + latencyText, controlsX, ContentBottom() - MeterRowHeight * 3 / 2, right - controlsX,
 		MeterRowHeight, Justification::centredLeft);
 }
 
 void AudioInputComponent::resized()
 {
-	selector->setBounds(0, 0, getWidth(), selector->getHeight());
+	// the source row has the place and the size of the rows of the device setup
+	const int controlsX = proportionOfWidth(0.35f);
+	sourceComboBox.setBounds(controlsX, 8, proportionOfWidth(0.6f), RowHeight());
+	sourceLabel.setBounds(0, 8, controlsX - 4, RowHeight());
+	selector->setBounds(0, SourceArea(), getWidth(), selector->getHeight());
+	okButton.setBounds((getWidth() - OkWidth) / 2, getHeight() - 12 - RowHeight(), OkWidth, RowHeight());
 }
 
 // The device setup changes its height (e.g. when the device type changes): the window
@@ -159,8 +243,8 @@ void AudioInputComponent::childBoundsChanged(Component* child)
 	if (child == selector.get())
 	{
 		// (taller if the level rows would not fit between the controls and the latency row)
-		const int rowsBottom = selector->getY() + LowestControlBottom(*selector) + 4 + LevelRows * MeterRowHeight + 4;
-		setSize(Width, jmax(selector->getBottom() + MeterAreaHeight, rowsBottom + MeterRowHeight * 3 / 2));
+		const int rowsBottom = SourceArea() + LowestControlBottom(*selector) + 4 + LevelRows * MeterRowHeight + 4;
+		setSize(Width, jmax(SourceArea() + selector->getHeight() + MeterAreaHeight, rowsBottom + MeterRowHeight * 3 / 2) + OkArea());
 	}
 }
 
@@ -182,9 +266,11 @@ void AudioInputComponent::timerCallback()
 	if (nowRecording != recording)
 	{
 		recording = nowRecording;
-		selector->setEnabled(!recording);
+		selector->setEnabled(!recording && !synthSource);
+		sourceComboBox.setEnabled(!recording);
 		repaint();
 	}
+	UpdateSource();
 
 	bool changed = false;
 	for (int ch = 0; ch < NumMeters; ch++)
@@ -208,6 +294,11 @@ void AudioInputComponent::timerCallback()
 // the MIDI recording).
 void AudioInputComponent::UpdateLatency()
 {
+	if (audioRecorder.IsSynthSource())
+	{
+		latencyText = TRANS("none (the sound is taken inside the program)");
+		return;
+	}
 	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
 	if (device == nullptr || device->getCurrentSampleRate() <= 0.0)
 	{

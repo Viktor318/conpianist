@@ -156,6 +156,11 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 	m_interleaved.allocate((size_t)m_bufferSamples * 2, true);
 	m_wet[0].allocate((size_t)m_bufferSamples, true);
 	m_wet[1].allocate((size_t)m_bufferSamples, true);
+	{
+		const SpinLock::ScopedLockType listenerLock(m_listenerLock);
+		m_tap[0].allocate((size_t)m_bufferSamples, true);
+		m_tap[1].allocate((size_t)m_bufferSamples, true);
+	}
 	m_collector.reset(m_sampleRate);
 	m_blockMessages.ensureSize(4096);
 	m_reverb.setSampleRate(m_sampleRate);
@@ -166,6 +171,56 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 		tsf_reset(m_synth);
 		tsf_set_output(m_synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
 		applyState(m_synth, m_channels);
+	}
+	if (m_listener != nullptr) // (set and read on this side by the same threads: see SetListener)
+	{
+		m_listener->SynthAudioFormatChanged(m_sampleRate, m_bufferSamples);
+	}
+}
+
+void SoundFontSynth::SetListener(Listener* listener)
+{
+	const ScopedLock stateLock(m_stateLock);
+	{
+		const SpinLock::ScopedLockType listenerLock(m_listenerLock);
+		m_listener = listener;
+	}
+	if (listener != nullptr)
+	{
+		listener->SynthAudioFormatChanged(m_sampleRate, m_bufferSamples);
+	}
+}
+
+// (audio thread) the block that was played, for the listener: the output itself if it has
+// two channels, else a copy (silence if nothing was played).
+void SoundFontSynth::tap(float* const* output, int usedChannels, int numSamples)
+{
+	const SpinLock::ScopedLockType listenerLock(m_listenerLock);
+	if (m_listener == nullptr)
+	{
+		return;
+	}
+	if (usedChannels == 2)
+	{
+		m_listener->SynthAudioRendered(output[0], output[1], numSamples);
+		return;
+	}
+	for (int done = 0; done < numSamples; )
+	{
+		const int part = jmin(numSamples - done, m_bufferSamples);
+		for (int ch = 0; ch < 2; ch++)
+		{
+			if (usedChannels == 1)
+			{
+				FloatVectorOperations::copy(m_tap[ch], output[0] + done, part);
+			}
+			else
+			{
+				FloatVectorOperations::clear(m_tap[ch], part);
+			}
+		}
+		m_listener->SynthAudioRendered(m_tap[0], m_tap[1], part);
+		done += part;
 	}
 }
 
@@ -356,30 +411,31 @@ void SoundFontSynth::audioDeviceIOCallbackWithContext(const float* const*, int,
 	m_blockMessages.clear();
 	m_collector.removeNextBlockOfMessages(m_blockMessages, numSamples);
 
-	const SpinLock::ScopedTryLockType lock(m_lock);
-	if (!lock.isLocked() || m_synth == nullptr)
-	{
-		// a SoundFont is being put in place, or there is none yet: silence (the state of
-		// the channels is kept by Send, so nothing is lost but the notes of this block)
-		return;
-	}
 	const int usedChannels = (numOutputChannels >= 2 && outputChannelData[0] != nullptr && outputChannelData[1] != nullptr) ? 2 :
 		(numOutputChannels >= 1 && outputChannelData[0] != nullptr) ? 1 : 0;
-
-	int position = 0;
-	for (const MidiMessageMetadata metadata : m_blockMessages)
 	{
-		const int at = jlimit(position, numSamples, metadata.samplePosition);
-		if (at > position)
+		const SpinLock::ScopedTryLockType lock(m_lock);
+		if (lock.isLocked() && m_synth != nullptr)
 		{
-			renderPart(outputChannelData, usedChannels, position, at - position);
-			position = at;
+			int position = 0;
+			for (const MidiMessageMetadata metadata : m_blockMessages)
+			{
+				const int at = jlimit(position, numSamples, metadata.samplePosition);
+				if (at > position)
+				{
+					renderPart(outputChannelData, usedChannels, position, at - position);
+					position = at;
+				}
+				apply(m_synth, metadata.getMessage());
+			}
+			if (position < numSamples)
+			{
+				renderPart(outputChannelData, usedChannels, position, numSamples - position);
+			}
+			m_activeVoices = tsf_active_voice_count(m_synth);
 		}
-		apply(m_synth, metadata.getMessage());
+		// else: a SoundFont is being put in place, or there is none yet: silence (the state
+		// of the channels is kept by Send, so nothing is lost but the notes of this block)
 	}
-	if (position < numSamples)
-	{
-		renderPart(outputChannelData, usedChannels, position, numSamples - position);
-	}
-	m_activeVoices = tsf_active_voice_count(m_synth);
+	tap(outputChannelData, usedChannels, numSamples);
 }

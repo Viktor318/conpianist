@@ -78,6 +78,12 @@ private:
 	std::unique_ptr<Label> soundFontLabel;
 	std::unique_ptr<ComboBox> soundFontComboBox;
 	void fillSoundFonts();
+	// iPad: one MIDI In (in the place of the port of the piano): "(automatic)", the port
+	// of the piano, or a MIDI keyboard used instead of the piano (see Settings::NoPiano)
+	void fillTouchMidiIn();
+	// The one button of the window: saves and closes, like the close button of the window.
+	TextButton okButton;
+	static const int OkWidth = 100;
 	// iPad: the rows of the window
 	static const int TouchTop = 16;
 	static const int TouchRowHeight = 34;

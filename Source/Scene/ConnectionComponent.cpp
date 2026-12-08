@@ -130,17 +130,29 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 
 
     //[Constructor] You can add your own custom stuff here..
-    setSize (400, 210);
+    // the OK button below the rows, in the middle (the window closes and saves with it)
+    okButton.setButtonText (TRANS("OK"));
+    okButton.onClick = [this]
+    {
+        if (DocumentWindow* window = findParentComponentOfClass<DocumentWindow>())
+        {
+            window->closeButtonPressed();
+        }
+    };
+    addAndMakeVisible (okButton);
+    setSize (400, 210 + 12 + 26);
     if (GuiHelper::TouchUi())
     {
-        // iPad: there is no other MIDI input than the piano: MIDI In 2 is not shown (its
-        // value is kept, "none"). The rows are higher, for a finger (see resized).
+        // iPad: one MIDI In (the list of the port of the piano, see fillTouchMidiIn), so
+        // MIDI In 2 is not shown. The rows are higher, for a finger (see resized).
         midiIn2ComboBox->setVisible (false);
         midiIn2Label->setVisible (false);
+        midiPortLabel->setText (TRANS("MIDI In"), NotificationType::dontSendNotification);
+        midiPortComboBox->setTooltip (TRANS("The MIDI input: the piano, or a MIDI keyboard used instead of the piano (it plays on the MIDI Out; Guide and Stream Lights need the piano). Automatic: the piano if it is there, else any MIDI keyboard"));
         // (the text of the address as large as in the lists, in the middle of its row)
         pianoIpEdit->setJustification (Justification::centredLeft);
         pianoIpEdit->applyFontToAllText (FontOptions (16.0f));
-        setSize (440, TouchTop + 5 * TouchRowStep - (TouchRowStep - TouchRowHeight) + TouchTop);
+        setSize (440, TouchTop + 5 * TouchRowStep + TouchRowHeight + TouchTop);
     }
     //[/Constructor]
 }
@@ -198,6 +210,11 @@ void ConnectionComponent::resized()
             row->setBounds (x, y, width, TouchRowHeight);
             y += TouchRowStep;
         }
+        okButton.setBounds ((getWidth() - OkWidth) / 2, y, OkWidth, TouchRowHeight);
+    }
+    else
+    {
+        okButton.setBounds ((getWidth() - OkWidth) / 2, getHeight() - 26 - 12, OkWidth, 26);
     }
     //[/UserResized]
 }
@@ -241,12 +258,27 @@ void ConnectionComponent::save()
 		settings.connectionMode = (Settings::ConnectionMode)(connectionComboBox->getSelectedId() - 1);
 	}
 	// nothing selected (should not happen): the setting is kept, not cleared
-	if (midiPortComboBox->getSelectedId() >= 1)
+	if (GuiHelper::TouchUi())
 	{
-		settings.midiPort = midiPortComboBox->getSelectedId() == 1 ? "" : midiPortComboBox->getText();
+		// iPad: the one MIDI In is the port of the piano, or a keyboard instead of the piano
+		if (midiPortComboBox->getSelectedId() >= 1)
+		{
+			const String name = midiPortComboBox->getSelectedId() == 1 ? String() : midiPortComboBox->getText();
+			const bool piano = name.isEmpty() || MidiDeviceConnector::IsPianoPort(name);
+			settings.midiPort = piano ? name : String(Settings::NoPianoPort);
+			settings.midiIn2 = piano ? String() : name;
+		}
 	}
-	settings.midiIn2 = midiIn2ComboBox->getSelectedId() <= 1 ? "" : midiIn2ComboBox->getText();
+	else
+	{
+		if (midiPortComboBox->getSelectedId() >= 1)
+		{
+			settings.midiPort = midiPortComboBox->getSelectedId() == 1 ? "" : midiPortComboBox->getText();
+		}
+		settings.midiIn2 = midiIn2ComboBox->getSelectedId() <= 1 ? "" : midiIn2ComboBox->getText();
+	}
 	settings.midiOut = midiOutComboBox->getSelectedId() <= 1 ? String() : midiOutNames[midiOutComboBox->getSelectedId() - 2];
+	settings.ApplyTouchMidiDefaults();
 	if (soundFontComboBox && soundFontComboBox->getSelectedId() >= 1)
 	{
 		settings.soundFont = soundFontComboBox->getSelectedId() == 1 ? String() : soundFontComboBox->getText();
@@ -268,12 +300,21 @@ void ConnectionComponent::load()
 	pianoIpEdit->setText(settings.pianoIp);
 	connectionComboBox->setSelectedId(settings.connectionMode + 1, NotificationType::dontSendNotification);
 
-	// "(automatic)": the program finds the piano's port by its name
-	midiPortComboBox->addItem(TRANS("(automatic)"), 1);
-
 	StringArray ports;
 	for (auto& device : MidiInput::getAvailableDevices())
 		ports.add(device.name);
+	if (GuiHelper::TouchUi())
+	{
+		fillTouchMidiIn();
+		fillMidiOut();
+		fillSoundFonts();
+		updateEnabledFields();
+		return;
+	}
+
+	// "(automatic)": the program finds the piano's port by its name
+	midiPortComboBox->addItem(TRANS("(automatic)"), 1);
+
 	// The saved port of the piano is listed and stays selected even if it does not exist
 	// now (the piano is switched off or not plugged in): otherwise nothing would be
 	// selected, and closing the window would clear the setting.
@@ -296,8 +337,32 @@ void ConnectionComponent::load()
 	updateEnabledFields();
 }
 
-// Item 1 is "(none)". On the iPad the built-in synthesizer and the port of the program
-// come first. The output that is set is shown even if it is not available now.
+// iPad: "(automatic)", then the MIDI inputs of the system (not the port of the program).
+// What is set is shown even if it is not there now.
+void ConnectionComponent::fillTouchMidiIn()
+{
+	StringArray names;
+	for (auto& device : MidiInput::getAvailableDevices())
+	{
+		if (device.name != MidiDeviceConnector::VirtualPortName)
+		{
+			names.addIfNotAlreadyThere(device.name);
+		}
+	}
+	const String selected = settings.NoPiano() ? settings.midiIn2 : settings.midiPort;
+	if (selected.isNotEmpty() && selected != MidiDeviceConnector::AutoInput)
+	{
+		names.addIfNotAlreadyThere(selected);
+	}
+	midiPortComboBox->addItem(TRANS("(automatic)"), 1);
+	midiPortComboBox->addItemList(names, 2);
+	const int index = names.indexOf(selected);
+	midiPortComboBox->setSelectedId(index < 0 ? 1 : index + 2, NotificationType::dontSendNotification);
+}
+
+// Item 1 is "(none)"; on the iPad it is not there (there is always a MIDI Out), and the
+// built-in synthesizer and the port of the program come first. The output that is set is
+// shown even if it is not available now.
 void ConnectionComponent::fillMidiOut()
 {
 	midiOutNames.clear();
@@ -321,13 +386,18 @@ void ConnectionComponent::fillMidiOut()
 	{
 		midiOutNames.addIfNotAlreadyThere(settings.midiOut);
 	}
-	midiOutComboBox->addItem(TRANS("(none)"), 1);
+	if (!GuiHelper::TouchUi())
+	{
+		midiOutComboBox->addItem(TRANS("(none)"), 1);
+	}
 	for (int i = 0; i < midiOutNames.size(); i++)
 	{
 		midiOutComboBox->addItem(MidiDeviceConnector::GetDisplayName(midiOutNames[i]), i + 2);
 	}
 	const int index = midiOutNames.indexOf(settings.midiOut);
-	midiOutComboBox->setSelectedId(settings.midiOut.isEmpty() || index < 0 ? 1 : index + 2, NotificationType::dontSendNotification);
+	// (iPad: the first one, the built-in synthesizer, if none is set)
+	midiOutComboBox->setSelectedId(settings.midiOut.isEmpty() || index < 0 ? (GuiHelper::TouchUi() ? 2 : 1) : index + 2,
+		NotificationType::dontSendNotification);
 }
 
 void ConnectionComponent::fillSoundFonts()
@@ -358,8 +428,9 @@ void ConnectionComponent::updateEnabledFields()
 	const bool usb = mode != Settings::cmNetworkOnly;
 	pianoIpEdit->setEnabled(network);
 	pianoIpLabel->setEnabled(network);
-	midiPortComboBox->setEnabled(usb);
-	midiPortLabel->setEnabled(usb);
+	// (iPad: the MIDI In is the input of a keyboard too, it is needed in every mode)
+	midiPortComboBox->setEnabled(usb || GuiHelper::TouchUi());
+	midiPortLabel->setEnabled(usb || GuiHelper::TouchUi());
 	if (soundFontComboBox)
 	{
 		// the SoundFont belongs to the built-in synthesizer

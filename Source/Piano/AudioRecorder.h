@@ -23,6 +23,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "AudioCapture.h"
 #include "Settings.h"
+#include "SoundFontSynth.h"
 
 // The audio input of the program: the device chosen in the Audio Interface window (the USB
 // audio interface of the piano), shared by that window and by the audio recording. An
@@ -30,7 +31,7 @@
 // open only while somebody uses it (Acquire, Release), so it is not taken from other
 // programs. The levels of the input for the meters, and the recording itself (see
 // AudioCapture). The MIDI connections of the program do not use this device manager.
-class AudioRecorder : private AudioIODeviceCallback
+class AudioRecorder : private AudioIODeviceCallback, private SoundFontSynth::Listener
 {
 public:
 	explicit AudioRecorder(Settings& settings);
@@ -67,6 +68,13 @@ public:
 	void SetOutputPlayer(AudioIODeviceCallback* player); // nullptr: none
 	bool IsOutputOpen() const;
 
+	// The source of the recording and of the levels: the audio input (nullptr, the
+	// default), or the sound of the built-in synthesizer, taken inside the program (what
+	// it plays, without the audio input: the input device is not opened then). The
+	// synthesizer plays on the output above.
+	void SetSynthSource(SoundFontSynth* synth);
+	bool IsSynthSource() const { return synthSource != nullptr; }
+
 	// A level meter bar, the same in every window: from -60 dBFS to 0, green up to -12 dBFS,
 	// yellow up to -3 dBFS, red above it (the signal is too high). level: 0..1.
 	static void DrawLevelBar(Graphics& g, Rectangle<float> bar, float level);
@@ -85,6 +93,13 @@ private:
 	AudioDeviceManager outputManager;
 #endif
 	static const int NumOutputChannels = 2;
+	SoundFontSynth* synthSource = nullptr;
+	std::atomic<bool> synthFeeds{false};    // the synthesizer is the source and somebody uses it
+	std::atomic<bool> synthSelected{false}; // the synthesizer is the source (for the audio thread)
+	AudioIODevice* getOutputDevice() const;
+	void SynthAudioRendered(const float* left, const float* right, int numSamples) override;
+	void SynthAudioFormatChanged(double sampleRate, int blockSize) override;
+	void addPeaks(const float* const* channels, int numChannels, int numSamples);
 
 	void openDevice(); // opens the device of the input (again) by what is needed now
 	std::atomic<float> peaks[NumMeters][NumChannels];

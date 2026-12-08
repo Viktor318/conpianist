@@ -36,6 +36,7 @@ AudioRecorder::AudioRecorder(Settings& settings) :
 AudioRecorder::~AudioRecorder()
 {
 	capture.Clear();
+	SetSynthSource(nullptr);
 	SetOutputPlayer(nullptr);
 	if (users > 0)
 	{
@@ -48,7 +49,7 @@ AudioRecorder::~AudioRecorder()
 // the output of the built-in synthesizer too (see SetOutputPlayer).
 void AudioRecorder::openDevice()
 {
-	const bool input = users > 0;
+	const bool input = users > 0 && synthSource == nullptr; // (the synthesizer as the source needs no input)
 #if JUCE_IOS
 	const bool output = outputPlayer != nullptr;
 #else
@@ -108,15 +109,66 @@ void AudioRecorder::SetOutputPlayer(AudioIODeviceCallback* player)
 	Logger::writeToLog(String("Audio output: ") + (outputPlayer == nullptr ? "closed" : IsOutputOpen() ? "open" : "not available"));
 }
 
-bool AudioRecorder::IsOutputOpen() const
+AudioIODevice* AudioRecorder::getOutputDevice() const
 {
 #if JUCE_IOS
-	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	return deviceManager.getCurrentAudioDevice();
 #else
-	AudioIODevice* device = outputManager.getCurrentAudioDevice();
+	return outputManager.getCurrentAudioDevice();
 #endif
+}
+
+bool AudioRecorder::IsOutputOpen() const
+{
+	AudioIODevice* device = getOutputDevice();
 	return outputPlayer != nullptr && device != nullptr && device->isOpen() &&
 		device->getActiveOutputChannels().countNumberOfSetBits() > 0;
+}
+
+void AudioRecorder::SetSynthSource(SoundFontSynth* synth)
+{
+	if (synth == synthSource)
+	{
+		return;
+	}
+	synthFeeds = false;
+	synthSelected = synth != nullptr;
+	if (synthSource != nullptr)
+	{
+		synthSource->SetListener(nullptr); // (it is not called any more when this returns)
+		capture.DeviceStopped();
+	}
+	synthSource = synth;
+	if (users > 0)
+	{
+		openDevice(); // the input is opened or closed
+	}
+	if (synthSource != nullptr)
+	{
+		synthSource->SetListener(this);
+		synthFeeds = users > 0;
+	}
+	Logger::writeToLog(String("Audio recording source: ") + (synthSource != nullptr ? "built-in synthesizer" : "audio input"));
+}
+
+// (audio thread of the output) what the built-in synthesizer played
+void AudioRecorder::SynthAudioRendered(const float* left, const float* right, int numSamples)
+{
+	if (!synthFeeds)
+	{
+		return;
+	}
+	const float* channels[NumChannels] = {left, right};
+	addPeaks(channels, NumChannels, numSamples);
+	capture.Feed(channels, NumChannels, numSamples, Time::getMillisecondCounterHiRes());
+}
+
+// This source has no latency: a block is given when it has been made, and the sound of
+// a message is in the block that follows it, at the place of its time (see
+// SoundFontSynth) - like a sound that arrives at the input with no delay.
+void AudioRecorder::SynthAudioFormatChanged(double sampleRate, int)
+{
+	capture.Prepare(sampleRate, 0);
 }
 
 void AudioRecorder::Acquire()
@@ -127,6 +179,7 @@ void AudioRecorder::Acquire()
 	}
 	openDevice();
 	deviceManager.addAudioCallback(this);
+	synthFeeds = synthSource != nullptr;
 }
 
 void AudioRecorder::Release()
@@ -137,6 +190,7 @@ void AudioRecorder::Release()
 		return;
 	}
 	deviceManager.removeAudioCallback(this);
+	synthFeeds = false;
 	SaveState();
 	users = 0;
 	openDevice(); // closed (on the iPad it stays open for the output, without the input)
@@ -152,6 +206,10 @@ void AudioRecorder::Release()
 
 bool AudioRecorder::IsOpen() const
 {
+	if (synthSource != nullptr)
+	{
+		return users > 0 && IsOutputOpen();
+	}
 	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
 	return users > 0 && device != nullptr && device->isOpen() &&
 		device->getActiveInputChannels().countNumberOfSetBits() > 0;
@@ -159,14 +217,16 @@ bool AudioRecorder::IsOpen() const
 
 bool AudioRecorder::HasChosenDevice() const
 {
-	return settings.audioState.isNotEmpty();
+	return synthSource != nullptr || settings.audioState.isNotEmpty();
 }
 
 // The chosen device and setup, kept in the settings (saved when the program exits).
 void AudioRecorder::SaveState()
 {
-	// (the chosen device could not be opened: the choice is kept)
-	if (deviceManager.getCurrentAudioDevice() == nullptr)
+	// (the chosen device could not be opened: the choice is kept; so it is when the device
+	// is open without its input, for the output of the built-in synthesizer on the iPad)
+	AudioIODevice* current = deviceManager.getCurrentAudioDevice();
+	if (current == nullptr || current->getActiveInputChannels().countNumberOfSetBits() == 0)
 	{
 		return;
 	}
@@ -178,13 +238,17 @@ void AudioRecorder::SaveState()
 
 int AudioRecorder::GetInputLatencySamples() const
 {
+	if (synthSource != nullptr)
+	{
+		return 0; // (see SynthAudioFormatChanged)
+	}
 	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
 	return device != nullptr ? device->getInputLatencyInSamples() : 0;
 }
 
 double AudioRecorder::GetSampleRate() const
 {
-	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	AudioIODevice* device = synthSource != nullptr ? getOutputDevice() : deviceManager.getCurrentAudioDevice();
 	return device != nullptr ? device->getCurrentSampleRate() : 0.0;
 }
 
@@ -198,26 +262,11 @@ void AudioRecorder::audioDeviceIOCallbackWithContext(const float* const* inputCh
 	int numInputChannels, float* const* outputChannelData, int numOutputChannels, int numSamples,
 	const AudioIODeviceCallbackContext&)
 {
-	const double nowMs = Time::getMillisecondCounterHiRes();
-	for (int ch = 0; ch < jmin(numInputChannels, NumChannels); ch++)
+	// (the synthesizer as the source: the input is not used, even if the device has one)
+	if (numInputChannels > 0 && !synthSelected)
 	{
-		if (inputChannelData[ch] == nullptr)
-		{
-			continue;
-		}
-		const Range<float> range = FloatVectorOperations::findMinAndMax(inputChannelData[ch], numSamples);
-		const float peak = jmax(std::abs(range.getStart()), std::abs(range.getEnd()));
-		for (auto& meter : peaks)
-		{
-			float previous = meter[ch].load();
-			while (peak > previous && !meter[ch].compare_exchange_weak(previous, peak))
-			{
-			}
-		}
-	}
-	if (numInputChannels > 0)
-	{
-		capture.Feed(inputChannelData, numInputChannels, numSamples, nowMs);
+		addPeaks(inputChannelData, numInputChannels, numSamples);
+		capture.Feed(inputChannelData, numInputChannels, numSamples, Time::getMillisecondCounterHiRes());
 	}
 	// nothing is played here (the device may have outputs, e.g. an ASIO driver, or the
 	// output of the built-in synthesizer on the iPad, which is added by its own callback)
@@ -230,14 +279,43 @@ void AudioRecorder::audioDeviceIOCallbackWithContext(const float* const* inputCh
 	}
 }
 
+// The highest levels of the block, for the meters.
+void AudioRecorder::addPeaks(const float* const* channels, int numChannels, int numSamples)
+{
+	for (int ch = 0; ch < jmin(numChannels, (int)NumChannels); ch++)
+	{
+		if (channels[ch] == nullptr)
+		{
+			continue;
+		}
+		const Range<float> range = FloatVectorOperations::findMinAndMax(channels[ch], numSamples);
+		const float peak = jmax(std::abs(range.getStart()), std::abs(range.getEnd()));
+		for (auto& meter : peaks)
+		{
+			float previous = meter[ch].load();
+			while (peak > previous && !meter[ch].compare_exchange_weak(previous, peak))
+			{
+			}
+		}
+	}
+}
+
+// (the device of the input; with the synthesizer as the source the format is that of the
+// output, see SynthAudioFormatChanged)
 void AudioRecorder::audioDeviceAboutToStart(AudioIODevice* device)
 {
-	capture.Prepare(device->getCurrentSampleRate(), device->getInputLatencyInSamples());
+	if (synthSource == nullptr)
+	{
+		capture.Prepare(device->getCurrentSampleRate(), device->getInputLatencyInSamples());
+	}
 }
 
 void AudioRecorder::audioDeviceStopped()
 {
-	capture.DeviceStopped();
+	if (synthSource == nullptr)
+	{
+		capture.DeviceStopped();
+	}
 }
 
 void AudioRecorder::audioDeviceError(const String& errorMessage)

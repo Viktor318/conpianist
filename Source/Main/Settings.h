@@ -89,6 +89,11 @@ public:
 	String pianoIp = "192.168.0.79";
 	// The piano's MIDI port (USB); empty: found automatically by its name ("CSP-...").
 	String midiPort;
+	// (iPad, MIDI In: a MIDI keyboard was chosen instead of the piano; the program does
+	// not connect to the piano then, over the network either)
+	static constexpr const char* NoPianoPort = "<none>";
+	bool NoPiano() const { return midiPort == NoPianoPort; }
+	void ApplyTouchMidiDefaults(); // (after loading, and after the MIDI settings were changed)
 	// How the piano is reached: over USB, and over the network if USB is not available
 	// (the default; on the iPad only USB, as the network is too slow there), only over USB,
 	// or only over the network (e.g. while the Smart Pianist uses the piano's USB).
@@ -161,6 +166,11 @@ public:
 	// The SoundFont of the built-in synthesizer: the name of a file in the SoundFonts folder
 	// of the data folder; empty: the one that comes with the program.
 	String soundFont;
+	// The source of the audio recording: the audio input (empty), or the sound of the
+	// built-in synthesizer (used only while it is the MIDI Out).
+	String audioSource;
+	static constexpr const char* SynthAudioSource = "synth";
+	bool SynthIsAudioSource() const;
 	File GetSoundFontsDirectory() const;
 	File GetBuiltInSoundFont() const;
 	File GetSoundFontFile() const; // the file by soundFont
