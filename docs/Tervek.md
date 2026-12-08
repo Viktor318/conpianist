@@ -216,6 +216,8 @@ Felvéve: december 8. (Viktor kérése: a zongora dalai XG-fájlok, a beépítet
 
 **Hangkészletek** (egyik sem kerül a repóba; saját fájlként a `SoundFonts` mappába):
 - **Myshor GS XG 3.4** (70 MB; GeneralUser GS 2.0.1 alapú): a dallamhangszínek GS-kiosztásúak, XG-ből 9 dobkészletet (SoundFont-bank 127) és 47 SFX-hangot (64-es, 126-os bank) ad hozzá, XG-hangszínváltozatot nem. „Fair Use – Non-Commercial” jelzésű, más hangkészletekből és az XG SoundMAX DLS készletből átvett mintákkal (Yamaha-eredetű): nem terjeszthető a programmal.
+- **SGM-V2.01-XG-2.06** (240 MB, 356 hangszín; SGM 2.01 alapú, a Myshor szerzőjének gondozásában): a neve ellenére General MIDI/GS hangkészlet – a 310 XG-hangszínváltozat helyéből 34-en van valami, de csak 4-en az odaillő hang; XG-ből ugyanazt a 9 dobkészletet és 47 SFX-hangot adja, mint a Myshor. **Viktor három hangminta alapján (Entertainer, Sound of Silence, Katyusa) ezt találta a legjobban szólónak** (december 8.), ez lesz a saját alapértelmezettje. A programmal ez sem adható ki (átvett minták, Yamaha-eredetű dobkészlet); a beépített alapértelmezett a GeneralUser GS marad.
+- **Csapda a két „GS XG” fájlban:** a 64-es bankban SFX-hangok vannak, az XG-ben viszont a 64-es LSB dallamhangszíneket jelent (pl. 70-es évekbeli vonósok): fordítás nélkül a vonósok helyén lónyerítés szólna. A beépített hangkészletben nincs 64-es bank.
 - **SFXGM ProSF2** (Viktor vásárolta; 1,49 GB, 550 hangszín, 19 dobkészlet, 6468 minta, 44,1 kHz): teljes XG-készlet, személyes használatra. A bank száma az XG LSB, de bankon belül a hangszínek 0-tól sorban vannak számozva (XG programszám szerinti növekvő sorrendben), nem az XG programszámukon – átszámozás nélkül egy lejátszó sem találja meg bennük a kért XG-hangot. Egészben betöltve iPaden kb. 3 GB memóriát kérne.
 
 **Lépések:**
@@ -224,7 +226,9 @@ Felvéve: december 8. (Viktor kérése: a zongora dalai XG-fájlok, a beépítet
 - **C. A panelhangok megfeleltetése XG-hangra** (közepes, Viktor döntéseivel, mint a gyári OTS-nél): ma a 128 General MIDI hang egyikére képződnek le (`Presets::GmVoiceForYamahaVoice`); XG-hangkészlettel a legközelebbi XG-hangra, a panel-dobkészletek a legközelebbi XG-készletre.
 - **D. Nagy hangkészlet betöltése iPaden** (közepes, a könyvtár forkjában): a minták ne kerüljenek egészben a memóriába. Csak ha az SFXGM iPaden is kell; Windowson enélkül is megy.
 
-Sorrend: A az iPad-próbák után, utána B és C együtt (Windowson kipróbálva), D csak szükség esetén.
+**A dobok az SGM-mel** (az 50 dal 74 dobválasztása): 37 a saját XG-készletén szólna (Standard, Room, Electronic, Analog, Jazz, Brush 1–2, Symphony), 2 (Standard Kit 2) a Standard Kitre esik, 35 Yamaha panelkészlet (58, 61, 86–91), ami egyetlen SoundFontban sincs meg: ezeket a legközelebbi XG-készletre kell leképezni (a C lépés része). Ma a program a saját lejátszónál a dobokat is General MIDI-re fordítja, ezért a szintetizátor az XG-készleteket még nem kapja meg; a könyvtár viszont már megtalálja őket (a 127-es SoundFont-bankban).
+
+Sorrend (Viktor jóváhagyta, december 8.): A az iPad-próbák után, **elsőként az SGM-hez igazítva** (XG-dobkészletek, a 64-es bank kezelése); utána a C a dobkészletekkel kezdve; a B és a teljes XG-hangszínek az SFXGM-mel később (Windowson kipróbálva), a D csak szükség esetén.
 
 ### 5.4 – Akkordmenet-lejátszó
 
