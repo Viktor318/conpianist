@@ -21,6 +21,7 @@
 #include "XgMapper.h"
 
 #include <algorithm>
+#include <numeric>
 #include <limits>
 
 LocalSongPlayer::~LocalSongPlayer()
@@ -435,20 +436,28 @@ bool LocalSongPlayer::Load(const File& file)
 	// drum parts (in the piano's songs often part 9 too), and the channels that choose a
 	// drum kit the way XG does (bank MSB 127, 126), are not transposed.
 	const int firstNote = *std::min_element(std::begin(firstNoteTick), std::end(firstNoteTick));
-	std::stable_sort(sysEx.begin(), sysEx.end(),
-		[](const std::pair<int, MidiMessage>& a, const std::pair<int, MidiMessage>& b) { return a.first < b.first; });
-	sysEx.erase(std::remove_if(sysEx.begin(), sysEx.end(), [firstNote](const std::pair<int, MidiMessage>& item)
+	// (By their numbers, and copied to a list of their own: sorting or erasing the
+	// messages in place moves one onto another, and the move assignment of MidiMessage
+	// does not free what the overwritten message had allocated.)
+	std::vector<int> order(sysEx.size());
+	std::iota(order.begin(), order.end(), 0);
+	std::stable_sort(order.begin(), order.end(), [&sysEx](int a, int b) { return sysEx[a].first < sysEx[b].first; });
+	std::vector<MidiMessage> setup;
+	for (int index : order)
+	{
+		if (sysEx[index].first <= firstNote && XgMapper::IsXgParameter(sysEx[index].second))
 		{
-			return item.first > firstNote || !XgMapper::IsXgParameter(item.second);
-		}), sysEx.end());
+			setup.push_back(sysEx[index].second);
+		}
+	}
 	for (int ch = 0; ch < NumChannels; ch++)
 	{
 		m_drumChannel[ch] = ch == DrumChannel - 1 || m_setupController[ch][0] == 127 || m_setupController[ch][0] == 126;
 	}
-	for (const std::pair<int, MidiMessage>& item : sysEx)
+	for (const MidiMessage& message : setup)
 	{
 		int part, mode;
-		if (XgMapper::GetPartMode(item.second, part, mode))
+		if (XgMapper::GetPartMode(message, part, mode))
 		{
 			m_drumChannel[part] = mode != 0;
 		}
@@ -476,9 +485,9 @@ bool LocalSongPlayer::Load(const File& file)
 	if (sendSetupSysEx)
 	{
 		sendSetupSysEx(XgMapper::SongStartMessage());
-		for (const std::pair<int, MidiMessage>& item : sysEx)
+		for (const MidiMessage& message : setup)
 		{
-			sendSetupSysEx(item.second);
+			sendSetupSysEx(message);
 		}
 	}
 	for (const Event& event : m_events)
