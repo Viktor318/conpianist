@@ -1667,6 +1667,28 @@ void SceneComponent::updateBuiltInSynth()
 		// Audio Interface window (only while the synthesizer is the MIDI Out)
 		getAudioRecorder().SetSynthSource(settings.SynthIsAudioSource() ? &soundFontSynth : nullptr);
 	}
+#if !JUCE_IOS
+	// Desktop: the synthesizer can be chosen without its SoundFont being there (a build
+	// without the Resources folder) or without an audio output; said once for each problem.
+	String problem;
+	if (synth && !settings.GetSoundFontFile().existsAsFile() && !settings.GetBuiltInSoundFont().existsAsFile())
+	{
+		problem = TRANS("The SoundFont of the built-in synthesizer was not found:") + "\n" + settings.GetBuiltInSoundFont().getFullPathName();
+	}
+	else if (synth && !getAudioRecorder().IsOutputOpen())
+	{
+		problem = TRANS("The built-in synthesizer has no audio output: the default audio device of the system could not be opened.");
+	}
+	if (problem != builtInSynthProblem)
+	{
+		builtInSynthProblem = problem;
+		if (problem.isNotEmpty())
+		{
+			Logger::writeToLog("Built-in synthesizer: " + problem.replace("\n", " "));
+			AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "ConPianist", problem);
+		}
+	}
+#endif
 }
 
 // The status of the playback on the MIDI device. iPad: the name of the device is not

@@ -112,15 +112,21 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 	midiOutLabel->attachToComponent(midiOutComboBox.get(), true);
 	midiOutComboBox->addListener(this);
 
+	// The built-in synthesizer is one of the MIDI Outs (on the iPad the first one), with
+	// its SoundFont in the row below.
+	makeLabel(soundFontLabel, TRANS("SoundFont"));
+	soundFontComboBox.reset(new ComboBox("SoundFont ComboBox"));
+	addAndMakeVisible(soundFontComboBox.get());
+	soundFontLabel->attachToComponent(soundFontComboBox.get(), true);
 	if (GuiHelper::TouchUi())
 	{
-		// iPad: the built-in synthesizer is the first MIDI Out, with its SoundFont below
 		midiOutComboBox->setTooltip(TRANS("Where the own player plays when the piano is not available or MIDI Out is chosen: the built-in synthesizer, the ConPianist port (seen by synthesizer apps as a MIDI source), or a MIDI port of another app or device"));
-		makeLabel(soundFontLabel, TRANS("SoundFont"));
-		soundFontComboBox.reset(new ComboBox("SoundFont ComboBox"));
-		addAndMakeVisible(soundFontComboBox.get());
 		soundFontComboBox->setTooltip(TRANS("The sounds of the built-in synthesizer: the SoundFont of the program, or an .sf2 or .sf3 file copied into the SoundFonts folder of ConPianist (Files app)"));
-		soundFontLabel->attachToComponent(soundFontComboBox.get(), true);
+	}
+	else
+	{
+		midiOutComboBox->setTooltip(TRANS("MIDI device (e.g. loopMIDI to a software instrument) or the built-in synthesizer: used for playback when the piano is not available"));
+		soundFontComboBox->setTooltip(TRANS("The sounds of the built-in synthesizer: the SoundFont of the program, or an .sf2 or .sf3 file copied into the SoundFonts folder of the data folder of ConPianist"));
 	}
 
 	load();
@@ -140,8 +146,8 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
         }
     };
     addAndMakeVisible (okButton);
-    // (24 above the OK button, more than between the rows, and 12 below it)
-    setSize (400, 200 + 24 + 26 + 12);
+    // (six rows; 24 above the OK button, more than between the rows, and 12 below it)
+    setSize (400, 240 + 24 + 26 + 12);
     if (GuiHelper::TouchUi())
     {
         // iPad: one MIDI In (the list of the port of the piano, see fillTouchMidiIn), so
@@ -200,6 +206,7 @@ void ConnectionComponent::resized()
     midiPortComboBox->setBounds (proportionOfWidth (0.3997f), 96, proportionOfWidth (0.5428f), 24);
     midiIn2ComboBox->setBounds (proportionOfWidth (0.3997f), 136, proportionOfWidth (0.5428f), 24);
     midiOutComboBox->setBounds (proportionOfWidth (0.3997f), 176, proportionOfWidth (0.5428f), 24);
+    soundFontComboBox->setBounds (proportionOfWidth (0.3997f), 216, proportionOfWidth (0.5428f), 24);
     if (GuiHelper::TouchUi())
     {
         // iPad: five rows of the same height (the IP address too), MIDI In 2 is not shown
@@ -331,10 +338,7 @@ void ConnectionComponent::load()
 
 	fillPorts(*midiIn2ComboBox, ports, settings.midiIn2);
 	fillMidiOut();
-	if (soundFontComboBox)
-	{
-		fillSoundFonts();
-	}
+	fillSoundFonts();
 
 	updateEnabledFields();
 }
@@ -362,19 +366,16 @@ void ConnectionComponent::fillTouchMidiIn()
 	midiPortComboBox->setSelectedId(index < 0 ? 1 : index + 2, NotificationType::dontSendNotification);
 }
 
-// Item 1 is "(none)"; on the iPad it is not there (there is always a MIDI Out), and the
-// built-in synthesizer and the port of the program come first. The output that is set is
-// shown even if it is not available now.
+// Item 1 is "(none)"; on the iPad it is not there (there is always a MIDI Out). The
+// built-in synthesizer comes first, on the iPad the port of the program after it. The
+// output that is set is shown even if it is not available now.
 void ConnectionComponent::fillMidiOut()
 {
 	midiOutNames.clear();
-	if (GuiHelper::TouchUi())
+	midiOutNames.add(MidiDeviceConnector::BuiltInSynthOutput);
+	if (GuiHelper::TouchUi() && MidiDeviceConnector::HasVirtualPorts())
 	{
-		midiOutNames.add(MidiDeviceConnector::BuiltInSynthOutput);
-		if (MidiDeviceConnector::HasVirtualPorts())
-		{
-			midiOutNames.add(MidiDeviceConnector::VirtualPortOutput);
-		}
+		midiOutNames.add(MidiDeviceConnector::VirtualPortOutput);
 	}
 	for (auto& device : MidiOutput::getAvailableDevices())
 	{

@@ -264,6 +264,7 @@ private:
 	// known at once), later if the port is there but the piano does not answer. The piano is
 	// still looked for in the background, and it is connected when it appears.
 	void updateBuiltInSynth();
+	String builtInSynthProblem; // the problem of the built-in synthesizer that was last reported (desktop)
 	String midiDeviceStatus() const;
 	const static int PianoUnavailableNoPortMs = 3000;
 	const static int PianoUnavailableMs = 8000;
