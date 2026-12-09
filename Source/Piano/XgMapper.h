@@ -1,0 +1,115 @@
+/*
+ *  This file is part of ConPianist. See <https://github.com/Viktor318/conpianist>.
+ *
+ *  Copyright (C) 2026 Viktor Oszkó <oszko.viktor@gmail.com>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+
+#pragma once
+
+#include "../JuceLibraryCode/JuceHeader.h"
+
+// Makes the built-in synthesizer (SoundFontSynth) understand the songs of Yamaha
+// instruments. Such a song chooses its voices by bank numbers a SoundFont does not have
+// (panel voices, XG voices, drum kits of the piano), and tells by XG system exclusive
+// messages which parts are drums and which parts are not played at all. The messages for
+// the synthesizer go through Process, which
+// - follows the bank, the program, the mode of the parts (voice or drums) and the
+//   channels the parts receive;
+// - gives a Selection instead of the bank and program messages: what was asked for, and
+//   what to play instead where the SoundFont has no such sound (the nearest General MIDI
+//   voice or drum kit); the synthesizer chooses by what the SoundFont loaded has;
+// - leaves out the notes of the channels no part receives.
+// A General MIDI file (no bank messages) and a GS file (after the GS reset) are played
+// as before.
+//
+// Not thread safe: the caller holds a lock.
+class XgMapper
+{
+public:
+	static const int NumChannels = 16;
+	static const int NotSent = -1;
+
+	// What a channel plays. Where the SoundFont has no (bank, program) asked for, the
+	// next one of its kind is tried.
+	struct Selection
+	{
+		enum Kind
+		{
+			kRaw = 0,      // the bank messages as they came (bankMsb, bankLsb), then the program:
+			               // General MIDI, GS and what is not known
+			kVoice = 1,    // a voice of a Yamaha instrument: bank 0, the program "first"
+			kSfxVoice = 2, // an XG SFX voice: bank 64 and the program; bank 0, "first"
+			kDrumKit = 3,  // a drum kit of a Yamaha instrument: bank 127 (the XG kits), the kit
+			               // "first"; the percussion bank (128), the kit "second"; its kit 0
+			kSfxKit = 4    // an SFX or percussion kit: bank 126 and the program; then as kDrumKit
+		};
+		int channel = 0;        // 0..15
+		Kind kind = kRaw;
+		bool drums = false;     // the channel plays drums
+		int bankMsb = NotSent;  // as the messages came
+		int bankLsb = NotSent;
+		int program = 0;
+		int first = 0;
+		int second = 0;
+	};
+	// A Selection as a message (a system exclusive message of the program's own), so that
+	// it is played in its place among the other messages.
+	static MidiMessage Encode(const Selection& selection);
+	static bool Decode(const MidiMessage& message, Selection& selection);
+
+	// Sent before the setup of a song: the modes of the parts and the channels they
+	// receive are the defaults again, and the bank numbers of the last song are forgotten
+	// (what the channels play stays until they get a program).
+	static MidiMessage SongStartMessage();
+	// An XG parameter change (not XG System On); with its address.
+	static bool IsXgParameter(const MidiMessage& message);
+	// The mode of a part set by an XG message (0: voice, other: drums); false: another message.
+	static bool GetPartMode(const MidiMessage& message, int& part, int& mode);
+	// A message that sets the instrument to its defaults (GM System On / Off, XG System On, GS Reset).
+	static bool IsReset(const MidiMessage& message);
+
+	XgMapper() { Reset(); }
+	void Reset();
+
+	// A message for the synthesizer: what the synthesizer has to play instead is added to
+	// "out" (channel messages, Selections, and the resets as they are).
+	void Process(const MidiMessage& message, std::vector<MidiMessage>& out);
+
+	bool IsDrumChannel(int channel) const; // 0..15
+	bool IsChannelPlayed(int channel) const;
+	// The XG messages that were not used so far (for the log and the tests).
+	int GetIgnoredCount() const { return m_ignored; }
+
+private:
+	struct Channel
+	{
+		int bankMsb = NotSent;
+		int bankLsb = NotSent;
+		int program = 0;
+	};
+	Channel m_channels[NumChannels];
+	int m_partMode[NumChannels];    // 0: voice, other: drums
+	int m_partChannel[NumChannels]; // the channel the part receives; -1: none
+	bool m_gs = false;              // after a GS Reset: the bank numbers are GS variations
+	int m_ignored = 0;
+
+	void resetParts();
+	Selection select(int channel) const;
+	// The parts were changed: the channels whose state is not what it was (given by the
+	// two arrays) are set again.
+	void partsChanged(const bool* wasDrums, const bool* wasPlayed, std::vector<MidiMessage>& out);
+};

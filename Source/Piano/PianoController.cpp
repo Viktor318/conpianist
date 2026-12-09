@@ -89,6 +89,14 @@ void PianoController::CreateLocalPlayer()
 			SendToOutput(message);
 			OnLocalMessage(message);
 		};
+	// the XG setup of a song: for the built-in synthesizer, never for the piano
+	m_localPlayer->sendSetupSysEx = [this](const MidiMessage& message)
+		{
+			if (m_genericDevice && sendToBuiltInSynth)
+			{
+				sendToBuiltInSynth(message);
+			}
+		};
 	// the chords written into the song are shown like the chords the piano recognizes
 	m_localPlayer->onChord = [this](int chord)
 		{

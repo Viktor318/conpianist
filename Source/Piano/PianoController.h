@@ -265,6 +265,9 @@ public:
 	// The MIDI device (MIDI Out): messages to it, and messages from MIDI In 2, which are
 	// played through to the MIDI device in psMidiDevice mode.
 	std::function<void(const MidiMessage&)> sendToMidiDevice;
+	// A message for the built-in synthesizer only (nothing is sent if the MIDI device is
+	// another one): the XG setup of the songs, see LocalSongPlayer::sendSetupSysEx.
+	std::function<void(const MidiMessage&)> sendToBuiltInSynth;
 	void IncomingMidiDeviceMessage(const MidiMessage& message);
 	// Live Play: notes and controllers played on the virtual keyboard or on MIDI In 2 are
 	// sent on every Live Play channel (bit 0 = MIDI channel 1), to the piano or, with

@@ -27,6 +27,7 @@
 void SoundFontSynth::ChannelState::Reset()
 {
 	program = 0;
+	selected = false;
 	pitchWheel = 8192;
 	for (int& value : controllers)
 	{
@@ -226,21 +227,21 @@ void SoundFontSynth::audioDeviceStopped()
 
 void SoundFontSynth::Send(const MidiMessage& message)
 {
-	const bool reset = message.isSysEx() && message.getSysExDataSize() >= 4 &&
-		// GM System On / Off, XG System On, GS Reset: the instrument is set to its defaults
-		((message.getSysExData()[0] == 0x7E && message.getSysExData()[2] == 0x09) ||
-		 (message.getSysExData()[0] == 0x43 && message.getSysExDataSize() >= 7 && message.getSysExData()[2] == 0x4C &&
-			message.getSysExData()[3] == 0x00 && message.getSysExData()[4] == 0x00 && message.getSysExData()[5] == 0x7E) ||
-		 (message.getSysExData()[0] == 0x41 && message.getSysExDataSize() >= 8 && message.getSysExData()[3] == 0x12 &&
-			message.getSysExData()[4] == 0x40 && message.getSysExData()[5] == 0x00 && message.getSysExData()[6] == 0x7F));
-	if (message.getChannel() == 0 && !reset)
+	if (message.getChannel() == 0 && !message.isSysEx())
 	{
 		return;
 	}
+	// (the lock is held until the messages are in the queue: they get there in the order
+	// they were sent in, also when they come from two threads)
+	const ScopedLock stateLock(m_stateLock);
+	m_mapped.clear();
+	m_mapper.Process(message, m_mapped);
+	const double now = Time::getMillisecondCounterHiRes() * 0.001;
+	for (MidiMessage& mapped : m_mapped)
 	{
-		const ScopedLock stateLock(m_stateLock);
-		if (reset)
+		if (XgMapper::IsReset(mapped))
 		{
+			// GM System On / Off, XG System On, GS Reset: the instrument is set to its defaults
 			for (ChannelState& channel : m_channels)
 			{
 				channel.Reset();
@@ -248,20 +249,44 @@ void SoundFontSynth::Send(const MidiMessage& message)
 		}
 		else
 		{
-			remember(message);
+			remember(mapped);
 		}
+		mapped.setTimeStamp(now);
+		m_collector.addMessageToQueue(mapped);
 	}
-	MidiMessage timed(message);
-	timed.setTimeStamp(Time::getMillisecondCounterHiRes() * 0.001);
-	m_collector.addMessageToQueue(timed);
+}
+
+String SoundFontSynth::GetPresetOf(int channel)
+{
+	const SpinLock::ScopedLockType lock(m_lock);
+	const int index = m_synth != nullptr ? tsf_channel_get_preset_index(m_synth, channel) : -1;
+	if (index < 0)
+	{
+		return String();
+	}
+	return String(tsf_get_presetbank(m_synth, index)) + ":" + String(tsf_get_presetnumber(m_synth, index)) + " " +
+		String(tsf_get_presetname(m_synth, index));
 }
 
 void SoundFontSynth::remember(const MidiMessage& message)
 {
+	XgMapper::Selection selection;
+	if (XgMapper::Decode(message, selection))
+	{
+		m_channels[selection.channel].selected = true;
+		m_channels[selection.channel].selection = selection;
+		return;
+	}
+	if (message.getChannel() < 1 || message.getChannel() > NumChannels)
+	{
+		return;
+	}
 	ChannelState& channel = m_channels[message.getChannel() - 1];
 	if (message.isProgramChange())
 	{
+		// (XgMapper gives a Selection instead; kept for a message that comes another way)
 		channel.program = message.getProgramChangeNumber();
+		channel.selected = false;
 	}
 	else if (message.isController())
 	{
@@ -307,7 +332,14 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
 			}
 			if (number == 32)
 			{
-				tsf_channel_set_presetnumber(synth, ch, channel.program, ch == DrumChannel);
+				if (channel.selected)
+				{
+					select(synth, channel.selection);
+				}
+				else
+				{
+					tsf_channel_set_presetnumber(synth, ch, channel.program, ch == DrumChannel);
+				}
 			}
 		}
 		for (int number = 1; number < 120; number++)
@@ -327,8 +359,61 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
 	}
 }
 
+// Sets what a channel plays, by what the SoundFont has (see XgMapper::Selection).
+void SoundFontSynth::select(tsf* synth, const XgMapper::Selection& selection)
+{
+	const int ch = selection.channel;
+	// (the bank of the channel is set anew every time: what an earlier selection left
+	// there must not count)
+	tsf_channel_set_bank(synth, ch, 0);
+	switch (selection.kind)
+	{
+		case XgMapper::Selection::kVoice:
+			if (tsf_channel_set_bank_preset(synth, ch, 0, selection.first))
+			{
+				return;
+			}
+			break;
+		case XgMapper::Selection::kSfxVoice:
+			if (tsf_channel_set_bank_preset(synth, ch, 64, selection.program) ||
+				tsf_channel_set_bank_preset(synth, ch, 0, selection.first))
+			{
+				return;
+			}
+			break;
+		case XgMapper::Selection::kDrumKit:
+		case XgMapper::Selection::kSfxKit:
+			if (tsf_channel_set_bank_preset(synth, ch, selection.kind == XgMapper::Selection::kDrumKit ? 127 : 126,
+					selection.kind == XgMapper::Selection::kDrumKit ? selection.first : selection.program) ||
+				tsf_channel_set_bank_preset(synth, ch, 128, selection.second) ||
+				tsf_channel_set_bank_preset(synth, ch, 128, 0))
+			{
+				return;
+			}
+			tsf_channel_set_presetnumber(synth, ch, 0, 1);
+			return;
+		case XgMapper::Selection::kRaw:
+			if (selection.bankMsb != XgMapper::NotSent)
+			{
+				tsf_channel_midi_control(synth, ch, 0, selection.bankMsb);
+			}
+			if (selection.bankLsb != XgMapper::NotSent)
+			{
+				tsf_channel_midi_control(synth, ch, 32, selection.bankLsb);
+			}
+			break;
+	}
+	tsf_channel_set_presetnumber(synth, ch, selection.program, selection.drums);
+}
+
 void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 {
+	XgMapper::Selection selection;
+	if (XgMapper::Decode(message, selection))
+	{
+		select(synth, selection);
+		return;
+	}
 	if (message.isSysEx())
 	{
 		// (only the resets get here, see Send)

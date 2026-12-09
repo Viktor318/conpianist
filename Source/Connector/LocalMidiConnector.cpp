@@ -256,6 +256,15 @@ void MidiDeviceConnector::Send(const MidiMessage& message)
 	}
 }
 
+void MidiDeviceConnector::SendToSynth(const MidiMessage& message)
+{
+	std::lock_guard<std::mutex> guard(m_mutex);
+	if (m_outputName == BuiltInSynthOutput && m_synth != nullptr)
+	{
+		m_synth->Send(message);
+	}
+}
+
 void MidiDeviceConnector::handleIncomingMidiMessage(MidiInput*, const MidiMessage& message)
 {
 	if (onIncoming)

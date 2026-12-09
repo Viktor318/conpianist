@@ -79,6 +79,8 @@ public:
 	bool IsOutputOpen();
 	const String& GetOutputName() const { return m_outputName; }
 	void Send(const MidiMessage& message);
+	// Sends the message if the output is the built-in synthesizer; nothing to a MIDI device.
+	void SendToSynth(const MidiMessage& message);
 
 private:
 	std::mutex m_mutex;

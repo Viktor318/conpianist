@@ -18,6 +18,7 @@
  */
 
 #include "LocalSongPlayer.h"
+#include "XgMapper.h"
 
 #include <algorithm>
 #include <limits>
@@ -272,6 +273,7 @@ bool LocalSongPlayer::Load(const File& file)
 	struct Meta { int tick; double secondsPerQuarter; int numerator; int denominator; };
 	std::vector<Meta> tempos;
 	std::vector<Meta> signatures;
+	std::vector<std::pair<int, MidiMessage>> sysEx; // with their ticks
 
 	for (int t = 0; t < midiFile.getNumTracks(); t++)
 	{
@@ -305,10 +307,15 @@ bool LocalSongPlayer::Load(const File& file)
 					m_chords.push_back({tick, 0.0, (data[3] << 24) | (data[4] << 16) | (data[5] << 8) | data[6]});
 				}
 			}
-			else if (!msg.isMetaEvent() && !msg.isSysEx() && msg.getChannel() > 0)
+			else if (msg.isSysEx())
 			{
-				// System exclusive messages (e.g. GM/XG reset) are skipped on purpose:
-				// they could reset the piano's own settings.
+				// System exclusive messages (e.g. GM/XG reset) are not played on purpose:
+				// they could reset the piano's own settings. The XG parameter changes
+				// of the setup are given to sendSetupSysEx below.
+				sysEx.push_back({tick, msg});
+			}
+			else if (!msg.isMetaEvent() && msg.getChannel() > 0)
+			{
 				m_events.push_back({tick, 0.0, msg, false});
 			}
 		}
@@ -424,6 +431,29 @@ bool LocalSongPlayer::Load(const File& file)
 		}
 	}
 
+	// The XG parameter changes before the first note of the song. The parts they make
+	// drum parts (in the piano's songs often part 9 too), and the channels that choose a
+	// drum kit the way XG does (bank MSB 127, 126), are not transposed.
+	const int firstNote = *std::min_element(std::begin(firstNoteTick), std::end(firstNoteTick));
+	std::stable_sort(sysEx.begin(), sysEx.end(),
+		[](const std::pair<int, MidiMessage>& a, const std::pair<int, MidiMessage>& b) { return a.first < b.first; });
+	sysEx.erase(std::remove_if(sysEx.begin(), sysEx.end(), [firstNote](const std::pair<int, MidiMessage>& item)
+		{
+			return item.first > firstNote || !XgMapper::IsXgParameter(item.second);
+		}), sysEx.end());
+	for (int ch = 0; ch < NumChannels; ch++)
+	{
+		m_drumChannel[ch] = ch == DrumChannel - 1 || m_setupController[ch][0] == 127 || m_setupController[ch][0] == 126;
+	}
+	for (const std::pair<int, MidiMessage>& item : sysEx)
+	{
+		int part, mode;
+		if (XgMapper::GetPartMode(item.second, part, mode))
+		{
+			m_drumChannel[part] = mode != 0;
+		}
+	}
+
 	std::stable_sort(m_chords.begin(), m_chords.end(),
 		[](const ChordPoint& a, const ChordPoint& b) { return a.tick < b.tick; });
 	for (ChordPoint& point : m_chords)
@@ -443,6 +473,14 @@ bool LocalSongPlayer::Load(const File& file)
 
 	// send the setup part of the song (voices, volumes etc.)
 	SilenceAll();
+	if (sendSetupSysEx)
+	{
+		sendSetupSysEx(XgMapper::SongStartMessage());
+		for (const std::pair<int, MidiMessage>& item : sysEx)
+		{
+			sendSetupSysEx(item.second);
+		}
+	}
 	for (const Event& event : m_events)
 	{
 		if (event.setup)
@@ -933,7 +971,7 @@ void LocalSongPlayer::Send(const MidiMessage& message)
 void LocalSongPlayer::SendEvent(const MidiMessage& message)
 {
 	const int ch = message.getChannel() - 1;
-	const bool transposable = message.getChannel() != DrumChannel;
+	const bool transposable = !m_drumChannel[ch];
 
 	if (message.isNoteOn())
 	{

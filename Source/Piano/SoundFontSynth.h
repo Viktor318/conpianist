@@ -21,6 +21,7 @@
 #pragma once
 
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "XgMapper.h"
 
 struct tsf;
 
@@ -39,6 +40,11 @@ struct tsf;
 // the modulators of the SoundFont, the pedals (sustain, sostenuto, soft) and the
 // controllers of General MIDI 1; not GM2, GS and XG. A channel has some reverb by
 // default (DefaultReverbSend), so what sets none is not dry.
+//
+// The songs of Yamaha instruments (panel voices, XG voices and drum kits, drum parts on
+// other channels than 10, parts that are not played) are understood by XgMapper, which
+// every message goes through; the voice or the drum kit of a channel is chosen by what
+// the SoundFont loaded has (see select).
 //
 // The gain suits the usual songs (a piano piece peaks at about -5 dBFS); a limiter after
 // the library holds the peaks of the dense ones below full scale (see limit).
@@ -71,8 +77,9 @@ public:
 	void LoadInBackground(const File& file, const File& fallback);
 	bool IsLoading() const { return m_loading.load(); }
 
-	// A MIDI message for the synthesizer, from any thread. Messages on channels, and the
-	// system exclusive messages that reset the instrument (GM, XG, GS), are used.
+	// A MIDI message for the synthesizer, from any thread. Messages on channels, the
+	// system exclusive messages that reset the instrument (GM, XG, GS), the XG parameter
+	// changes XgMapper knows and its song start message are used.
 	void Send(const MidiMessage& message);
 
 	// Gets the sound the synthesizer plays (for recording it inside the program).
@@ -93,6 +100,9 @@ public:
 
 	// The lowest gain of the limiter since the last call (1: it did nothing); for the tests.
 	float TakeLowestLimiterGain() { return m_limiterLowest.exchange(1.0f); }
+	// What a channel (0..15) plays now: the bank and the number of the preset of the
+	// SoundFont, and its name, "128:16 Power"; empty without a SoundFont (for the tests and the log).
+	String GetPresetOf(int channel);
 	// The number of the voices sounding now (for the tests and the log).
 	int GetActiveVoices() const { return m_activeVoices.load(); }
 
@@ -110,6 +120,8 @@ private:
 	struct ChannelState
 	{
 		int program = 0;
+		bool selected = false;          // "selection" is what the channel plays, not "program"
+		XgMapper::Selection selection;
 		int controllers[128];
 		int pitchWheel = 8192;
 		ChannelState() { Reset(); }
@@ -125,6 +137,8 @@ private:
 	std::atomic<bool> m_loading{false};
 	CriticalSection m_stateLock;       // m_file, m_channels (never taken by the audio thread)
 	ChannelState m_channels[NumChannels];
+	XgMapper m_mapper;                 // guarded by m_stateLock
+	std::vector<MidiMessage> m_mapped; // (of Send; guarded by m_stateLock)
 	double m_sampleRate = 44100.0;
 	MidiMessageCollector m_collector;  // the messages sent, with their times
 	MidiBuffer m_blockMessages;
@@ -141,6 +155,7 @@ private:
 
 	void run() override;
 	static void apply(tsf* synth, const MidiMessage& message);
+	static void select(tsf* synth, const XgMapper::Selection& selection);
 	static void applyState(tsf* synth, const ChannelState* channels);
 	void remember(const MidiMessage& message);
 	void renderPart(float* const* output, int numOutputChannels, int start, int count);

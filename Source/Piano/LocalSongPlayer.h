@@ -52,6 +52,13 @@ public:
 
 	// Sends one MIDI message to the output. Called from the playback thread.
 	std::function<void(const MidiMessage&)> sendMidi;
+	// The system exclusive messages of the song are not sent to the output (they could
+	// reset the piano's own settings). When a song is loaded, this gets, before the setup
+	// part of the song goes to sendMidi: XgMapper's song start message, then the XG
+	// parameter changes the song has before its first note (which parts are drums, which
+	// are not played etc.), for the output that needs them (the built-in synthesizer).
+	// Called from the thread that loads the song.
+	std::function<void(const MidiMessage&)> sendSetupSysEx;
 
 	// Called when the position or the playing state changed (from the playback thread
 	// or from the thread that called a method of this class).
@@ -208,6 +215,7 @@ private:
 	double m_endSeconds = 0.0;
 	double m_baseBpm = 120.0;
 	bool m_usedChannels[NumChannels] = {};
+	bool m_drumChannel[NumChannels] = {};     // plays drums: its notes are not transposed
 	bool m_muted[NumChannels] = {};
 	double m_volumeScale[NumChannels];
 	double m_masterVolumeScale = 1.0;

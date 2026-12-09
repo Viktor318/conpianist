@@ -766,6 +766,7 @@ SceneComponent::SceneComponent (Settings& settings)
     pianoController.AddListener(this);
     midiDevice.SetSynth(&soundFontSynth);
     pianoController.sendToMidiDevice = [this](const MidiMessage& message) { midiDevice.Send(message); };
+    pianoController.sendToBuiltInSynth = [this](const MidiMessage& message) { midiDevice.SendToSynth(message); };
     pianoController.sendToPianoKeyboard = [this](const MidiMessage& message)
     	{
     		if (pianoKeyboardShared) midiDevice.Send(message); else pianoKeyboardPort.Send(message);
