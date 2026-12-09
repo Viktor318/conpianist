@@ -37,6 +37,7 @@ void SoundFontSynth::ChannelState::Reset()
 
 SoundFontSynth::SoundFontSynth() : Thread("SoundFont loader")
 {
+	std::fill(std::begin(m_yamahaKits), std::end(m_yamahaKits), NoYamahaKit);
 	Prepare(m_sampleRate, 512);
 }
 
@@ -81,11 +82,13 @@ bool SoundFontSynth::Load(const File& file)
 		const ScopedLock stateLock(m_stateLock);
 		// set up like the one in use, before the audio thread gets it
 		tsf_set_output(synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
-		applyState(synth, m_channels);
+		uint8 yamahaKits[NumChannels];
+		applyState(synth, m_channels, yamahaKits);
 		{
 			const SpinLock::ScopedLockType lock(m_lock);
 			old = m_synth;
 			m_synth = synth;
+			std::copy(std::begin(yamahaKits), std::end(yamahaKits), std::begin(m_yamahaKits));
 		}
 		m_file = file;
 		m_loaded = true;
@@ -162,7 +165,7 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 		// (the voices sounding are of the old rate: they are stopped)
 		tsf_reset(m_synth);
 		tsf_set_output(m_synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
-		applyState(m_synth, m_channels);
+		applyState(m_synth, m_channels, m_yamahaKits);
 	}
 	if (m_listener != nullptr) // (set and read on this side by the same threads: see SetListener)
 	{
@@ -315,7 +318,7 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	}
 }
 
-void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
+void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels, uint8* yamahaKits)
 {
 	// in the order that gives the same result as the messages gave: the bank before the
 	// program, the number of a registered parameter before its value; then the rest
@@ -332,9 +335,10 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
 			}
 			if (number == 32)
 			{
+				yamahaKits[ch] = NoYamahaKit;
 				if (channel.selected)
 				{
-					select(synth, channel.selection);
+					select(synth, channel.selection, yamahaKits);
 				}
 				else
 				{
@@ -360,9 +364,11 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels)
 }
 
 // Sets what a channel plays, by what the SoundFont has (see XgMapper::Selection).
-void SoundFontSynth::select(tsf* synth, const XgMapper::Selection& selection)
+// yamahaKits: see m_yamahaKits.
+void SoundFontSynth::select(tsf* synth, const XgMapper::Selection& selection, uint8* yamahaKits)
 {
 	const int ch = selection.channel;
+	yamahaKits[ch] = NoYamahaKit;
 	// (the bank of the channel is set anew every time: what an earlier selection left
 	// there must not count)
 	tsf_channel_set_bank(synth, ch, 0);
@@ -384,10 +390,20 @@ void SoundFontSynth::select(tsf* synth, const XgMapper::Selection& selection)
 		case XgMapper::Selection::kDrumKit:
 		case XgMapper::Selection::kSfxKit:
 			if (tsf_channel_set_bank_preset(synth, ch, selection.kind == XgMapper::Selection::kDrumKit ? 127 : 126,
-					selection.kind == XgMapper::Selection::kDrumKit ? selection.first : selection.program) ||
-				tsf_channel_set_bank_preset(synth, ch, 128, selection.second) ||
+					selection.kind == XgMapper::Selection::kDrumKit ? selection.first : selection.program))
+			{
+				return; // a kit with the keys of XG
+			}
+			if (tsf_channel_set_bank_preset(synth, ch, 128, selection.second) ||
 				tsf_channel_set_bank_preset(synth, ch, 128, 0))
 			{
+				// A General MIDI / GS kit instead of the drum kit of the Yamaha instrument:
+				// the keys below 35 are to be translated (see apply). Not for an SFX kit:
+				// its keys are others anyway.
+				if (selection.kind == XgMapper::Selection::kDrumKit)
+				{
+					yamahaKits[ch] = (uint8)selection.program;
+				}
 				return;
 			}
 			tsf_channel_set_presetnumber(synth, ch, 0, 1);
@@ -411,7 +427,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	XgMapper::Selection selection;
 	if (XgMapper::Decode(message, selection))
 	{
-		select(synth, selection);
+		select(synth, selection, m_yamahaKits);
 		return;
 	}
 	if (message.isSysEx())
@@ -419,7 +435,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		// (only the resets get here, see Send)
 		tsf_reset(synth);
 		ChannelState defaults[NumChannels];
-		applyState(synth, defaults);
+		applyState(synth, defaults, m_yamahaKits);
 		return;
 	}
 	const int ch = message.getChannel() - 1;
@@ -427,13 +443,27 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	{
 		return;
 	}
-	if (message.isNoteOn())
+	if (message.isNoteOnOrOff())
 	{
-		tsf_channel_note_on(synth, ch, message.getNoteNumber(), message.getFloatVelocity());
-	}
-	else if (message.isNoteOff())
-	{
-		tsf_channel_note_off(synth, ch, message.getNoteNumber());
+		int key = message.getNoteNumber();
+		float gain = 1.0f;
+		if (m_yamahaKits[ch] != NoYamahaKit)
+		{
+			// the drum part of a Yamaha song on a General MIDI / GS kit (see select)
+			key = XgMapper::GsDrumKey(key, m_yamahaKits[ch], tsf_channel_get_preset_number(synth, ch), gain);
+			if (key < 0)
+			{
+				return;
+			}
+		}
+		if (message.isNoteOn())
+		{
+			tsf_channel_note_on(synth, ch, key, message.getFloatVelocity() * gain);
+		}
+		else
+		{
+			tsf_channel_note_off(synth, ch, key);
+		}
 	}
 	else if (message.isController())
 	{

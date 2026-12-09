@@ -103,6 +103,17 @@ public:
 	// Voice, and the way it is played. false: not played (a noise), or not a Mega Voice.
 	static bool GetMegaNote(int voiceNumber, int note, int velocity, int& playedVelocity, Articulation& articulation);
 
+	// The keys of a drum kit below 35 are not the same in the kits of a Yamaha instrument
+	// (XG) and in General MIDI / GS kits (above they are, in the acoustic kits): key 32 is
+	// the sticks in XG and a click in GS, 33 a bass drum in XG and a metronome click in GS.
+	// Gives the key of a GS kit (gsKit: its number, 40 is the brush kit) that has the sound
+	// of this key of the Yamaha kit (yamahaKit: its program number; "Drum/SFX Kit List" of
+	// the Data List of the CSP-170); -1: the GS kit has no such sound (the brush swirls, if
+	// it is not the brush kit; noises). "gain": what to multiply the velocity with (a
+	// brush tap played with a snare is softer). Used when the drum part of a song of a
+	// Yamaha instrument is played with a kit of the percussion bank of the SoundFont.
+	static int GsDrumKey(int key, int yamahaKit, int gsKit, float& gain);
+
 	XgMapper() { Reset(); }
 	void Reset();
 

@@ -138,6 +138,11 @@ private:
 	CriticalSection m_stateLock;       // m_file, m_channels (never taken by the audio thread)
 	ChannelState m_channels[NumChannels];
 	XgMapper m_mapper;                 // guarded by m_stateLock
+	// The channels that play the drum kit of a Yamaha instrument with a General MIDI / GS
+	// kit of the SoundFont (the keys of their notes are translated, see apply): the number
+	// of the Yamaha kit, NoYamahaKit: the others. Used by the audio thread, or with m_lock held.
+	static constexpr uint8 NoYamahaKit = 0xff;
+	uint8 m_yamahaKits[NumChannels];
 	std::vector<MidiMessage> m_mapped; // (of Send; guarded by m_stateLock)
 	double m_sampleRate = 44100.0;
 	MidiMessageCollector m_collector;  // the messages sent, with their times
@@ -154,9 +159,9 @@ private:
 	void tap(float* const* output, int usedChannels, int numSamples);
 
 	void run() override;
-	static void apply(tsf* synth, const MidiMessage& message);
-	static void select(tsf* synth, const XgMapper::Selection& selection);
-	static void applyState(tsf* synth, const ChannelState* channels);
+	void apply(tsf* synth, const MidiMessage& message);
+	static void select(tsf* synth, const XgMapper::Selection& selection, uint8* yamahaKits);
+	static void applyState(tsf* synth, const ChannelState* channels, uint8* yamahaKits);
 	void remember(const MidiMessage& message);
 	void renderPart(float* const* output, int numOutputChannels, int start, int count);
 	void limit(float* interleaved, int numSamples);

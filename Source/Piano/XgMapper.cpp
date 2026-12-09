@@ -178,6 +178,85 @@ namespace
 	}
 }
 
+int XgMapper::GsDrumKey(int key, int yamahaKit, int gsKit, float& gain)
+{
+	gain = 1.0f;
+	if (key < 13 || key > 34)
+	{
+		return key; // (35..81 are the keys of General MIDI; no kit has sounds below 13)
+	}
+	const int kick = 36, snare = 38, snare2 = 40, clap = 39;
+	const bool brushKit = gsKit == 40;
+
+	// The electronic kits of the piano have kicks, snares and claps on the keys from 19,
+	// where the standard kit has clicks and brush sounds.
+	if ((yamahaKit == 58 || yamahaKit == 59) && key >= 19) // Analog T8, Analog T9
+	{
+		static const int keys[] = {snare, kick, snare2, kick, kick, kick, snare, snare2, clap, snare, snare, snare2, snare, snare2, kick, snare, 35};
+		return key == 29 && yamahaKit == 58 ? 45 : keys[key - 19]; // (T8: a tom)
+	}
+	if (yamahaKit == 61 && key >= 19) // Drum Machine: snares and kicks, then bass drums
+	{
+		return key == 19 || key == 21 ? snare : kick;
+	}
+	if (yamahaKit == 60) // House Kit: noises from 14 to 23
+	{
+		static const int keys[] = {kick, 37, snare, clap, snare2, -1, snare, snare2, snare, kick, snare, 35};
+		return key == 13 ? kick : key < 24 ? -1 : keys[key - 24];
+	}
+	if (yamahaKit == 57 && key >= 20) // Break Kit
+	{
+		static const int keys[] = {snare, snare2, 42, 42, kick, snare, snare2, snare, snare2, snare, snare, snare2, snare, kick, 37, 35};
+		return keys[key - 20];
+	}
+	if (yamahaKit == 56 && key >= 19) // Hip Hop Kit
+	{
+		static const int keys[] = {42, 45, 46, 47, 49, 80, 81, 84, 54, 54, kick, 42, kick, 46, kick, 46, 35};
+		return keys[key - 19];
+	}
+	if (yamahaKit == 41 && key >= 23 && key <= 31) // Real Brushes: tip, swirls and slaps
+	{
+		static const int brush[] = {38, 40, 39, 40, 39, 40, 40, 40, 39};
+		if (brushKit)
+		{
+			return brush[key - 23];
+		}
+		if (brush[key - 23] == 40)
+		{
+			return -1; // a swirl: only the brush kit has one
+		}
+		gain = 0.6f;
+		return snare;
+	}
+
+	// the standard kit and the kits that are the same on these keys
+	switch (key)
+	{
+		case 13: return 86; // surdo mute
+		case 14: return 87; // surdo open
+		case 15: return 27; // hi Q
+		case 16: return 28; // whip slap: slap
+		case 17: return 29; // scratch H: scratch push
+		case 18: return 30; // scratch L: scratch pull
+		case 19: return 37; // finger snap: side stick (the nearest short sound)
+		case 20: return 32; // click noise: square click
+		case 21: return 33; // metronome click
+		case 22: return 34; // metronome bell
+		case 23: return 32; // sequencer click L: square click
+		case 24: return 32; // sequencer click H
+		case 25: gain = brushKit ? 1.0f : 0.6f; return snare; // brush tap (the snare of the brush kit is one)
+		case 26: return brushKit ? 40 : -1; // brush swirl
+		case 27: gain = brushKit ? 1.0f : 0.6f; return brushKit ? 39 : snare; // brush slap
+		case 28: return brushKit ? 40 : -1; // brush tap swirl
+		case 29: return snare; // snare roll: one snare
+		case 30: return 85; // castanet
+		case 31: return snare; // snare soft
+		case 32: return 31; // sticks
+		case 33: return 35; // kick soft
+		default: return snare2; // 34, open rim shot: the second snare
+	}
+}
+
 bool XgMapper::IsMegaVoice(int voiceNumber)
 {
 	return findMegaVoice(voiceNumber) != nullptr;
