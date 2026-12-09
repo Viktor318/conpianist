@@ -33,6 +33,11 @@ void SoundFontSynth::ChannelState::Reset()
 	{
 		value = -1; // not set
 	}
+	for (auto& parameter : registeredParameters)
+	{
+		parameter[0] = parameter[1] = -1;
+	}
+	selectedParameter = -1;
 }
 
 SoundFontSynth::SoundFontSynth() : Thread("SoundFont loader")
@@ -304,12 +309,40 @@ void SoundFontSynth::remember(const MidiMessage& message)
 				channel.controllers[reset] = -1;
 			}
 			channel.pitchWheel = 8192;
+			channel.selectedParameter = -1;
 		}
 		else if (number < 120 && number != 64 && number != 66 && number != 67 && number != 69 && number != 96 && number != 97)
 		{
 			// (not the channel mode messages, the pedals that are down for a while only,
 			// and the steps of a value)
 			channel.controllers[number] = message.getControllerValue();
+			if (number == 100 || number == 101)
+			{
+				// (as the library: the half that was not sent yet counts as 0)
+				const int parameter = (jmax(0, channel.controllers[101]) << 7) | jmax(0, channel.controllers[100]);
+				channel.selectedParameter = -1;
+				for (int i = 0; i < ChannelState::NumRegisteredParameters; i++)
+				{
+					if (ChannelState::RegisteredParameterNumber(i) == parameter)
+					{
+						channel.selectedParameter = i;
+					}
+				}
+			}
+			else if (number == 98 || number == 99)
+			{
+				channel.selectedParameter = -1; // a non-registered parameter
+			}
+			else if (number == 6 && channel.selectedParameter >= 0)
+			{
+				// (the first byte of a value clears the second, as in the library)
+				channel.registeredParameters[channel.selectedParameter][0] = message.getControllerValue();
+				channel.registeredParameters[channel.selectedParameter][1] = -1;
+			}
+			else if (number == 38 && channel.selectedParameter >= 0)
+			{
+				channel.registeredParameters[channel.selectedParameter][1] = message.getControllerValue();
+			}
 		}
 	}
 	else if (message.isPitchWheel())
@@ -321,8 +354,8 @@ void SoundFontSynth::remember(const MidiMessage& message)
 void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels, uint8* yamahaKits)
 {
 	// in the order that gives the same result as the messages gave: the bank before the
-	// program, the number of a registered parameter before its value; then the rest
-	static const int first[] = {0, 32, 101, 100, 6, 38};
+	// program, then the registered parameters, then the rest
+	static const int first[] = {0, 32};
 	for (int ch = 0; ch < NumChannels; ch++)
 	{
 		const ChannelState& channel = channels[ch];
@@ -345,6 +378,40 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels, uint8*
 					tsf_channel_set_presetnumber(synth, ch, channel.program, ch == DrumChannel);
 				}
 			}
+		}
+		// The registered parameters, each with its own number: the data entry the channel
+		// had last is not enough, a song deselects the parameter after setting it (the
+		// pitch bend range of a part would be lost, and its bends would sound out of tune).
+		bool parameterSent = false;
+		for (int i = 0; i < ChannelState::NumRegisteredParameters; i++)
+		{
+			const int* value = channel.registeredParameters[i];
+			if (value[0] < 0 && value[1] < 0)
+			{
+				continue;
+			}
+			tsf_channel_midi_control(synth, ch, 101, 0);
+			tsf_channel_midi_control(synth, ch, 100, ChannelState::RegisteredParameterNumber(i));
+			if (value[0] >= 0)
+			{
+				tsf_channel_midi_control(synth, ch, 6, value[0]);
+			}
+			if (value[1] >= 0)
+			{
+				tsf_channel_midi_control(synth, ch, 38, value[1]);
+			}
+			parameterSent = true;
+		}
+		// then the parameter the channel had selected, or none
+		if (channel.selectedParameter >= 0)
+		{
+			tsf_channel_midi_control(synth, ch, 101, 0);
+			tsf_channel_midi_control(synth, ch, 100, ChannelState::RegisteredParameterNumber(channel.selectedParameter));
+		}
+		else if (parameterSent)
+		{
+			tsf_channel_midi_control(synth, ch, 101, 127);
+			tsf_channel_midi_control(synth, ch, 100, 127);
 		}
 		for (int number = 1; number < 120; number++)
 		{

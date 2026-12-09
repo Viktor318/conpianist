@@ -124,6 +124,14 @@ private:
 		XgMapper::Selection selection;
 		int controllers[128];
 		int pitchWheel = 8192;
+		// The registered parameters the library knows (0: pitch bend range, 1: fine tuning,
+		// 2: coarse tuning, 5: modulation depth range): the two bytes of their value, -1:
+		// not set. Kept apart from "controllers": the data entry there is that of the last
+		// parameter only, and a song deselects the parameter after setting it.
+		static const int NumRegisteredParameters = 4;
+		static int RegisteredParameterNumber(int index) { return index < 3 ? index : 5; }
+		int registeredParameters[NumRegisteredParameters][2];
+		int selectedParameter = -1;     // the index of the one the data entry sets, -1: none of them
 		ChannelState() { Reset(); }
 		void Reset();
 	};
