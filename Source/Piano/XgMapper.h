@@ -32,7 +32,12 @@
 // - gives a Selection instead of the bank and program messages: what was asked for, and
 //   what to play instead where the SoundFont has no such sound (the nearest General MIDI
 //   voice or drum kit); the synthesizer chooses by what the SoundFont loaded has;
-// - leaves out the notes of the channels no part receives.
+// - leaves out the notes of the channels no part receives;
+// - plays the Mega Voices as a voice without them can: with a Mega Voice (the guitars,
+//   basses, strings, brass and choirs of the accompaniment) the velocity of a note is not
+//   its loudness but the way it is played (open, muted, dead, slide ...), and the keys
+//   from C6 are noises (strum, fret, breath). The noises are left out, and the velocity
+//   becomes the loudness the way of playing has (see GetMegaNote).
 // A General MIDI file (no bank messages) and a GS file (after the GS reset) are played
 // as before.
 //
@@ -82,6 +87,22 @@ public:
 	// A message that sets the instrument to its defaults (GM System On / Off, XG System On, GS Reset).
 	static bool IsReset(const MidiMessage& message);
 
+	// The way a note of a Mega Voice is played (by its velocity; "Mega Voice Map" of the
+	// Data List of the CSP-170). Not used yet, only the loudness: for the day the
+	// synthesizer can play them with other sounds (muted guitar, tremolo strings ...).
+	enum Articulation
+	{
+		arNormal, arDead, arMute, arHammer, arSlide, arHarmonics, arSlap, arLegato, arSpiccato,
+		arTremolo, arAttack,
+		arEffect, // falls, scoops, shakes, glissandos, growl: played as a plain note
+		arNoise   // a noise, not a note: not played
+	};
+	static const int FirstMegaNoiseKey = 96; // C6 (as Yamaha counts the octaves): from here noises
+	static bool IsMegaVoice(int voiceNumber); // 0x00MMLLPP
+	// A note of a Mega Voice: the velocity to play it with on a voice that is not a Mega
+	// Voice, and the way it is played. false: not played (a noise), or not a Mega Voice.
+	static bool GetMegaNote(int voiceNumber, int note, int velocity, int& playedVelocity, Articulation& articulation);
+
 	XgMapper() { Reset(); }
 	void Reset();
 
@@ -100,6 +121,7 @@ private:
 		int bankMsb = NotSent;
 		int bankLsb = NotSent;
 		int program = 0;
+		int megaVoice = 0; // the Mega Voice the channel plays (its number), 0: none
 	};
 	Channel m_channels[NumChannels];
 	int m_partMode[NumChannels];    // 0: voice, other: drums

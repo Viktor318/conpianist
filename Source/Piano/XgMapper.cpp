@@ -73,6 +73,136 @@ namespace
 	{
 		return (jmax(0, msb) << 16) | (jmax(0, lsb) << 8) | program;
 	}
+
+	// Mega Voices ("Mega Voice Map" in the Data List of the CSP-170, pages 18-21). A band:
+	// the velocities up to "last" (from the one after the band before) are one way of
+	// playing; such a note is played with a velocity from "low" (at the bottom of the band)
+	// to "high" (at its top). The loudness is a first approximation by the names of the
+	// bands (p, mf, f; a dead or a muted note is soft), to be tuned by ear.
+	struct Band { uint8 last; uint8 low; uint8 high; XgMapper::Articulation articulation; };
+	typedef XgMapper A;
+	#define SOFT(last)   {last, 45, 60, A::arNormal}
+	#define MED(last)    {last, 70, 88, A::arNormal}
+	#define HARD(last)   {last, 95, 112, A::arNormal}
+	#define TAIL_GUITAR  {105, 80, 80, A::arHammer}, {120, 80, 80, A::arSlide}, {127, 80, 80, A::arHarmonics}
+
+	// nylon, steel, solid 2, single coil, finger, finger slap, vintage pick, vintage slap
+	const Band Guitar[] = {SOFT(20), MED(40), HARD(60), {75, 38, 38, A::arDead}, {90, 55, 55, A::arMute}, TAIL_GUITAR};
+	// jazz: two dead bands
+	const Band JazzGuitar[] = {SOFT(20), MED(40), HARD(60), {75, 35, 35, A::arDead}, {90, 42, 42, A::arDead}, TAIL_GUITAR};
+	// clean, solid 1: open soft, open hard, slap
+	const Band CleanGuitar[] = {SOFT(20), HARD(40), {60, 95, 110, A::arSlap}, {75, 38, 38, A::arDead}, {90, 55, 55, A::arMute}, TAIL_GUITAR};
+	const Band SlapAmpGuitar[] = {SOFT(20), MED(30), HARD(40), {50, 95, 95, A::arSlap}, {60, 100, 100, A::arSlap},
+		{67, 35, 35, A::arDead}, {75, 42, 42, A::arDead}, {82, 50, 50, A::arMute}, {90, 60, 60, A::arMute}, TAIL_GUITAR};
+	const Band HiStringGuitar[] = {{89, 50, 85, A::arNormal}, {127, 95, 120, A::arNormal}};
+	const Band TwelveStringGuitar[] = {{71, 50, 70, A::arNormal}, {115, 72, 95, A::arNormal}, {127, 100, 118, A::arNormal}};
+	const Band DriveGuitar[] = {{55, 70, 105, A::arNormal}, {120, 60, 60, A::arMute}, {127, 80, 80, A::arHarmonics}};
+	// steel acoustic, the twin guitars (their first element)
+	const Band PickGuitar[] = {SOFT(20), MED(40), HARD(60), {67, 35, 35, A::arDead}, {75, 42, 42, A::arDead},
+		{83, 50, 50, A::arMute}, {90, 60, 60, A::arMute}, TAIL_GUITAR};
+	const Band PickSlapGuitar[] = {SOFT(20), MED(40), {50, 80, 80, A::arSlap}, {60, 100, 100, A::arSlap},
+		{67, 35, 35, A::arDead}, {75, 42, 42, A::arDead}, {83, 50, 50, A::arMute}, {90, 60, 60, A::arMute}, TAIL_GUITAR};
+	const Band FlamencoGuitar[] = {SOFT(20), {40, 60, 75, A::arNormal}, {60, 75, 90, A::arNormal}, {80, 95, 112, A::arNormal},
+		{90, 55, 55, A::arMute}, {100, 80, 80, A::arHammer}, {110, 80, 80, A::arSlide}, {120, 80, 80, A::arSlide},
+		{127, 0, 0, A::arNoise}}; // (the noise of the key released)
+	const Band SpanishMediumGuitar[] = {SOFT(20), {40, 60, 75, A::arNormal}, {60, 75, 90, A::arNormal},
+		{75, 38, 38, A::arDead}, {90, 55, 55, A::arMute}, TAIL_GUITAR};
+	const Band SpanishHardGuitar[] = {{20, 60, 75, A::arNormal}, {40, 75, 90, A::arNormal}, HARD(60),
+		{75, 38, 38, A::arDead}, {90, 55, 55, A::arMute}, TAIL_GUITAR};
+	// acoustic, electric (its last band is slap), vintage round, vintage flat
+	const Band Bass[] = {{60, 60, 90, A::arNormal}, {80, 95, 115, A::arNormal}, {120, 40, 40, A::arDead}, {127, 85, 85, A::arHarmonics}};
+	const Band PickBass[] = {{40, 70, 100, A::arNormal}, {80, 60, 60, A::arMute}, {120, 40, 40, A::arDead}, {127, 80, 80, A::arHarmonics}};
+	const Band FretlessBass[] = {{80, 60, 105, A::arNormal}, {120, 40, 40, A::arDead}, {127, 80, 80, A::arHarmonics}};
+	const Band Strings[] = {SOFT(20), MED(40), HARD(60), {80, 75, 88, A::arLegato}, {95, 95, 95, A::arSpiccato},
+		{110, 112, 112, A::arSpiccato}, {120, 85, 85, A::arTremolo}, {127, 80, 80, A::arEffect}};
+	// male voice choir: Ooh and Aah, p and mf, each also legato
+	const Band Choir[] = {{15, 55, 55, A::arNormal}, {30, 55, 55, A::arLegato}, {45, 85, 85, A::arNormal}, {60, 85, 85, A::arLegato},
+		{75, 55, 55, A::arNormal}, {90, 55, 55, A::arLegato}, {105, 85, 85, A::arNormal}, {127, 85, 85, A::arLegato}};
+	const Band GospelChoir[] = {{15, 80, 80, A::arNormal}, {30, 80, 80, A::arLegato}, {45, 80, 80, A::arNormal}, {60, 80, 80, A::arLegato},
+		{75, 80, 80, A::arNormal}, {90, 80, 80, A::arLegato}, {105, 80, 80, A::arNormal}, {127, 80, 80, A::arLegato}};
+	const Band Brass[] = {{20, 50, 50, A::arNormal}, {40, 80, 80, A::arNormal}, {60, 105, 105, A::arNormal}, {80, 105, 105, A::arAttack},
+		{90, 85, 85, A::arEffect}, {100, 85, 85, A::arEffect}, {110, 80, 80, A::arEffect}, {120, 100, 100, A::arEffect}, {127, 85, 85, A::arEffect}};
+	const Band Trumpet[] = {{20, 80, 80, A::arNormal}, {40, 100, 100, A::arNormal}, {60, 115, 115, A::arNormal}, {80, 85, 85, A::arLegato},
+		{100, 85, 85, A::arNormal}, {110, 85, 85, A::arEffect}, {120, 85, 85, A::arEffect}, {127, 85, 85, A::arEffect}};
+	const Band TenorSax[] = {{20, 62, 62, A::arNormal}, {40, 80, 80, A::arNormal}, {60, 100, 100, A::arNormal}, {80, 80, 80, A::arLegato},
+		{100, 100, 100, A::arEffect}, {127, 80, 80, A::arEffect}};
+	const Band PopHorns1[] = {{20, 50, 50, A::arNormal}, {40, 64, 64, A::arNormal}, {60, 80, 80, A::arNormal}, {80, 100, 100, A::arAttack},
+		{90, 85, 85, A::arEffect}, {100, 85, 85, A::arEffect}, {110, 80, 80, A::arEffect}, {120, 100, 100, A::arEffect}, {127, 85, 85, A::arEffect}};
+	const Band PopHorns2[] = {{20, 50, 50, A::arNormal}, {40, 64, 64, A::arNormal}, {60, 80, 80, A::arNormal}, {70, 115, 115, A::arNormal},
+		{80, 52, 52, A::arLegato}, {90, 64, 64, A::arLegato}, {100, 80, 80, A::arLegato}, {110, 85, 85, A::arEffect},
+		{120, 85, 85, A::arEffect}, {127, 85, 85, A::arEffect}};
+	// the pop vocals (Haa, Daa, Baa, Hoo, Doo, Shoo, Hee, Bee): p and f, plain and legato, with and without vibrato
+	const Band Vocal[] = {{10, 58, 58, A::arNormal}, {20, 58, 58, A::arLegato}, {30, 58, 58, A::arNormal}, {40, 58, 58, A::arLegato},
+		{50, 98, 98, A::arNormal}, {60, 98, 98, A::arLegato}, {70, 98, 98, A::arNormal}, {80, 98, 98, A::arLegato},
+		{90, 58, 58, A::arNormal}, {100, 58, 58, A::arNormal}, {110, 98, 98, A::arNormal}, {127, 98, 98, A::arNormal}};
+	#undef SOFT
+	#undef MED
+	#undef HARD
+	#undef TAIL_GUITAR
+
+	struct MegaVoice { int lsb; int program; const Band* bands; int numBands; };
+	#define MEGA(lsb, program, bands) {lsb, program, bands, (int)(sizeof(bands) / sizeof(bands[0]))}
+	// (bank MSB 8; the programs from 0, one less than in the Data List)
+	const MegaVoice MegaVoices[] =
+	{
+		MEGA(0, 0, Guitar), MEGA(0, 1, Guitar), MEGA(0, 2, HiStringGuitar), MEGA(1, 2, TwelveStringGuitar),
+		MEGA(0, 3, CleanGuitar), MEGA(1, 3, CleanGuitar), MEGA(2, 3, Guitar), MEGA(3, 3, Guitar), MEGA(4, 3, Guitar),
+		MEGA(5, 3, Guitar), MEGA(6, 3, Guitar), MEGA(7, 3, Guitar), MEGA(8, 3, SlapAmpGuitar),
+		MEGA(0, 4, DriveGuitar), MEGA(0, 5, DriveGuitar), MEGA(0, 6, JazzGuitar),
+		MEGA(0, 16, Bass), MEGA(0, 17, Bass), MEGA(1, 17, Bass), MEGA(2, 17, Bass),
+		MEGA(0, 18, PickBass), MEGA(1, 18, PickBass), MEGA(0, 19, FretlessBass),
+		MEGA(0, 48, Strings), MEGA(1, 48, Strings), MEGA(0, 49, Strings), MEGA(1, 49, Strings),
+		MEGA(0, 51, Choir), MEGA(0, 54, GospelChoir),
+		MEGA(0, 56, Brass), MEGA(1, 56, PopHorns1), MEGA(2, 56, PopHorns2), MEGA(0, 64, Trumpet), MEGA(0, 82, TenorSax),
+		MEGA(0, 100, Vocal), MEGA(0, 101, Vocal), MEGA(0, 102, Vocal), MEGA(0, 103, Vocal), MEGA(0, 105, Vocal),
+		MEGA(0, 106, Vocal), MEGA(0, 107, Vocal), MEGA(0, 110, Vocal), MEGA(0, 115, Vocal), MEGA(0, 120, Vocal), MEGA(0, 125, Vocal),
+		MEGA(1, 1, PickGuitar), MEGA(2, 1, PickSlapGuitar), MEGA(3, 0, FlamencoGuitar), MEGA(4, 0, SpanishMediumGuitar),
+		MEGA(5, 0, SpanishHardGuitar), MEGA(5, 1, PickGuitar), MEGA(6, 1, PickGuitar), MEGA(7, 1, PickGuitar), MEGA(8, 1, PickGuitar),
+	};
+	#undef MEGA
+
+	const MegaVoice* findMegaVoice(int voiceNumber)
+	{
+		if ((voiceNumber >> 16) != 8)
+		{
+			return nullptr;
+		}
+		for (const MegaVoice& voice : MegaVoices)
+		{
+			if (voice.lsb == ((voiceNumber >> 8) & 0x7f) && voice.program == (voiceNumber & 0x7f))
+			{
+				return &voice;
+			}
+		}
+		return nullptr;
+	}
+}
+
+bool XgMapper::IsMegaVoice(int voiceNumber)
+{
+	return findMegaVoice(voiceNumber) != nullptr;
+}
+
+bool XgMapper::GetMegaNote(int voiceNumber, int note, int velocity, int& playedVelocity, Articulation& articulation)
+{
+	const MegaVoice* voice = findMegaVoice(voiceNumber);
+	if (voice == nullptr || note >= FirstMegaNoiseKey)
+	{
+		return false;
+	}
+	int first = 1;
+	for (int i = 0; i < voice->numBands; i++)
+	{
+		const Band& band = voice->bands[i];
+		if (velocity <= band.last)
+		{
+			articulation = band.articulation;
+			playedVelocity = band.last > first ? band.low + (velocity - first) * (band.high - band.low) / (band.last - first) : band.high;
+			return articulation != arNoise;
+		}
+		first = band.last + 1;
+	}
+	return false;
 }
 
 MidiMessage XgMapper::Encode(const Selection& selection)
@@ -375,12 +505,25 @@ void XgMapper::Process(const MidiMessage& message, std::vector<MidiMessage>& out
 	}
 	else if (message.isProgramChange())
 	{
-		m_channels[channel].program = message.getProgramChangeNumber();
+		Channel& state = m_channels[channel];
+		state.program = message.getProgramChangeNumber();
+		const int number = voiceNumber(state.bankMsb, state.bankLsb, state.program);
+		state.megaVoice = !m_gs && IsMegaVoice(number) ? number : 0;
 		out.push_back(Encode(select(channel)));
 	}
 	else if (message.isNoteOn() && !IsChannelPlayed(channel))
 	{
 		// no part receives the channel: its notes are not played
+	}
+	else if (message.isNoteOn() && m_channels[channel].megaVoice != 0 && !IsDrumChannel(channel))
+	{
+		// a Mega Voice: the noises are left out, the velocity becomes the loudness
+		int velocity;
+		Articulation articulation;
+		if (GetMegaNote(m_channels[channel].megaVoice, message.getNoteNumber(), message.getVelocity(), velocity, articulation))
+		{
+			out.push_back(MidiMessage::noteOn(channel + 1, message.getNoteNumber(), (uint8)velocity));
+		}
 	}
 	else
 	{
