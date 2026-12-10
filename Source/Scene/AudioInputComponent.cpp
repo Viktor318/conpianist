@@ -251,7 +251,7 @@ void AudioInputComponent::paint(Graphics& g)
 	}
 
 	g.setColour(Colours::white);
-	g.drawText(TRANS("Latency") + " " + latencyText, controlsX, ContentBottom() - MeterRowHeight * 3 / 2, right - controlsX,
+	g.drawText(TRANS("Latency") + ": " + latencyText, controlsX, ContentBottom() - MeterRowHeight * 3 / 2, right - controlsX,
 		MeterRowHeight, Justification::centredLeft);
 }
 
@@ -334,13 +334,11 @@ void AudioInputComponent::UpdateLatency()
 	StringArray parts;
 	if (audioRecorder.IsSynthSource())
 	{
-		parts.add(TRANS("input: none"));
+		parts.add(TRANS("input none"));
 	}
 	else if (device->getActiveInputChannels().countNumberOfSetBits() > 0)
 	{
-		const int samples = device->getInputLatencyInSamples();
-		parts.add(TRANS("input NUMBER ms").replace("NUMBER", milliseconds(samples)) + " (" +
-			TRANS("NUMBER samples").replace("NUMBER", String(samples)) + ")");
+		parts.add(TRANS("input NUMBER ms").replace("NUMBER", milliseconds(device->getInputLatencyInSamples())));
 	}
 	const int outputSamples = audioRecorder.GetOutputLatencySamples();
 	if (outputSamples >= 0)
