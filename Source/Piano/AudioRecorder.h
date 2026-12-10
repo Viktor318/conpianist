@@ -25,12 +25,17 @@
 #include "Settings.h"
 #include "SoundFontSynth.h"
 
-// The audio input of the program: the device chosen on the Audio tab of the MIDI and Audio Settings (the USB
-// audio interface of the piano), shared by that window and by the audio recording. An
-// ASIO device can be opened once only, so both use this one device manager; the device is
-// open only while somebody uses it (Acquire, Release), so it is not taken from other
-// programs. The levels of the input for the meters, and the recording itself (see
-// AudioCapture). The MIDI connections of the program do not use this device manager.
+// The audio device of the program, the same on every system: the device set up on the
+// Audio tab of the MIDI and Audio Settings, with an output (the built-in synthesizer plays
+// on it) and an input (the sound of the piano for the audio recording, e.g. the USB audio
+// interface of the piano). There is one device manager for both: an ASIO device can be
+// opened once only, and on the iPad the system has one audio device. The output is open
+// while there is a player (the built-in synthesizer is the MIDI Out); the input only while
+// somebody uses it (Acquire, Release: the Audio tab is shown, or audio is recorded), so
+// the device is opened again when the input begins or ends to be used (a short gap in
+// the sound of the synthesizer). The levels of the input for the meters, and the
+// recording itself (see AudioCapture). The MIDI connections of the program do not use
+// this device manager.
 class AudioRecorder : private AudioIODeviceCallback, private SoundFontSynth::Listener
 {
 public:
@@ -50,21 +55,20 @@ public:
 	void Release();
 	bool IsOpen() const;          // a device with an input is open
 	bool HasChosenDevice() const; // a device was chosen on the Audio tab
-	void SaveState();             // the chosen device and its setup, into the settings
+	void SaveState();             // the chosen device and its setup, into the settings (the part that is not open now is kept)
 	// The input latency the driver reports, in samples; the sample rate (0: no device).
 	int GetInputLatencySamples() const;
+	int GetOutputLatencySamples() const; // (-1: the output is not open)
 	double GetSampleRate() const;
 	// The highest level of a channel since this meter asked the last time.
 	float TakePeak(Meter meter, int channel);
 
 	AudioCapture& GetCapture() { return capture; }
 
-	// The audio output of the built-in synthesizer (SoundFontSynth): the default output of
-	// the system, open while there is a player. On the iPad the system has one audio
-	// device for the input and the output, and closing one use of it would stop the
-	// other: there the output is on the device manager of the input, which is opened
-	// again when the input begins or ends to be used (a short gap in the sound). Elsewhere
-	// the output has a device manager of its own (the input may be an ASIO device).
+	// The audio output of the built-in synthesizer (SoundFontSynth): the output of the
+	// device above, open while there is a player. If the chosen output cannot be opened,
+	// the default output of the system is used instead (the choice is kept), so that the
+	// synthesizer is heard; an input is never replaced by another one.
 	void SetOutputPlayer(AudioIODeviceCallback* player); // nullptr: none
 	bool IsOutputOpen() const;
 
@@ -89,9 +93,7 @@ private:
 	AudioCapture capture;
 	int users = 0;
 	AudioIODeviceCallback* outputPlayer = nullptr;
-#if !JUCE_IOS
-	AudioDeviceManager outputManager;
-#endif
+	bool outputIsFallback = false; // the default output is open in the place of the chosen one
 	static const int NumOutputChannels = 2;
 	SoundFontSynth* synthSource = nullptr;
 	std::atomic<bool> synthFeeds{false};    // the synthesizer is the source and somebody uses it
@@ -101,7 +103,8 @@ private:
 	void SynthAudioFormatChanged(double sampleRate, int blockSize) override;
 	void addPeaks(const float* const* channels, int numChannels, int numSamples);
 
-	void openDevice(); // opens the device of the input (again) by what is needed now
+	void openDevice(); // opens the device (again) by what is needed now: input, output
+	String openChosen(bool input, bool output); // by the saved setup; the error, if any
 	std::atomic<float> peaks[NumMeters][NumChannels];
 
 	void audioDeviceIOCallbackWithContext(const float* const* inputChannelData, int numInputChannels,

@@ -50,8 +50,9 @@ AudioInputComponent::AudioInputComponent(Settings& settings, AudioRecorder& audi
 	audioRecorder(audioRecorder),
 	deviceManager(audioRecorder.GetDeviceManager())
 {
-	// input only: up to two channels (the piano sends stereo), no output, no MIDI
-	selector = std::make_unique<AudioDeviceSelectorComponent>(deviceManager, 1, NumMeters, 0, 0,
+	// the output (two channels: the built-in synthesizer plays on it; with its Test button)
+	// and the input (up to two channels: the piano sends stereo); no MIDI
+	selector = std::make_unique<AudioDeviceSelectorComponent>(deviceManager, 1, NumMeters, 2, 2,
 		false, false, true, false);
 	if (GuiHelper::TouchUi())
 	{
@@ -93,7 +94,7 @@ AudioInputComponent::AudioInputComponent(Settings& settings, AudioRecorder& audi
 
 bool AudioInputComponent::ShouldShowSource() const
 {
-	return GuiHelper::TouchUi() && settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
+	return settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
 }
 
 int AudioInputComponent::RowHeight() const
@@ -134,10 +135,38 @@ void AudioInputComponent::UpdateSource()
 	if (synth != synthSource)
 	{
 		synthSource = synth;
-		selector->setEnabled(!recording && !synthSource);
 		UpdateLatency();
 		repaint();
 	}
+	UpdateInputRows();
+}
+
+// With the synthesizer as the source the input is not used: its rows of the device setup
+// are disabled (the output stays: the synthesizer plays on it). The device setup makes its
+// rows again when the device changes, so this is checked again and again. The rows are
+// found by their labels.
+void AudioInputComponent::UpdateInputRows()
+{
+	const String inputLabels[] = {TRANS("Input:"), TRANS("Active input channels:")};
+	std::function<void(Component&)> visit = [&](Component& parent)
+		{
+			for (Component* child : parent.getChildren())
+			{
+				if (Label* label = dynamic_cast<Label*>(child))
+				{
+					if (label->getText() == inputLabels[0] || label->getText() == inputLabels[1])
+					{
+						label->setEnabled(!synthSource);
+						if (Component* row = label->getAttachedComponent())
+						{
+							row->setEnabled(!synthSource);
+						}
+					}
+				}
+				visit(*child);
+			}
+		};
+	visit(*selector);
 }
 
 AudioInputComponent::~AudioInputComponent()
@@ -266,7 +295,7 @@ void AudioInputComponent::timerCallback()
 	if (nowRecording != recording)
 	{
 		recording = nowRecording;
-		selector->setEnabled(!recording && !synthSource);
+		selector->setEnabled(!recording);
 		sourceComboBox.setEnabled(!recording);
 		repaint();
 	}
@@ -290,25 +319,35 @@ void AudioInputComponent::timerCallback()
 	}
 }
 
-// The latency the driver reports for the input (for placing the audio recording beside
-// the MIDI recording).
+// The latency the driver reports: for the input (for placing the audio recording beside
+// the MIDI recording), and for the output (how late the built-in synthesizer is heard).
 void AudioInputComponent::UpdateLatency()
 {
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	const double sampleRate = device != nullptr ? device->getCurrentSampleRate() : 0.0;
+	if (sampleRate <= 0.0)
+	{
+		latencyText = audioRecorder.IsSynthSource() ? TRANS("none (the sound is taken inside the program)") : TRANS("no device is open");
+		return;
+	}
+	auto milliseconds = [sampleRate](int samples) { return String(roundToInt(samples * 1000.0 / sampleRate)); };
+	StringArray parts;
 	if (audioRecorder.IsSynthSource())
 	{
-		latencyText = TRANS("none (the sound is taken inside the program)");
-		return;
+		parts.add(TRANS("input: none"));
 	}
-	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
-	if (device == nullptr || device->getCurrentSampleRate() <= 0.0)
+	else if (device->getActiveInputChannels().countNumberOfSetBits() > 0)
 	{
-		latencyText = TRANS("no device is open");
-		return;
+		const int samples = device->getInputLatencyInSamples();
+		parts.add(TRANS("input NUMBER ms").replace("NUMBER", milliseconds(samples)) + " (" +
+			TRANS("NUMBER samples").replace("NUMBER", String(samples)) + ")");
 	}
-	const int samples = device->getInputLatencyInSamples();
-	const int ms = roundToInt(samples * 1000.0 / device->getCurrentSampleRate());
-	latencyText = TRANS("input NUMBER ms").replace("NUMBER", String(ms)) + " (" +
-		TRANS("NUMBER samples").replace("NUMBER", String(samples)) + ")";
+	const int outputSamples = audioRecorder.GetOutputLatencySamples();
+	if (outputSamples >= 0)
+	{
+		parts.add(TRANS("output NUMBER ms").replace("NUMBER", milliseconds(outputSamples)));
+	}
+	latencyText = parts.isEmpty() ? TRANS("no device is open") : parts.joinIntoString(", ");
 }
 
 // The device types and their input devices, in the log (which driver sees the piano).
@@ -318,8 +357,10 @@ void AudioInputComponent::LogDeviceTypes()
 	{
 		type->scanForDevices();
 		const StringArray names = type->getDeviceNames(true);
-		Logger::writeToLog("Audio input: " + type->getTypeName() + ": " +
-			(names.isEmpty() ? String("(no input devices)") : names.joinIntoString(", ")));
+		const StringArray outputs = type->getDeviceNames(false);
+		Logger::writeToLog("Audio devices: " + type->getTypeName() + ": inputs: " +
+			(names.isEmpty() ? String("(none)") : names.joinIntoString(", ")) + "; outputs: " +
+			(outputs.isEmpty() ? String("(none)") : outputs.joinIntoString(", ")));
 	}
 }
 
@@ -333,9 +374,11 @@ void AudioInputComponent::LogCurrentDevice()
 	}
 	const double sampleRate = device->getCurrentSampleRate();
 	const int latency = device->getInputLatencyInSamples();
-	Logger::writeToLog("Audio input: " + device->getTypeName() + ", " + device->getName() +
+	Logger::writeToLog("Audio device: " + device->getTypeName() + ", " + device->getName() +
 		", " + String(device->getActiveInputChannels().countNumberOfSetBits()) + " input channels, " +
+		String(device->getActiveOutputChannels().countNumberOfSetBits()) + " output channels, " +
 		String(sampleRate, 0) + " Hz, buffer " + String(device->getCurrentBufferSizeSamples()) +
 		" samples, input latency " + String(latency) + " samples (" +
-		String(sampleRate > 0.0 ? latency * 1000.0 / sampleRate : 0.0, 1) + " ms)");
+		String(sampleRate > 0.0 ? latency * 1000.0 / sampleRate : 0.0, 1) + " ms), output latency " +
+		String(device->getOutputLatencyInSamples()) + " samples");
 }

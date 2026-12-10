@@ -25,11 +25,13 @@
 #include "AudioRecorder.h"
 
 // The Audio tab of the MIDI and Audio Settings window (Main menu, Tools; see
-// MidiAudioSettings): the audio input the sound of the piano comes from (the USB audio
-// interface of the piano), for the audio recording. The device setup
-// of JUCE (device type, device, input channels, sample rate, buffer size), the level of
-// the left and right input and the input latency the driver reports. The device belongs
-// to the audio recorder (see AudioRecorder): the tab uses it while it is shown, and
+// MidiAudioSettings): the audio device of the program, the same on every system. The
+// source of the audio recording (the audio device, or the built-in synthesizer), then the
+// device setup of JUCE: device type, output (the built-in synthesizer plays on it; with a
+// Test button), input (the sound of the piano comes from it for the audio recording, e.g.
+// the USB audio interface of the piano), channels, sample rate, buffer size; the level of
+// the left and right input, and the latencies the driver reports. The device belongs to
+// the audio recorder (see AudioRecorder): the tab uses its input while it is shown, and
 // its setup is saved in the settings.
 class AudioInputComponent : public Component,
 	private ChangeListener,
@@ -62,7 +64,7 @@ private:
 	String latencyText;
 	// The source of the recording, above the device setup: the audio device, or the
 	// built-in synthesizer (see AudioRecorder::SetSynthSource). The row is there only
-	// while the built-in synthesizer is the MIDI Out (iPad).
+	// while the built-in synthesizer is the MIDI Out.
 	Label sourceLabel;
 	ComboBox sourceComboBox;
 	bool sourceShown = false;
@@ -77,6 +79,7 @@ private:
 	int OkArea() const;        // the height of the OK button with its space
 	int ContentBottom() const; // where the device setup, the levels and the latency end
 	void UpdateSource();
+	void UpdateInputRows();
 
 	void changeListenerCallback(ChangeBroadcaster* source) override;
 	void timerCallback() override;

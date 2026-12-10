@@ -45,31 +45,92 @@ AudioRecorder::~AudioRecorder()
 	}
 }
 
-// Opens the device of the input by what is needed now. On the iPad it is the device of
-// the output of the built-in synthesizer too (see SetOutputPlayer).
+// Opens the device by what is needed now: the input while somebody uses it (not with the
+// synthesizer as the source), the output while there is a player.
 void AudioRecorder::openDevice()
 {
-	const bool input = users > 0 && synthSource == nullptr; // (the synthesizer as the source needs no input)
-#if JUCE_IOS
+	const bool input = users > 0 && synthSource == nullptr;
 	const bool output = outputPlayer != nullptr;
-#else
-	const bool output = false;
-#endif
+	outputIsFallback = false;
 	if (!input && !output)
 	{
 		deviceManager.closeAudioDevice();
 		return;
 	}
-	// the device chosen the last time, and no other one if it is not available; without a
-	// chosen device the default input of the system. Without an input the saved setup is
-	// not used: it would open the input too.
-	std::unique_ptr<XmlElement> state = input ? parseXML(settings.audioState) : nullptr;
-	const String error = deviceManager.initialise(input ? (int)NumChannels : 0,
-		output ? (int)NumOutputChannels : 0, state.get(), !input);
+	String error = openChosen(input, output);
+	if (error.isNotEmpty() && input && output)
+	{
+		// (e.g. the piano is switched off: the synthesizer must go on playing)
+		Logger::writeToLog("Audio device: " + error.replace("\n", " ") + " - opened without the input");
+		error = openChosen(false, true);
+	}
+	if (error.isNotEmpty() && output)
+	{
+		Logger::writeToLog("Audio output: " + error.replace("\n", " ") + " - the default output is used");
+		error = deviceManager.initialise(0, NumOutputChannels, nullptr, true);
+		outputIsFallback = error.isEmpty();
+	}
 	if (error.isNotEmpty())
 	{
-		Logger::writeToLog(String(input ? "Audio input: " : "Audio output: ") + error);
+		Logger::writeToLog(String(input ? "Audio input: " : "Audio output: ") + error.replace("\n", " "));
 	}
+}
+
+// The device chosen the last time, and no other one if it is not available; without a
+// chosen device the default one of the system. Of the saved setup only the part that is
+// needed is opened; a setup saved before the output could be chosen has no output: the
+// default output of its device type is taken.
+String AudioRecorder::openChosen(bool input, bool output)
+{
+	std::unique_ptr<XmlElement> state = parseXML(settings.audioState);
+	if (state == nullptr)
+	{
+		return deviceManager.initialise(input ? (int)NumChannels : 0, output ? (int)NumOutputChannels : 0, nullptr, true);
+	}
+	auto noChannels = [&state](const char* attribute)
+		{
+			BigInteger channels;
+			channels.parseString(state->getStringAttribute(attribute, "11"), 2);
+			return channels.isZero();
+		};
+	const bool oneDevice = state->getStringAttribute("audioDeviceName").isNotEmpty(); // (e.g. ASIO)
+	if (!input)
+	{
+		state->removeAttribute("audioInputDeviceName");
+		state->setAttribute("audioDeviceInChans", "0");
+	}
+	else if (noChannels("audioDeviceInChans"))
+	{
+		state->removeAttribute("audioDeviceInChans"); // (the default channels)
+	}
+	if (!output)
+	{
+		state->removeAttribute("audioOutputDeviceName");
+		state->setAttribute("audioDeviceOutChans", "0");
+	}
+	else
+	{
+		if (noChannels("audioDeviceOutChans"))
+		{
+			state->removeAttribute("audioDeviceOutChans");
+		}
+		if (!oneDevice && state->getStringAttribute("audioOutputDeviceName").isEmpty())
+		{
+			for (AudioIODeviceType* type : deviceManager.getAvailableDeviceTypes())
+			{
+				if (type->getTypeName() == state->getStringAttribute("deviceType"))
+				{
+					type->scanForDevices();
+					const StringArray names = type->getDeviceNames(false);
+					if (!names.isEmpty())
+					{
+						state->setAttribute("audioOutputDeviceName", names[jlimit(0, names.size() - 1, type->getDefaultDeviceIndex(false))]);
+					}
+				}
+			}
+		}
+	}
+	return deviceManager.initialise(input ? (int)NumChannels : 0, output ? (int)NumOutputChannels : 0, state.get(), false);
 }
 
 void AudioRecorder::SetOutputPlayer(AudioIODeviceCallback* player)
@@ -78,7 +139,6 @@ void AudioRecorder::SetOutputPlayer(AudioIODeviceCallback* player)
 	{
 		return;
 	}
-#if JUCE_IOS
 	if (outputPlayer != nullptr)
 	{
 		deviceManager.removeAudioCallback(outputPlayer);
@@ -89,33 +149,14 @@ void AudioRecorder::SetOutputPlayer(AudioIODeviceCallback* player)
 	{
 		deviceManager.addAudioCallback(outputPlayer);
 	}
-#else
-	if (outputPlayer != nullptr)
-	{
-		outputManager.removeAudioCallback(outputPlayer);
-		outputManager.closeAudioDevice();
-	}
-	outputPlayer = player;
-	if (outputPlayer != nullptr)
-	{
-		const String error = outputManager.initialise(0, NumOutputChannels, nullptr, true);
-		if (error.isNotEmpty())
-		{
-			Logger::writeToLog("Audio output: " + error);
-		}
-		outputManager.addAudioCallback(outputPlayer);
-	}
-#endif
-	Logger::writeToLog(String("Audio output: ") + (outputPlayer == nullptr ? "closed" : IsOutputOpen() ? "open" : "not available"));
+	Logger::writeToLog(String("Audio output: ") + (outputPlayer == nullptr ? "closed" : !IsOutputOpen() ? "not available" :
+		"open, " + deviceManager.getCurrentAudioDevice()->getTypeName() + ", " + deviceManager.getCurrentAudioDevice()->getName() +
+		(outputIsFallback ? " (the default output, the chosen one is not available)" : "")));
 }
 
 AudioIODevice* AudioRecorder::getOutputDevice() const
 {
-#if JUCE_IOS
 	return deviceManager.getCurrentAudioDevice();
-#else
-	return outputManager.getCurrentAudioDevice();
-#endif
 }
 
 bool AudioRecorder::IsOutputOpen() const
@@ -193,7 +234,7 @@ void AudioRecorder::Release()
 	synthFeeds = false;
 	SaveState();
 	users = 0;
-	openDevice(); // closed (on the iPad it stays open for the output, without the input)
+	openDevice(); // closed (it stays open for the output, without the input, while there is a player)
 	Logger::writeToLog("Audio input: closed");
 	for (auto& meter : peaks)
 	{
@@ -220,20 +261,47 @@ bool AudioRecorder::HasChosenDevice() const
 	return synthSource != nullptr || settings.audioState.isNotEmpty();
 }
 
-// The chosen device and setup, kept in the settings (saved when the program exits).
+// The chosen device and setup, kept in the settings (saved when the program exits). The
+// device may be open with a part of the setup only (the output alone while nothing is
+// recorded, the input alone without the built-in synthesizer): the other part is kept as
+// it was chosen. Nothing is saved while the chosen device could not be opened.
 void AudioRecorder::SaveState()
 {
-	// (the chosen device could not be opened: the choice is kept; so it is when the device
-	// is open without its input, for the output of the built-in synthesizer on the iPad)
 	AudioIODevice* current = deviceManager.getCurrentAudioDevice();
-	if (current == nullptr || current->getActiveInputChannels().countNumberOfSetBits() == 0)
+	if (current == nullptr || outputIsFallback)
 	{
 		return;
 	}
-	if (std::unique_ptr<XmlElement> state = deviceManager.createStateXml())
+	std::unique_ptr<XmlElement> state = deviceManager.createStateXml();
+	if (state == nullptr)
 	{
-		settings.audioState = state->toString(XmlElement::TextFormat().singleLine().withoutHeader());
+		return; // (the default device was opened, nothing was chosen)
 	}
+	const bool inputOpen = current->getActiveInputChannels().countNumberOfSetBits() > 0;
+	const bool outputOpen = current->getActiveOutputChannels().countNumberOfSetBits() > 0;
+	std::unique_ptr<XmlElement> old = parseXML(settings.audioState);
+	const bool sameType = old != nullptr && old->getStringAttribute("deviceType") == state->getStringAttribute("deviceType");
+	auto keep = [&](bool open, const char* nameAttribute, const char* channelsAttribute)
+		{
+			if (open)
+			{
+				return;
+			}
+			for (const char* attribute : {nameAttribute, channelsAttribute})
+			{
+				if (sameType && old->hasAttribute(attribute))
+				{
+					state->setAttribute(attribute, old->getStringAttribute(attribute));
+				}
+				else
+				{
+					state->removeAttribute(attribute); // (the default of the device type, when it is opened)
+				}
+			}
+		};
+	keep(inputOpen, "audioInputDeviceName", "audioDeviceInChans");
+	keep(outputOpen, "audioOutputDeviceName", "audioDeviceOutChans");
+	settings.audioState = state->toString(XmlElement::TextFormat().singleLine().withoutHeader());
 }
 
 int AudioRecorder::GetInputLatencySamples() const
@@ -244,6 +312,12 @@ int AudioRecorder::GetInputLatencySamples() const
 	}
 	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
 	return device != nullptr ? device->getInputLatencyInSamples() : 0;
+}
+
+int AudioRecorder::GetOutputLatencySamples() const
+{
+	AudioIODevice* device = getOutputDevice();
+	return IsOutputOpen() && device != nullptr ? device->getOutputLatencyInSamples() : -1;
 }
 
 double AudioRecorder::GetSampleRate() const
@@ -268,8 +342,8 @@ void AudioRecorder::audioDeviceIOCallbackWithContext(const float* const* inputCh
 		addPeaks(inputChannelData, numInputChannels, numSamples);
 		capture.Feed(inputChannelData, numInputChannels, numSamples, Time::getMillisecondCounterHiRes());
 	}
-	// nothing is played here (the device may have outputs, e.g. an ASIO driver, or the
-	// output of the built-in synthesizer on the iPad, which is added by its own callback)
+	// nothing is played here (the output of the built-in synthesizer is added by its own
+	// callback)
 	for (int ch = 0; ch < numOutputChannels; ch++)
 	{
 		if (outputChannelData[ch] != nullptr)
