@@ -262,14 +262,14 @@ public:
 	bool LoadSong(const File& file);
 	// Songs can be played and mixed: a piano is connected or a MIDI device is used
 	bool IsReady() const { return m_connected || IsMidiDevicePlayback(); }
-	// The MIDI device (MIDI Out): messages to it, and messages from MIDI In 2, which are
+	// The MIDI device (MIDI Out): messages to it, and messages from MIDI In, which are
 	// played through to the MIDI device in psMidiDevice mode.
 	std::function<void(const MidiMessage&)> sendToMidiDevice;
 	// A message for the built-in synthesizer only (nothing is sent if the MIDI device is
 	// another one): the XG setup of the songs, see LocalSongPlayer::sendSetupSysEx.
 	std::function<void(const MidiMessage&)> sendToBuiltInSynth;
 	void IncomingMidiDeviceMessage(const MidiMessage& message);
-	// Live Play: notes and controllers played on the virtual keyboard or on MIDI In 2 are
+	// Live Play: notes and controllers played on the virtual keyboard or on MIDI In are
 	// sent on every Live Play channel (bit 0 = MIDI channel 1), to the piano or, with
 	// playback via the MIDI device, to MIDI Out. The channel of the message is ignored.
 	void SetLiveChannels(int channelMask);
@@ -472,7 +472,7 @@ public:
 	// true if the beats of the metronome or of a playing song are known now
 	bool HasBeats() const;
 	// Releases every note and the sustain pedal still held by Live Play, at once (not
-	// through the queue): on application exit the note-offs from MIDI In 2 or the
+	// through the queue): on application exit the note-offs from MIDI In or the
 	// virtual keyboard would never arrive, and the notes would sound on.
 	void ReleaseLive();
 	// Live Play on the piano's own keyboard parts (the piano's second MIDI port, channel 1:

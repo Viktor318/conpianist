@@ -46,7 +46,7 @@ private:
 };
 
 // The base of the tool windows (Recording, Accompaniment, OTS, Balance, Accompaniment
-// mixer, Piano Room, Song Selector, Audio Interface): not modal, they stay open above
+// mixer, Piano Room, Song Selector, MIDI and Audio Settings): not modal, they stay open above
 // the main window while the program is used.
 // On the computer they are windows of their own, on top of the main window. On the iPad
 // they are shown inside the main window (Embedded): windows of their own cannot be

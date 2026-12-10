@@ -89,11 +89,11 @@ public:
 	String pianoIp = "192.168.0.79";
 	// The piano's MIDI port (USB); empty: found automatically by its name ("CSP-...").
 	String midiPort;
-	// (iPad, MIDI In: a MIDI keyboard was chosen instead of the piano; the program does
-	// not connect to the piano then, over the network either)
-	static constexpr const char* NoPianoPort = "<none>";
-	bool NoPiano() const { return midiPort == NoPianoPort; }
-	void ApplyTouchMidiDefaults(); // (after loading, and after the MIDI settings were changed)
+	// The MIDI settings as they are since 5.3, the same on every system (after loading):
+	// there is always a MIDI Out (the built-in synthesizer if none is set), the ports of a
+	// piano are not a MIDI In or a MIDI Out, and the marks of the earlier iPad settings (a
+	// keyboard instead of the piano, the automatic keyboard input) are cleared.
+	void ApplyMidiDefaults();
 	// How the piano is reached: over USB, and over the network if USB is not available
 	// (the default; on the iPad only USB, as the network is too slow there), only over USB,
 	// or only over the network (e.g. while the Smart Pianist uses the piano's USB).
@@ -127,9 +127,9 @@ public:
 	// true if a window of this size at this (saved) position can be reached on a screen
 	static bool IsWindowPosUsable(Point<int> pos, int width);
 	bool keyboardVisible = false;
-	// Live Play channels (virtual keyboard, MIDI In 2): bit 0 = MIDI channel 1 etc.
+	// Live Play channels (virtual keyboard, MIDI In): bit 0 = MIDI channel 1 etc.
 	int keyboardChannels = 1;
-	// Live Play (virtual keyboard, MIDI In 2) on the piano's own keyboard parts (Voice tab,
+	// Live Play (virtual keyboard, MIDI In) on the piano's own keyboard parts (Voice tab,
 	// the piano's second MIDI port) instead of the Mixer channels, when possible
 	bool livePlayOnPiano = true;
 	bool IsKeyboardChannel(int channel) const { return channel >= 1 && channel <= 16 && (keyboardChannels & (1 << (channel - 1))) != 0; }
@@ -160,8 +160,8 @@ public:
 	bool rtpLogging = false;
 	String language; // UI language: "en", "hu" or empty (use the system language)
 	String lastSong; // full path of the last loaded song, reloaded at start with USB playback
-	String midiIn2;  // secondary MIDI input, played through to MIDI Out in MIDI device mode
-	String midiOut;  // MIDI device used when the piano is not available (or chosen)
+	String midiIn2;  // MIDI In (a MIDI keyboard beside or instead of the piano; "MidiIn2" in the file); empty: none
+	String midiOut;  // MIDI Out: used when the piano is not available (or chosen); never empty after loading
 	                 // (or the built-in synthesizer, or the port of the program: see MidiDeviceConnector)
 	// The SoundFont of the built-in synthesizer: the name of a file in the SoundFonts folder
 	// of the data folder; empty: the one that comes with the program.
@@ -222,7 +222,7 @@ public:
 	// (negative); false if no key is chosen.
 	bool GetKeySignature(int& sharps) const;
 	bool recorderQuantizeEnds = false;
-	// the audio input chosen in the Audio Interface window (the device setup of JUCE, as XML;
+	// the audio input chosen on the Audio tab of the MIDI and Audio Settings (the device setup of JUCE, as XML;
 	// empty: not chosen yet, the default input of the system)
 	String audioState;
 

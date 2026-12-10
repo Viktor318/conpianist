@@ -286,7 +286,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
 
     midiDevicePlaybackButton.reset (new ToggleButton ("MIDI Device Playback Button"));
     addAndMakeVisible (midiDevicePlaybackButton.get());
-    midiDevicePlaybackButton->setTooltip (TRANS("ConPianist's own player plays the song on the MIDI device (MIDI Out in the Connection Settings). Stream Lights and Guide do not work here."));
+    midiDevicePlaybackButton->setTooltip (TRANS("ConPianist's own player plays the song on the MIDI Out of the MIDI and Audio Settings (the built-in synthesizer, or another program or device). Stream Lights and Guide do not work here."));
     midiDevicePlaybackButton->setButtonText (TRANS("Own player on MIDI device"));
     midiDevicePlaybackButton->setRadioGroupId (1);
     midiDevicePlaybackButton->addListener (this);
@@ -295,21 +295,21 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     //[UserPreSize]
     livePlayLabel.reset (new Label ("Live Play Label", TRANS("Live Play")));
     addAndMakeVisible (livePlayLabel.get());
-    livePlayLabel->setTooltip (TRANS("Where the virtual keyboard and MIDI In 2 sound (the piano's own keys are not affected: they always play the piano's voices set on the Voice tab)"));
+    livePlayLabel->setTooltip (TRANS("Where the virtual keyboard and MIDI In sound (the piano's own keys are not affected: they always play the piano's voices set on the Voice tab)"));
     livePlayLabel->setFont (Font (15.00f, Font::plain).withTypefaceStyle ("Regular"));
     livePlayLabel->setJustificationType (Justification::centredLeft);
     livePlayLabel->setEditable (false, false, false);
 
     livePianoButton.reset (new ToggleButton ("Live Piano Button"));
     addAndMakeVisible (livePianoButton.get());
-    livePianoButton->setTooltip (TRANS("The virtual keyboard and MIDI In 2 sound with the piano's own voices (Voice tab settings); needs the USB connection"));
+    livePianoButton->setTooltip (TRANS("The virtual keyboard and MIDI In sound with the piano's own voices (Voice tab settings); needs the USB connection"));
     livePianoButton->setButtonText (TRANS("Piano (Voice tab)"));
     livePianoButton->setRadioGroupId (2);
     livePianoButton->addListener (this);
 
     liveMixerButton.reset (new ToggleButton ("Live Mixer Button"));
     addAndMakeVisible (liveMixerButton.get());
-    liveMixerButton->setTooltip (TRANS("The virtual keyboard and MIDI In 2 sound on the Mixer channels chosen for Live Play"));
+    liveMixerButton->setTooltip (TRANS("The virtual keyboard and MIDI In sound on the Mixer channels chosen for Live Play"));
     liveMixerButton->setButtonText (TRANS("Mixer channels"));
     liveMixerButton->setRadioGroupId (2);
     liveMixerButton->addListener (this);
@@ -330,7 +330,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     if (GuiHelper::TouchUi())
     {
         // iPad: the tooltips and the text that tell how something is done, for a finger
-        // (they replace the texts set above; there is no MIDI In 2 there)
+        // (they replace the texts set above)
         rewindButton->setTooltip(TRANS("One touch: back by a beat; two quick touches: to the beginning of the measure; hold for 1 s: to the beginning of the song"));
         forwardButton->setTooltip(TRANS("One touch: forward by a beat; two quick touches: to the next measure; hold for 1 s: to the last measure"));
         loopButton->setTooltip(TRANS("Repeat selected fragment (touch twice to select)"));
@@ -347,10 +347,6 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
             button->getProperties().set("push", true);   // (see LookAndFeel::drawToggleButton)
             button->getProperties().set("toggle", true); // orange when on, like the Part buttons
         }
-        midiDevicePlaybackButton->setTooltip(TRANS("ConPianist's own player plays the song on the MIDI Out of the Connection Settings (the built-in synthesizer, or another app or device). Stream Lights and Guide do not work here."));
-        livePlayLabel->setTooltip(TRANS("Where the virtual keyboard sounds (the piano's own keys are not affected: they always play the piano's voices set on the Voice tab)"));
-        livePianoButton->setTooltip(TRANS("The virtual keyboard sounds with the piano's own voices (Voice tab settings); needs the USB connection"));
-        liveMixerButton->setTooltip(TRANS("The virtual keyboard sounds on the Mixer channels chosen for Live Play"));
     }
     speedTitleLabel.setText(TRANS("Speed"), NotificationType::dontSendNotification);
     speedTitleLabel.setFont(Font(15.00f, Font::plain));
@@ -406,7 +402,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     tempoLabel->addMouseListener(this, false);
     tempoSlider->addMouseListener(this, false);
     // not the transposition of the piano's own keys (Piano Room)
-    const String transposeTip = TRANS("Transposes the song and Live Play (virtual keyboard, MIDI In 2). The piano's own keys are transposed in Piano Room.");
+    const String transposeTip = TRANS("Transposes the song and Live Play (virtual keyboard, MIDI In). The piano's own keys are transposed in Piano Room.");
     transposeTitleLabel->setTooltip(transposeTip);
     transposeLabel->setTooltip(transposeTip);
     transposeSlider->setTooltip(transposeTip);
@@ -1409,7 +1405,7 @@ BEGIN_JUCER_METADATA
                 state="0"/>
   <TOGGLEBUTTON name="MIDI Device Playback Button" id="4c9a7e21b6d05f38" memberName="midiDevicePlaybackButton"
                 virtualName="" explicitFocusOrder="0" pos="10 254 268 24" posRelativeY="c7b94b60aa96c6e2"
-                tooltip="ConPianist's own player plays the song on the MIDI device (MIDI Out in the Connection Settings). Stream Lights and Guide do not work here."
+                tooltip="ConPianist's own player plays the song on the MIDI Out of the MIDI and Audio Settings (the built-in synthesizer, or another program or device). Stream Lights and Guide do not work here."
                 buttonText="Own player on MIDI device" connectedEdges="0" needsCallback="1"
                 radioGroupId="1" state="0"/>
 </JUCER_COMPONENT>

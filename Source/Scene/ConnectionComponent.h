@@ -58,29 +58,32 @@ public:
 
 private:
     //[UserVariables]   -- You can add your own custom variables in this section.
+	// Connection Settings (Main menu): how the piano is reached, the same on every system:
+	// the IP address, the connection mode and the MIDI port of the piano. (The MIDI In, the
+	// MIDI Out and the SoundFont are in the MIDI and Audio Settings, see MidiAudioSettings.)
 	Settings& settings;
 	// how the piano is reached (USB, network), below the IP address
 	std::unique_ptr<Label> connectionLabel;
 	std::unique_ptr<ComboBox> connectionComboBox;
 	void updateEnabledFields();
-	// MIDI device ports (independent of the piano's port)
-	std::unique_ptr<Label> midiIn2Label;
-	std::unique_ptr<ComboBox> midiIn2ComboBox;
-	std::unique_ptr<Label> midiOutLabel;
-	std::unique_ptr<ComboBox> midiOutComboBox;
-	static void fillPorts(ComboBox& comboBox, const StringArray& ports, const String& selected);
-	// The outputs of the MIDI Out list by the names they are saved by (item id - 2): the
-	// built-in synthesizer and the port of the program are shown by other names.
-	StringArray midiOutNames;
-	void fillMidiOut();
-	// iPad: the SoundFont of the built-in synthesizer (item 1: the one of the program,
-	// then the files of the SoundFonts folder)
-	std::unique_ptr<Label> soundFontLabel;
-	std::unique_ptr<ComboBox> soundFontComboBox;
-	void fillSoundFonts();
-	// iPad: one MIDI In (in the place of the port of the piano): "(automatic)", the port
-	// of the piano, or a MIDI keyboard used instead of the piano (see Settings::NoPiano)
-	void fillTouchMidiIn();
+	// The ports of the port list by their names (item id - 2; item 1 is "(automatic)"):
+	// only the ports the piano can be controlled through (MidiDeviceConnector::
+	// GetPianoPorts), and the port that is set even if it is not there now.
+	StringArray portNames;
+	StringArray availablePorts; // as they were when the list was filled
+	void fillPorts(const String& selected);
+	String selectedPort() const; // "" for "(automatic)"
+	// Below the list, with "(automatic)": the port the program has found. The window
+	// follows the ports while it is open (the piano is switched on, the cable is plugged in).
+	Label chosenPortLabel;
+	Label chosenPortValue;
+	void updateChosenPort();
+	struct PortTimer : public Timer
+	{
+		std::function<void()> onTimer;
+		void timerCallback() override { if (onTimer) onTimer(); }
+	};
+	PortTimer portTimer;
 	// The one button of the window: saves and closes, like the close button of the window.
 	TextButton okButton;
 	static const int OkWidth = 100;

@@ -25,7 +25,7 @@
 #include "Settings.h"
 #include "SoundFontSynth.h"
 
-// The audio input of the program: the device chosen in the Audio Interface window (the USB
+// The audio input of the program: the device chosen on the Audio tab of the MIDI and Audio Settings (the USB
 // audio interface of the piano), shared by that window and by the audio recording. An
 // ASIO device can be opened once only, so both use this one device manager; the device is
 // open only while somebody uses it (Acquire, Release), so it is not taken from other
@@ -49,7 +49,7 @@ public:
 	void Acquire();
 	void Release();
 	bool IsOpen() const;          // a device with an input is open
-	bool HasChosenDevice() const; // a device was chosen in the Audio Interface window
+	bool HasChosenDevice() const; // a device was chosen on the Audio tab
 	void SaveState();             // the chosen device and its setup, into the settings
 	// The input latency the driver reports, in samples; the sample rate (0: no device).
 	int GetInputLatencySamples() const;

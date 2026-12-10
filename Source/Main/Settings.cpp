@@ -229,7 +229,7 @@ void Settings::Load()
 	midiOut = prop.getValue("MidiOut", midiOut);
 	soundFont = prop.getValue("SoundFont", soundFont);
 	audioSource = prop.getValue("AudioSource", audioSource);
-	ApplyTouchMidiDefaults();
+	ApplyMidiDefaults();
 
 	playbackSource = prop.getValue("PlaybackSource", playbackSource);
 	recorderAutomatic = prop.getBoolValue("Recorder.Automatic", recorderAutomatic);
@@ -343,32 +343,21 @@ File Settings::GetDataDirectory() const
 #endif
 }
 
-// iPad: there is always a MIDI Out (the built-in synthesizer if none is set), and one
-// MIDI In stands for the port of the piano and for the keyboard input (MIDI In 2): with
-// the automatic port of the piano every other input is a keyboard; with a chosen port of
-// the piano there is no keyboard input; with a chosen keyboard there is no piano.
-void Settings::ApplyTouchMidiDefaults()
+// See the header. "<none>" was the port of the piano when a keyboard was chosen instead
+// of it on the iPad (5.3 test builds).
+void Settings::ApplyMidiDefaults()
 {
-	if (!GuiHelper::TouchUi())
+	if (midiPort == "<none>" || MidiDeviceConnector::IsSecondPianoPort(midiPort))
 	{
-		return;
+		midiPort = String(); // automatic
 	}
-	if (midiOut.isEmpty())
+	if (midiIn2 == MidiDeviceConnector::AutoInput || MidiDeviceConnector::IsPianoPort(midiIn2))
+	{
+		midiIn2 = String(); // none
+	}
+	if (midiOut.isEmpty() || MidiDeviceConnector::IsPianoPort(midiOut))
 	{
 		midiOut = MidiDeviceConnector::BuiltInSynthOutput;
-	}
-	if (NoPiano())
-	{
-		if (midiIn2.isEmpty() || midiIn2 == MidiDeviceConnector::AutoInput)
-		{
-			// (a keyboard was chosen but its name is not there: automatic)
-			midiPort = String();
-			midiIn2 = MidiDeviceConnector::AutoInput;
-		}
-	}
-	else
-	{
-		midiIn2 = midiPort.isEmpty() ? String(MidiDeviceConnector::AutoInput) : String();
 	}
 }
 

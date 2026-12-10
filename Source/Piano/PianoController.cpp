@@ -2199,7 +2199,7 @@ void PianoController::ApplyPlaybackSource(PlaybackSource source)
 	{
 		// The Live Play notes and pedal are released on the old output (even if the
 		// channels stay the same, the output may change), and the output is switched, in
-		// one step: a note played meanwhile (MIDI In 2) is not started on the old output
+		// one step: a note played meanwhile (MIDI In) is not started on the old output
 		// and released on the new one. The pedal held down is sent again when the switch
 		// is complete (ResumeLivePedal).
 		const ScopedLock lock(m_liveLock);
@@ -2245,7 +2245,7 @@ void PianoController::SendMidiMessage(const MidiMessage& message)
 	}
 }
 
-// Messages from MIDI In 2: played like the virtual keyboard (Live Play), and their
+// Messages from MIDI In: played like the virtual keyboard (Live Play), and their
 // notes are shown on the virtual keyboard.
 void PianoController::IncomingMidiDeviceMessage(const MidiMessage& message)
 {

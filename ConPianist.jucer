@@ -215,6 +215,10 @@
               file="Source/Scene/AudioInputComponent.cpp"/>
         <FILE id="Ai7RnZ" name="AudioInputComponent.h" compile="0" resource="0"
               file="Source/Scene/AudioInputComponent.h"/>
+        <FILE id="Ma4StC" name="MidiAudioSettings.cpp" compile="1" resource="0"
+              file="Source/Scene/MidiAudioSettings.cpp"/>
+        <FILE id="Ma8StH" name="MidiAudioSettings.h" compile="0" resource="0"
+              file="Source/Scene/MidiAudioSettings.h"/>
         <FILE id="GI08vR" name="ConnectionComponent.cpp" compile="1" resource="0"
               file="Source/Scene/ConnectionComponent.cpp"/>
         <FILE id="mJFYJm" name="ConnectionComponent.h" compile="0" resource="0"

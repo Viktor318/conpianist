@@ -24,11 +24,12 @@
 #include "GuiHelper.h"
 #include "AudioRecorder.h"
 
-// Audio Interface window (Main menu, Tools): the audio input the sound of the piano comes
-// from (the USB audio interface of the piano), for the audio recording. The device setup
+// The Audio tab of the MIDI and Audio Settings window (Main menu, Tools; see
+// MidiAudioSettings): the audio input the sound of the piano comes from (the USB audio
+// interface of the piano), for the audio recording. The device setup
 // of JUCE (device type, device, input channels, sample rate, buffer size), the level of
 // the left and right input and the input latency the driver reports. The device belongs
-// to the audio recorder (see AudioRecorder): the window uses it while it is shown, and
+// to the audio recorder (see AudioRecorder): the tab uses it while it is shown, and
 // its setup is saved in the settings.
 class AudioInputComponent : public Component,
 	private ChangeListener,
@@ -38,7 +39,7 @@ public:
 	AudioInputComponent(Settings& settings, AudioRecorder& audioRecorder);
 	~AudioInputComponent() override;
 
-	// Uses the chosen device (the window is shown) or lets it go (the window is hidden).
+	// Uses the chosen device (the tab is shown) or lets it go (it is hidden).
 	void SetActive(bool shouldBeActive);
 
 	void paint(Graphics& g) override;
@@ -86,21 +87,4 @@ private:
 	int GetMeterTop() const;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AudioInputComponent)
-};
-
-// The Audio Interface window: not modal and always on top, like the other windows.
-// Closing only hides it (and closes the device).
-class AudioInputWindow : public ToolWindow
-{
-public:
-	AudioInputWindow(Settings& settings, AudioRecorder& audioRecorder);
-	void visibilityChanged() override;
-	void moved() override;
-	// Moves the window where it was the last time; false if that is not known (or not
-	// on a screen any more).
-	bool RestorePosition();
-
-private:
-	Settings& settings;
-	AudioInputComponent* content = nullptr; // owned by the window
 };

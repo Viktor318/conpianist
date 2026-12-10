@@ -854,7 +854,7 @@ SceneComponent::~SceneComponent()
     songSelectorButton = nullptr;
     saveLastState(); // restored at the next start
     logStep("state saved");
-    // MIDI In 2 is closed first (the output stays open), so no more notes arrive;
+    // MIDI In is closed first (the output stays open), so no more notes arrive;
     // then the notes still held there or on the virtual keyboard are released
     midiDevice.SetPorts("", midiDevice.GetOutputName());
     midiDevice.onIncoming = nullptr;
@@ -1155,7 +1155,7 @@ void SceneComponent::showMenu()
 	// (the Recording, Accompaniment and OTS windows are opened by the icons of the top bar)
 	menu.addSectionHeader(TRANS("TOOLS"));
 	menu.addItem(401, TRANS("Import factory OTS"));
-	menu.addItem(402, TRANS("Audio Interface"));
+	menu.addItem(402, TRANS("MIDI and Audio Settings"));
 	// saving the piano's songs (over USB, with the piano's player): the loaded song, or the
 	// missing songs of a folder; the menu shows how many are missing
 	const bool canDownload = canDownloadFromPiano();
@@ -1468,14 +1468,12 @@ void SceneComponent::resetMidiConnector()
 	// if it is allowed and there is no USB; otherwise there is no connection (a USB
 	// connector without a port: the piano is not available until its port appears)
 	const String port = settings.connectionMode != Settings::cmNetworkOnly ? findAvailablePianoPort() : String();
-	// (a MIDI keyboard chosen instead of the piano: no connection to the piano at all)
-	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly && !settings.NoPiano();
+	const bool useNetwork = port.isEmpty() && settings.connectionMode != Settings::cmUsbOnly;
 	usbPort = useNetwork ? String() : port;
 	networkConnection = useNetwork;
 	Logger::writeToLog("Connection (" + Settings::ConnectionModeName(settings.connectionMode) + "): " +
 		(useNetwork ? "network, " + settings.pianoIp :
 		port.isNotEmpty() ? "USB, " + port :
-		settings.NoPiano() ? String("none, a MIDI keyboard is used instead of the piano") :
 		"none, the piano's MIDI port " + (settings.midiPort.isEmpty() ? String("(automatic)") : settings.midiPort) +
 		" is not available"));
 
@@ -1622,7 +1620,7 @@ void SceneComponent::updatePlaybackSource()
 }
 
 // Menu "Reset Connection": opens the piano's connection (USB or network, see
-// resetMidiConnector) and the MIDI device's ports (MIDI Out, MIDI In 2) again and checks
+// resetMidiConnector) and the MIDI device's ports (MIDI Out, MIDI In) again and checks
 // again which outputs are available.
 void SceneComponent::resetConnection()
 {
@@ -1664,7 +1662,7 @@ void SceneComponent::updateBuiltInSynth()
 	{
 		getAudioRecorder().SetOutputPlayer(output ? &soundFontSynth : nullptr);
 		// the audio recording takes the sound of the synthesizer if that was chosen in the
-		// Audio Interface window (only while the synthesizer is the MIDI Out)
+		// Audio tab of the MIDI and Audio Settings (only while the synthesizer is the MIDI Out)
 		getAudioRecorder().SetSynthSource(settings.SynthIsAudioSource() ? &soundFontSynth : nullptr);
 	}
 #if !JUCE_IOS
@@ -1692,7 +1690,7 @@ void SceneComponent::updateBuiltInSynth()
 }
 
 // The status of the playback on the MIDI device. iPad: the name of the device is not
-// shown (it is seen in the Connection Settings).
+// shown (it is seen in the MIDI and Audio Settings).
 String SceneComponent::midiDeviceStatus() const
 {
 	return GuiHelper::TouchUi() ? TRANS("Output: MIDI Out") :
@@ -1816,39 +1814,16 @@ void SceneComponent::checkPianoAvailability(Time curTime)
 	{
 		noMidiOutMessageShown = true;
 		AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon, "ConPianist",
-			TRANS("The piano is not available. To play songs without the piano, choose a MIDI Out port in the Connection Settings."));
+			TRANS("The piano is not available, and the MIDI Out (NAME) cannot be opened either. Choose another MIDI Out in the MIDI and Audio Settings.")
+				.replace("NAME", MidiDeviceConnector::GetDisplayName(settings.midiOut)));
 	}
 }
 
-// The chosen port, if it is there; with "(automatic)" the first port of a CSP piano: its
-// name starts with "CSP-" (e.g. "CSP-170", "CSP-170-1", on the iPad "CSP-170 1 port"),
-// and it is not the second port ("CSP-170-2", "CSP-170 2 port"). The piano's port is
-// both an input and an output with the same name.
+// The chosen port, if it is there; with "(automatic)" the first port of a piano (see
+// MidiDeviceConnector::FindPianoPort).
 String SceneComponent::findAvailablePianoPort() const
 {
-	StringArray inputs, outputs;
-	for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
-	for (auto& device : MidiOutput::getAvailableDevices()) outputs.add(device.name);
-
-	if (settings.NoPiano())
-	{
-		return String(); // (a MIDI keyboard is used instead of the piano)
-	}
-	if (settings.midiPort.isNotEmpty())
-	{
-		return outputs.contains(settings.midiPort) ? settings.midiPort : String();
-	}
-
-	for (const String& name : outputs)
-	{
-		const bool secondPort = name.endsWith("-2") || name.endsWithIgnoreCase(" 2 port") ||
-			name.endsWithIgnoreCase(" 2port");
-		if (MidiDeviceConnector::IsPianoPort(name) && !secondPort && inputs.contains(name))
-		{
-			return name;
-		}
-	}
-	return String();
+	return MidiDeviceConnector::FindPianoPort(settings.midiPort);
 }
 
 // Called every 2 seconds: if USB is allowed but not in use (network, or no connection),
@@ -2434,14 +2409,14 @@ void SceneComponent::showAbout()
 		" MIDI-eszk\xc3\xb6" "z\xc3\xb6" "n: a dal m\xc3\xa1" "s MIDI-eszk\xc3\xb6" "z\xc3\xb6"
 		"n sz\xc3\xb3" "l (pl. szoftveres hangszeren), zongora n\xc3\xa9" "lk\xc3\xbc" "l is.\n\n\xc3\x89"
 		"L\xc5\x90" " J\xc3\x81" "T\xc3\x89" "K\nA virtu\xc3\xa1" "lis billenty\xc5\xb1" "zet \xc3\xa9"
-		"s a MIDI In 2 a zongora saj\xc3\xa1" "t hangj\xc3\xa1" "n vagy a Kever\xc5\x91" " csatorn\xc3\xa1"
+		"s a MIDI In a zongora saj\xc3\xa1" "t hangj\xc3\xa1" "n vagy a Kever\xc5\x91" " csatorn\xc3\xa1"
 		"in sz\xc3\xb3" "l.\n\nK\xc3\x89" "SZ\xc3\x8d" "T\xc5\x90"
 		"K\nEredeti program: Andrey Prygunkov (hugbug/conpianist)\nFork \xc3\xa9" "s tov\xc3\xa1"
 		"bbfejleszt\xc3\xa9" "s: Viktor Oszk\xc3\xb3"
 		" (Viktor318/conpianist)\n\nLICENC\nGNU General Public License v3. Felhaszn\xc3\xa1" "lt k\xc3\xb6"
 		"nyvt\xc3\xa1" "rak: JUCE, Lomse, Arduino AppleMIDI Library.")) :
 		String(CharPointer_UTF8(
-		"Control app for Yamaha Clavinova CSP digital pianos (developed and tested with the CSP-170), a desktop alternative to Yamaha's Smart Pianist app.\n\nWHAT IS IT FOR?\nManaging the piano's voices, mixer and Piano Room settings; playing MIDI songs with scores for practice (parts, tempo, transpose, loop).\n\nPLAYBACK MODES\n- Via network: the song is played by the piano's own player (Stream Lights, Guide).\n- Via USB: ConPianist plays the song itself, without Wi-Fi.\n- Via MIDI device: the song is played on another MIDI device (e.g. a software instrument), even without the piano.\n\nLIVE PLAY\nThe virtual keyboard and MIDI In 2 sound with the piano's own voices or on the Mixer channels.\n\nAUTHORS\nOriginal program: Andrey Prygunkov (hugbug/conpianist)\nFork and further development: Viktor Oszk\xc3\xb3"
+		"Control app for Yamaha Clavinova CSP digital pianos (developed and tested with the CSP-170), a desktop alternative to Yamaha's Smart Pianist app.\n\nWHAT IS IT FOR?\nManaging the piano's voices, mixer and Piano Room settings; playing MIDI songs with scores for practice (parts, tempo, transpose, loop).\n\nPLAYBACK MODES\n- Via network: the song is played by the piano's own player (Stream Lights, Guide).\n- Via USB: ConPianist plays the song itself, without Wi-Fi.\n- Via MIDI device: the song is played on another MIDI device (e.g. a software instrument), even without the piano.\n\nLIVE PLAY\nThe virtual keyboard and MIDI In sound with the piano's own voices or on the Mixer channels.\n\nAUTHORS\nOriginal program: Andrey Prygunkov (hugbug/conpianist)\nFork and further development: Viktor Oszk\xc3\xb3"
 		" (Viktor318/conpianist)\n\nLICENSE\nGNU General Public License v3. Libraries used: JUCE, Lomse, Arduino AppleMIDI Library."));
 	AlertWindow::showMessageBoxAsync(MessageBoxIconType::NoIcon, "ConPianist " + version, text);
 }
@@ -2806,13 +2781,14 @@ void SceneComponent::showStyleMixer()
 	styleMixerWindow->toFront(true);
 }
 
-// The Audio Interface window (Main menu, Tools): the audio input for the audio recording.
-// Not modal, like the other windows; its device is open only while it is shown.
+// The MIDI and Audio Settings window (Main menu, Tools): the MIDI In, the MIDI Out and the
+// SoundFont, and the audio input for the audio recording. Not modal, like the other
+// windows; its audio device is open only while its Audio tab is shown.
 void SceneComponent::showAudioInput()
 {
 	if (!audioInputWindow)
 	{
-		audioInputWindow = std::make_unique<AudioInputWindow>(settings, getAudioRecorder());
+		audioInputWindow = std::make_unique<MidiAudioSettingsWindow>(settings, getAudioRecorder());
 		addShortcutKeys(*audioInputWindow);
 		if (!audioInputWindow->RestorePosition())
 		{

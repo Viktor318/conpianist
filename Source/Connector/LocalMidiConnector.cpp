@@ -74,7 +74,40 @@ bool MidiDeviceConnector::HasVirtualPorts()
 
 bool MidiDeviceConnector::IsPianoPort(const String& name)
 {
-	return name.startsWithIgnoreCase("CSP-");
+	return name.startsWithIgnoreCase("CSP") || name.startsWithIgnoreCase("CLP") || name.startsWithIgnoreCase("CVP");
+}
+
+bool MidiDeviceConnector::IsSecondPianoPort(const String& name)
+{
+	return IsPianoPort(name) && (name.endsWith("-2") || name.endsWithIgnoreCase(" 2 port") || name.endsWithIgnoreCase(" 2port"));
+}
+
+StringArray MidiDeviceConnector::GetPianoPorts()
+{
+	StringArray inputs, ports;
+	for (auto& device : MidiInput::getAvailableDevices()) inputs.add(device.name);
+	for (auto& device : MidiOutput::getAvailableDevices())
+	{
+		if (IsPianoPort(device.name) && !IsSecondPianoPort(device.name) && inputs.contains(device.name))
+		{
+			ports.addIfNotAlreadyThere(device.name);
+		}
+	}
+	return ports;
+}
+
+String MidiDeviceConnector::FindPianoPort(const String& wanted)
+{
+	if (wanted.isNotEmpty())
+	{
+		for (auto& device : MidiOutput::getAvailableDevices())
+		{
+			if (device.name == wanted) return wanted;
+		}
+		return String();
+	}
+	const StringArray ports = GetPianoPorts();
+	return ports.isEmpty() ? String() : ports[0];
 }
 
 String MidiDeviceConnector::GetDisplayName(const String& outputName)

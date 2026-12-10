@@ -1605,9 +1605,9 @@ void RecorderComponent::updateControls()
 		const bool chosen = audioRecorder.HasChosenDevice();
 		const bool failed = audioAcquired && !audioRecorder.IsOpen();
 		audioButton.setEnabled(idle && !fading && chosen && !failed);
-		audioButton.setTooltip(!chosen ? TRANS("No audio interface is chosen: choose it in the main menu (Tools, Audio Interface)") :
+		audioButton.setTooltip(!chosen ? TRANS("No audio interface is chosen: choose it in the main menu (Tools, MIDI and Audio Settings, Audio tab)") :
 			failed ? TRANS("The audio interface cannot be opened: the piano may be switched off, or another program may be using it. Then open this window again.") :
-			TRANS("The sound of the piano is recorded too, through the audio interface chosen in the main menu (Tools, Audio Interface), into an audio file saved beside the MIDI file; the level shows that the sound arrives"));
+			TRANS("The sound of the piano is recorded too, through the audio interface chosen in the main menu (Tools, MIDI and Audio Settings, Audio tab), into an audio file saved beside the MIDI file; the level shows that the sound arrives"));
 		// the format, the normalizing and the end belong to the audio: they can be set whenever
 		// it is on (for the recording in hand until it is saved, else for the next one)
 		const bool withAudio = audioButton.getToggleState();

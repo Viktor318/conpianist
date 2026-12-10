@@ -21,7 +21,7 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 
-// Records what is played live (virtual keyboard, MIDI In 2, the piano's own keys and,
+// Records what is played live (virtual keyboard, MIDI In, the piano's own keys and,
 // optionally, the piano's accompaniment) and writes it into a standard MIDI file,
 // together with the voices and mixer settings, so that it sounds the same when played.
 //

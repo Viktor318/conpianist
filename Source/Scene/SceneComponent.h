@@ -38,7 +38,7 @@
 #include "BalanceComponent.h"
 #include "PianoRoomComponent.h"
 #include "SongSelectorComponent.h"
-#include "AudioInputComponent.h"
+#include "MidiAudioSettings.h"
 #include "AudioRecorder.h"
 #include "FactoryOts.h"
 //[/Headers]
@@ -177,7 +177,7 @@ private:
     // the zoom and navigation keys of the score, only in the main window, while the Score
     // tab is shown (also when the score does not have the keyboard focus)
     ShortcutKeys scoreKeys;
-    // the audio input shared by the Recording and the Audio Interface window; created when
+    // the audio input shared by the Recording and the MIDI and Audio Settings window; created when
     // one of them is first opened (before the windows, so it is deleted after them)
     std::unique_ptr<AudioRecorder> audioRecorder;
     AudioRecorder& getAudioRecorder();
@@ -187,7 +187,7 @@ private:
     std::unique_ptr<BalanceWindow> balanceWindow; // Balance window, likewise
     std::unique_ptr<PianoRoomWindow> pianoRoomWindow; // Piano Room window, likewise
     std::unique_ptr<SongSelectorWindow> songSelectorWindow; // Song Selector window, likewise
-    std::unique_ptr<AudioInputWindow> audioInputWindow; // Audio Interface window, likewise
+    std::unique_ptr<MidiAudioSettingsWindow> audioInputWindow; // MIDI and Audio Settings window, likewise
     // top bar buttons created in code, from left to right; then come the Balance button
     // (created by the Projucer) and the Piano Room button
     std::unique_ptr<TopBarButton> songSelectorButton;
@@ -235,7 +235,7 @@ private:
 	// (iPad: thicker, so that a finger can take it)
 	static int GetKeyboardResizerHeight() { return GuiHelper::TouchUi() ? 16 : KeyboardResizerHeight; }
 	std::unique_ptr<Component> keyboardResizer;
-	// MIDI device (MIDI Out, MIDI In 2): used for playback when the piano is not
+	// MIDI device (MIDI Out, MIDI In): used for playback when the piano is not
 	// available for this time (USB / network connection), or when chosen by the user
 	// The built-in synthesizer: the MIDI Out of the MIDI device when it is chosen there
 	// (see MidiDeviceConnector::BuiltInSynthOutput, updateBuiltInSynth).

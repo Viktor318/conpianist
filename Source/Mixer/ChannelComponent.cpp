@@ -443,7 +443,7 @@ void ChannelComponent::updateChannelState(PianoController::Aspect aspect)
 void ChannelComponent::applySettings()
 {
 	// shown on every Live Play channel, also when the virtual keyboard is hidden
-	// (MIDI In 2 plays on these channels, too)
+	// (MIDI In plays on these channels, too)
 	keyboardButton->setVisible(settings.IsKeyboardChannel(channel - PianoController::chMidi0));
 	updateChannelState(PianoController::apActive); // live-only or unused channel
 }
@@ -718,7 +718,7 @@ void ChannelComponent::showMenu(Button* button)
 	{
 		menu.addItem(1, TRANS("Select Only This Channel"));
 	}
-	// Live Play (virtual keyboard, MIDI In 2): several channels can be chosen
+	// Live Play (virtual keyboard, MIDI In): several channels can be chosen
 	menu.addItem(2, TRANS("Live Play on This Channel"), true,
 		settings.IsKeyboardChannel(channel - PianoController::chMidi0));
 

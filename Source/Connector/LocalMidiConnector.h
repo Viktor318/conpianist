@@ -44,7 +44,7 @@ private:
 };
 
 // The additional MIDI ports, independent of the piano's port: MIDI Out (a MIDI device,
-// e.g. loopMIDI to a software instrument) and MIDI In 2 (e.g. a MIDI keyboard).
+// e.g. loopMIDI to a software instrument) and MIDI In (e.g. a MIDI keyboard).
 class MidiDeviceConnector : private MidiInputCallback
 {
 public:
@@ -60,16 +60,27 @@ public:
 	static constexpr const char* VirtualPortName = "ConPianist";
 	static bool HasVirtualPorts();
 	// An input that is not one device: every MIDI input of the system that is not a port
-	// of a CSP piano (and not the port of the program), as they come and go. For a MIDI
-	// keyboard used instead of the piano (iPad: MIDI In "(automatic)").
+	// of a piano (and not the port of the program), as they come and go. (The settings do
+	// not use it since 5.3: the MIDI In is chosen by hand, also on the iPad.)
 	static constexpr const char* AutoInput = "<automatic>";
-	// The port of a CSP piano, by its name ("CSP-170", "CSP-170-1", "CSP-170 1 port").
+	// A port of a Yamaha digital piano, by its name: it begins with CSP, CLP or CVP
+	// ("CSP-170", "CSP-170-1", on the iPad "CSP-170 1 port"). Such ports are chosen in the
+	// Connection Settings only: they are not in the MIDI In and MIDI Out lists.
 	static bool IsPianoPort(const String& name);
+	// The second port of a piano ("CSP-170-2", "CSP-170 2 port"): not the one the piano
+	// is controlled through.
+	static bool IsSecondPianoPort(const String& name);
+	// The ports the piano can be controlled through, as they are there now: the ports of
+	// a piano that are not second ports, and are both an input and an output.
+	static StringArray GetPianoPorts();
+	// The port of the piano to use: the wanted one if it is there now, with "" (automatic)
+	// the first of GetPianoPorts; "" if there is none.
+	static String FindPianoPort(const String& wanted);
 	// The name of an output as it is shown.
 	static String GetDisplayName(const String& outputName);
 	void SetSynth(SoundFontSynth* synth);
 
-	// Called from the MIDI thread for every message from MIDI In 2.
+	// Called from the MIDI thread for every message from MIDI In.
 	std::function<void(const MidiMessage&)> onIncoming;
 
 	// Opens the ports by name ("" = none). A port that is not available now is
