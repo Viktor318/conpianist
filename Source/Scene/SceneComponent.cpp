@@ -923,9 +923,11 @@ SceneComponent::~SceneComponent()
 void SceneComponent::paint (Graphics& g)
 {
     //[UserPrePaint] Add your own custom painting code here..
-    if (!builtInSynthAllowed && !builtInSynthStartScheduled)
+    if (!builtInSynthAllowed && !builtInSynthStartScheduled && isShowing())
     {
-        // (the first paint of the main window: now the built-in synthesizer may start)
+        // (The first paint of the main window on the screen: now the built-in synthesizer
+        // may start. The component is painted once before the window exists, too: that
+        // paint does not count.)
         builtInSynthStartScheduled = true;
         Component::SafePointer<SceneComponent> safeThis (this);
         Timer::callAfterDelay (BuiltInSynthStartDelayMs, [safeThis]
