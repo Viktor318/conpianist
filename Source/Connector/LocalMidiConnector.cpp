@@ -74,7 +74,7 @@ bool MidiDeviceConnector::HasVirtualPorts()
 
 bool MidiDeviceConnector::IsPianoPort(const String& name)
 {
-	return name.startsWithIgnoreCase("CSP") || name.startsWithIgnoreCase("CLP") || name.startsWithIgnoreCase("CVP");
+	return name.startsWithIgnoreCase("CSP");
 }
 
 bool MidiDeviceConnector::IsSecondPianoPort(const String& name)

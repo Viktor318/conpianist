@@ -63,9 +63,10 @@ public:
 	// of a piano (and not the port of the program), as they come and go. (The settings do
 	// not use it since 5.3: the MIDI In is chosen by hand, also on the iPad.)
 	static constexpr const char* AutoInput = "<automatic>";
-	// A port of a Yamaha digital piano, by its name: it begins with CSP, CLP or CVP
-	// ("CSP-170", "CSP-170-1", on the iPad "CSP-170 1 port"). Such ports are chosen in the
-	// Connection Settings only: they are not in the MIDI In and MIDI Out lists.
+	// A port of a CSP piano, by its name: it begins with CSP ("CSP-170", "CSP-170-1", on
+	// the iPad "CSP-170 1 port"). Such ports are chosen in the Connection Settings only:
+	// they are not in the MIDI In and MIDI Out lists. (Other Yamaha pianos, CLP and CVP,
+	// are not looked for yet: the program supports the CSP series only.)
 	static bool IsPianoPort(const String& name);
 	// The second port of a piano ("CSP-170-2", "CSP-170 2 port"): not the one the piano
 	// is controlled through.
