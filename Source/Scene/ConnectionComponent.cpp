@@ -102,7 +102,7 @@ ConnectionComponent::ConnectionComponent (Settings& settings)
 
 	// the port the program has found, as a text (not a control)
 	setUpLabel(chosenPortValue, String(), Justification::centredLeft);
-	setUpLabel(chosenPortLabel, TRANS("Chosen MIDI port"), Justification::centredRight);
+	setUpLabel(chosenPortLabel, TRANS("Chosen MIDI port:"), Justification::centredRight);
 	chosenPortLabel.attachToComponent(&chosenPortValue, true);
 
 	load();

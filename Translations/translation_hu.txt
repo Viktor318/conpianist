@@ -41,7 +41,7 @@ countries: hu
 "Firmware" = "Firmware"
 "Connection Settings" = "Kapcsolat beállításai"
 "Connection mode" = "Kapcsolat módja"
-"Chosen MIDI port" = "Választott MIDI-port"
+"Chosen MIDI port:" = "Választott MIDI-port:"
 "(not found)" = "(nem található)"
 "The MIDI port of the piano over USB. Automatic: the program finds the port of the piano by its name, the port it has found is shown below. Only the ports of a piano are listed" = "A zongora MIDI-portja USB-n. Automatikus: a program a neve alapján megtalálja a zongora portját, a megtalált port alatta látszik. A listában csak zongora portja szerepel"
 "MIDI and Audio Settings" = "MIDI- és audiobeállítások"
