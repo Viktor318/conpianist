@@ -265,6 +265,18 @@ private:
 	// still looked for in the background, and it is connected when it appears.
 	void updateBuiltInSynth();
 	String builtInSynthProblem; // the problem of the built-in synthesizer that was last reported (desktop)
+	// Desktop: at the start of the program the main window is shown first, the audio
+	// output of the built-in synthesizer is opened (and its SoundFont is loaded) only
+	// after the window has been painted (see paint and updateBuiltInSynth): opening the
+	// audio device takes about half a second, and a program that shows its window that
+	// late may not be let to the front by Windows.
+#if JUCE_IOS
+	bool builtInSynthAllowed = true;
+#else
+	bool builtInSynthAllowed = false;
+#endif
+	bool builtInSynthStartScheduled = false;
+	static const int BuiltInSynthStartDelayMs = 250; // after the first paint of the main window
 	String midiDeviceStatus() const;
 	const static int PianoUnavailableNoPortMs = 3000;
 	const static int PianoUnavailableMs = 8000;

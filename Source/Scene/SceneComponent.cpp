@@ -923,6 +923,21 @@ SceneComponent::~SceneComponent()
 void SceneComponent::paint (Graphics& g)
 {
     //[UserPrePaint] Add your own custom painting code here..
+    if (!builtInSynthAllowed && !builtInSynthStartScheduled)
+    {
+        // (the first paint of the main window: now the built-in synthesizer may start)
+        builtInSynthStartScheduled = true;
+        Component::SafePointer<SceneComponent> safeThis (this);
+        Timer::callAfterDelay (BuiltInSynthStartDelayMs, [safeThis]
+        {
+            if (safeThis != nullptr)
+            {
+                safeThis->builtInSynthAllowed = true;
+                safeThis->updateBuiltInSynth();
+                safeThis->updatePlaybackAvailability();
+            }
+        });
+    }
     //[/UserPrePaint]
 
     g.fillAll (Colour (0xff323e44));
@@ -1648,6 +1663,10 @@ void SceneComponent::resetConnection()
 // system in the background, and nothing would be sent to the synthesizer app in front.
 void SceneComponent::updateBuiltInSynth()
 {
+	if (!builtInSynthAllowed)
+	{
+		return; // (at the start: after the main window has been painted, see paint)
+	}
 	const bool synth = settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
 #if JUCE_IOS
 	const bool output = settings.midiOut.isNotEmpty();

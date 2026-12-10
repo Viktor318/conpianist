@@ -233,6 +233,24 @@ public:
 
             setVisible (true);
 
+#if !JUCE_ANDROID && !JUCE_IOS
+			// in the log: whether the window has really come to the front (the system may
+			// leave the window of a program that has just started behind the others)
+			{
+				Component::SafePointer<MainWindow> window(this);
+				Timer::callAfterDelay(1500, [window]
+				{
+					if (window != nullptr)
+					{
+						Logger::writeToLog(String("Main window: 1.5 s after it was shown: ") +
+							(Process::isForegroundProcess() ? "the program is in the foreground" : "the program is NOT in the foreground") +
+							(window->isMinimised() ? ", the window is MINIMISED" : ", the window is not minimised") +
+							(window->isActiveWindow() ? ", it is the active window" : ", it is not the active window"));
+					}
+				});
+			}
+#endif
+
 #if JUCE_WINDOWS
 			if (maximised)
 			{
