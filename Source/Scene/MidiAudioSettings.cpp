@@ -27,8 +27,9 @@ namespace
 }
 
 //==============================================================================
-MidiSettingsComponent::MidiSettingsComponent(Settings& settings) :
-	settings(settings)
+MidiSettingsComponent::MidiSettingsComponent(Settings& settings, AudioRecorder& audioRecorder) :
+	settings(settings),
+	audioRecorder(audioRecorder)
 {
 	auto setUp = [this](Label& label, const String& text, ComboBox& comboBox, const String& tooltip)
 		{
@@ -59,8 +60,14 @@ MidiSettingsComponent::MidiSettingsComponent(Settings& settings) :
 	addAndMakeVisible(okButton);
 
 	fill();
-	// (three rows; 16 above the OK button and 12 below it)
-	setSize(Width, TopSpace + 3 * RowStep() + 16 + OkHeight() + 12);
+	setSize(Width, contentHeight());
+}
+
+// (three rows, and the row of the message during a recording; 16 above the OK button and
+// 12 below it)
+int MidiSettingsComponent::contentHeight() const
+{
+	return TopSpace + 3 * RowStep() + (recording ? RowHeight() : 0) + 16 + OkHeight() + 12;
 }
 
 int MidiSettingsComponent::RowHeight()
@@ -85,7 +92,8 @@ void MidiSettingsComponent::SetActive(bool shouldBeActive)
 	if (shouldBeActive)
 	{
 		fill(); // (the devices and the files may have changed since the tab was shown)
-		startTimer(1000);
+		updateRecording();
+		startTimer(250);
 	}
 	else
 	{
@@ -103,9 +111,30 @@ String MidiSettingsComponent::DeviceState()
 
 void MidiSettingsComponent::timerCallback()
 {
-	if (DeviceState() != deviceState && !midiInComboBox.isPopupActive() && !midiOutComboBox.isPopupActive())
+	updateRecording();
+	// (the devices are looked at once a second)
+	if (++timerTicks % 4 == 0 && DeviceState() != deviceState && !midiInComboBox.isPopupActive() && !midiOutComboBox.isPopupActive())
 	{
 		fill();
+	}
+}
+
+// (from waiting for the first note to the end of the audio, as in the Audio tab)
+void MidiSettingsComponent::updateRecording()
+{
+	const AudioCapture::State state = audioRecorder.GetCapture().GetState();
+	const bool nowRecording = state == AudioCapture::stArmed || state == AudioCapture::stWriting || state == AudioCapture::stTail;
+	if (nowRecording != recording)
+	{
+		recording = nowRecording;
+		if (recording)
+		{
+			midiOutComboBox.hidePopup();
+			soundFontComboBox.hidePopup();
+		}
+		updateEnabledFields();
+		setSize(Width, contentHeight());
+		repaint();
 	}
 }
 
@@ -224,13 +253,23 @@ void MidiSettingsComponent::apply()
 void MidiSettingsComponent::updateEnabledFields()
 {
 	const bool synth = settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
-	soundFontComboBox.setEnabled(synth);
-	soundFontLabel.setEnabled(synth);
+	midiOutComboBox.setEnabled(!recording);
+	midiOutLabel.setEnabled(!recording);
+	soundFontComboBox.setEnabled(synth && !recording);
+	soundFontLabel.setEnabled(synth && !recording);
 }
 
 void MidiSettingsComponent::paint(Graphics& g)
 {
 	g.fillAll(BackgroundColour);
+	if (recording)
+	{
+		const int controlsX = proportionOfWidth(0.35f);
+		g.setFont(Font(FontOptions(15.0f)));
+		g.setColour(Colours::orange);
+		g.drawFittedText(TRANS("The device cannot be changed during a recording"), controlsX, TopSpace + 3 * RowStep(),
+			proportionOfWidth(0.6f), RowHeight(), Justification::centredLeft, 1, 0.8f);
+	}
 }
 
 void MidiSettingsComponent::resized()
@@ -252,7 +291,7 @@ void MidiSettingsComponent::resized()
 
 //==============================================================================
 MidiAudioSettingsComponent::MidiAudioSettingsComponent(Settings& settings, AudioRecorder& audioRecorder) :
-	midiPage(settings),
+	midiPage(settings, audioRecorder),
 	audioPage(settings, audioRecorder)
 {
 	midiTabButton.setButtonText(TRANS("MIDI"));

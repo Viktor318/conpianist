@@ -86,11 +86,18 @@ void SeqPianoConnector::SetPianoMessagesEnabled(bool enabled)
 	m_pianoMessagesEnabled = enabled;
 	if (!enabled)
 	{
-		// drop the piano messages that are still waiting (other MIDI messages stay)
-		m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(), [](const MidiMessage& message)
+		// Drop the piano messages that are still waiting (other MIDI messages stay). The
+		// ones that stay are copied into a new queue: moving a MidiMessage onto another
+		// one (as std::remove_if does) loses the memory of the one written over.
+		std::deque<MidiMessage> kept;
+		for (const MidiMessage& message : m_queue)
+		{
+			if (!PianoMessage::IsCspMessage(message.getSysExData(), message.getSysExDataSize()))
 			{
-				return PianoMessage::IsCspMessage(message.getSysExData(), message.getSysExDataSize());
-			}), m_queue.end());
+				kept.push_back(message);
+			}
+		}
+		m_queue.swap(kept);
 		m_waitConfirmation = false;
 		m_attempt = 0;
 	}

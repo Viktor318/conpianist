@@ -35,7 +35,7 @@ class MidiSettingsComponent : public Component,
 	private Timer
 {
 public:
-	explicit MidiSettingsComponent(Settings& settings);
+	MidiSettingsComponent(Settings& settings, AudioRecorder& audioRecorder);
 
 	static const int Width = 520; // (as wide as the Audio tab)
 	// The lists follow the devices of the system while the tab is shown.
@@ -46,6 +46,12 @@ public:
 
 private:
 	Settings& settings;
+	AudioRecorder& audioRecorder;
+	// Audio is being recorded: the MIDI Out and the SoundFont cannot be changed (the audio
+	// device would be opened again, and that breaks the recording). Said in a row under
+	// the lists, the tab is higher by that row meanwhile.
+	bool recording = false;
+	int timerTicks = 0;
 	Label midiInLabel, midiOutLabel, soundFontLabel;
 	ComboBox midiInComboBox, midiOutComboBox, soundFontComboBox;
 	// The one button of the tab, in the middle: closes the window.
@@ -65,6 +71,8 @@ private:
 	void fillSoundFonts();
 	void apply();
 	void updateEnabledFields();
+	void updateRecording();
+	int contentHeight() const;
 	void timerCallback() override;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidiSettingsComponent)

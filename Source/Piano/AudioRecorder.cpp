@@ -60,15 +60,44 @@ void AudioRecorder::openDevice()
 	String error = openChosen(input, output);
 	if (error.isNotEmpty() && input && output)
 	{
-		// (e.g. the piano is switched off: the synthesizer must go on playing)
-		Logger::writeToLog("Audio device: " + error.replace("\n", " ") + " - opened without the input");
-		error = openChosen(false, true);
+		// One of the two is not there. The output (e.g. headphones were unplugged): the
+		// chosen input with the default output of its device type, so that recording goes on.
+		Logger::writeToLog("Audio device: " + error.replace("\n", " "));
+		if (openChosen(true, true, true).isEmpty())
+		{
+			Logger::writeToLog("Audio output: the default output of the device type is used");
+			error = String();
+			setFallback();
+		}
+		else
+		{
+			// The input (e.g. the piano is switched off): the synthesizer must go on playing.
+			Logger::writeToLog("Audio device: opened without the input");
+			error = openChosen(false, true);
+		}
 	}
 	if (error.isNotEmpty() && output)
 	{
+		// The default output of the system: of the first device type that has one that can
+		// be opened (the device type of the chosen device may have nothing else, e.g. ASIO
+		// with the driver of the piano alone while the piano is switched off).
 		Logger::writeToLog("Audio output: " + error.replace("\n", " ") + " - the default output is used");
-		error = deviceManager.initialise(0, NumOutputChannels, nullptr, true);
-		outputIsFallback = error.isEmpty();
+		for (AudioIODeviceType* type : deviceManager.getAvailableDeviceTypes())
+		{
+			deviceManager.setCurrentAudioDeviceType(type->getTypeName(), false);
+			error = deviceManager.initialise(0, NumOutputChannels, nullptr, true);
+			AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+			if (error.isEmpty() && (device == nullptr || device->getActiveOutputChannels().isZero()))
+			{
+				error = "no output";
+			}
+			if (error.isEmpty())
+			{
+				setFallback();
+				break;
+			}
+			Logger::writeToLog("Audio output: " + type->getTypeName() + ": " + error.replace("\n", " "));
+		}
 	}
 	if (error.isNotEmpty())
 	{
@@ -76,11 +105,19 @@ void AudioRecorder::openDevice()
 	}
 }
 
+void AudioRecorder::setFallback()
+{
+	outputIsFallback = true;
+	fallbackType = deviceManager.getCurrentAudioDeviceType();
+	fallbackSetup = deviceManager.getAudioDeviceSetup();
+}
+
 // The device chosen the last time, and no other one if it is not available; without a
 // chosen device the default one of the system. Of the saved setup only the part that is
 // needed is opened; a setup saved before the output could be chosen has no output: the
-// default output of its device type is taken.
-String AudioRecorder::openChosen(bool input, bool output)
+// default output of its device type is taken. defaultOutput: that output in the place of
+// the chosen one (only where the input and the output are separate devices).
+String AudioRecorder::openChosen(bool input, bool output, bool defaultOutput)
 {
 	std::unique_ptr<XmlElement> state = parseXML(settings.audioState);
 	if (state == nullptr)
@@ -114,19 +151,33 @@ String AudioRecorder::openChosen(bool input, bool output)
 		{
 			state->removeAttribute("audioDeviceOutChans");
 		}
-		if (!oneDevice && state->getStringAttribute("audioOutputDeviceName").isEmpty())
+		const String chosenOutput = state->getStringAttribute("audioOutputDeviceName");
+		String otherOutput;
+		if (!oneDevice && (defaultOutput || chosenOutput.isEmpty()))
 		{
 			for (AudioIODeviceType* type : deviceManager.getAvailableDeviceTypes())
 			{
-				if (type->getTypeName() == state->getStringAttribute("deviceType"))
+				if (type->getTypeName() == state->getStringAttribute("deviceType") && type->hasSeparateInputsAndOutputs())
 				{
 					type->scanForDevices();
 					const StringArray names = type->getDeviceNames(false);
 					if (!names.isEmpty())
 					{
-						state->setAttribute("audioOutputDeviceName", names[jlimit(0, names.size() - 1, type->getDefaultDeviceIndex(false))]);
+						otherOutput = names[jlimit(0, names.size() - 1, type->getDefaultDeviceIndex(false))];
 					}
 				}
+			}
+		}
+		if (defaultOutput && (otherOutput.isEmpty() || otherOutput == chosenOutput))
+		{
+			return "no other output"; // (nothing else to try)
+		}
+		if (otherOutput.isNotEmpty())
+		{
+			state->setAttribute("audioOutputDeviceName", otherOutput);
+			if (defaultOutput)
+			{
+				state->removeAttribute("audioDeviceOutChans"); // (the default channels)
 			}
 		}
 	}
@@ -264,13 +315,22 @@ bool AudioRecorder::HasChosenDevice() const
 // The chosen device and setup, kept in the settings (saved when the program exits). The
 // device may be open with a part of the setup only (the output alone while nothing is
 // recorded, the input alone without the built-in synthesizer): the other part is kept as
-// it was chosen. Nothing is saved while the chosen device could not be opened.
+// it was chosen. Nothing is saved while the default output stands in for the chosen one,
+// unless the user has changed the setup since.
 void AudioRecorder::SaveState()
 {
 	AudioIODevice* current = deviceManager.getCurrentAudioDevice();
-	if (current == nullptr || outputIsFallback)
+	if (current == nullptr)
 	{
 		return;
+	}
+	if (outputIsFallback)
+	{
+		if (deviceManager.getCurrentAudioDeviceType() == fallbackType && deviceManager.getAudioDeviceSetup() == fallbackSetup)
+		{
+			return; // (the chosen device is kept for the time when it is there again)
+		}
+		outputIsFallback = false; // the user has chosen something else in the Audio tab: that is saved
 	}
 	std::unique_ptr<XmlElement> state = deviceManager.createStateXml();
 	if (state == nullptr)

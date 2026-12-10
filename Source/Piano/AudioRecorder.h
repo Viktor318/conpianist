@@ -93,7 +93,12 @@ private:
 	AudioCapture capture;
 	int users = 0;
 	AudioIODeviceCallback* outputPlayer = nullptr;
-	bool outputIsFallback = false; // the default output is open in the place of the chosen one
+	// The default output is open in the place of the chosen one, with this setup: the
+	// choice is kept (not saved over) until the user chooses something else.
+	bool outputIsFallback = false;
+	String fallbackType;
+	AudioDeviceManager::AudioDeviceSetup fallbackSetup;
+	void setFallback();
 	static const int NumOutputChannels = 2;
 	SoundFontSynth* synthSource = nullptr;
 	std::atomic<bool> synthFeeds{false};    // the synthesizer is the source and somebody uses it
@@ -104,7 +109,7 @@ private:
 	void addPeaks(const float* const* channels, int numChannels, int numSamples);
 
 	void openDevice(); // opens the device (again) by what is needed now: input, output
-	String openChosen(bool input, bool output); // by the saved setup; the error, if any
+	String openChosen(bool input, bool output, bool defaultOutput = false); // by the saved setup; the error, if any
 	std::atomic<float> peaks[NumMeters][NumChannels];
 
 	void audioDeviceIOCallbackWithContext(const float* const* inputChannelData, int numInputChannels,
