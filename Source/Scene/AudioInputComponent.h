@@ -80,6 +80,11 @@ private:
 	int ContentBottom() const; // where the device setup, the levels and the latency end
 	void UpdateSource();
 	void UpdateInputRows();
+	// The Control Panel and the Reset Device buttons of the device setup do what the
+	// program wants (see AudioRecorder::ShowControlPanel); JUCE makes the buttons anew
+	// when the device changes, so this is done again and again.
+	void TakeOverDeviceButtons();
+	int timerTicks = 0;
 
 	void changeListenerCallback(ChangeBroadcaster* source) override;
 	void timerCallback() override;

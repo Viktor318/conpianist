@@ -80,8 +80,9 @@ private:
 
 // The content of the MIDI and Audio Settings window: two tabs, MIDI (above) and Audio
 // (the audio input for the audio recording, see AudioInputComponent). The window is as
-// high as the tab that is shown. The audio device is used only while the Audio tab is
-// shown, so looking at the MIDI tab does not take the device from other programs.
+// high as the tab that is shown. The audio device is used (its input is open) while the
+// window is shown, whichever tab is seen: going from one tab to the other does not
+// restart the device.
 class MidiAudioSettingsComponent : public Component
 {
 public:

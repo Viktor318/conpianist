@@ -31,26 +31,63 @@ AudioRecorder::AudioRecorder(Settings& settings) :
 		}
 	}
 	AudioCapture::DeleteStaleFiles();
+	deviceManager.addAudioCallback(&watcher);
 }
 
 AudioRecorder::~AudioRecorder()
 {
+	cancelPendingUpdate();
 	capture.Clear();
 	SetSynthSource(nullptr);
 	SetOutputPlayer(nullptr);
 	if (users > 0)
 	{
 		deviceManager.removeAudioCallback(this);
-		deviceManager.closeAudioDevice();
 	}
+	deviceManager.removeAudioCallback(&watcher);
+	deviceManager.closeAudioDevice();
+}
+
+bool AudioRecorder::keepsInputOpen()
+{
+	std::unique_ptr<XmlElement> state = parseXML(settings.audioState);
+	if (state == nullptr)
+	{
+		return false;
+	}
+	BigInteger inputChannels;
+	inputChannels.parseString(state->getStringAttribute("audioDeviceInChans", "11"), 2);
+	const String typeName = state->getStringAttribute("deviceType");
+	if (inputChannels.isZero() || !typeName.containsIgnoreCase("ASIO"))
+	{
+		return false;
+	}
+	for (AudioIODeviceType* type : deviceManager.getAvailableDeviceTypes())
+	{
+		if (type->getTypeName() == typeName)
+		{
+			return !type->hasSeparateInputsAndOutputs();
+		}
+	}
+	return false;
 }
 
 // Opens the device by what is needed now: the input while somebody uses it (not with the
 // synthesizer as the source), the output while there is a player.
 void AudioRecorder::openDevice()
 {
-	const bool input = users > 0 && synthSource == nullptr;
 	const bool output = outputPlayer != nullptr;
+	const bool input = (users > 0 && synthSource == nullptr) || (output && keepsInputOpen());
+	AudioIODevice* current = deviceManager.getCurrentAudioDevice();
+	if (openedAsWanted && (input || output) && input == openedInput && output == openedOutput &&
+		current != nullptr && current->isOpen())
+	{
+		return; // (it is open as it is needed)
+	}
+	const ScopedValueSetter<bool> own(ownOpen, true);
+	openedInput = input;
+	openedOutput = output;
+	openedAsWanted = false;
 	outputIsFallback = false;
 	if (!input && !output)
 	{
@@ -58,6 +95,7 @@ void AudioRecorder::openDevice()
 		return;
 	}
 	String error = openChosen(input, output);
+	bool asWanted = error.isEmpty();
 	if (error.isNotEmpty() && input && output)
 	{
 		// One of the two is not there. The output (e.g. headphones were unplugged): the
@@ -68,12 +106,14 @@ void AudioRecorder::openDevice()
 			Logger::writeToLog("Audio output: the default output of the device type is used");
 			error = String();
 			setFallback();
+			asWanted = false;
 		}
 		else
 		{
 			// The input (e.g. the piano is switched off): the synthesizer must go on playing.
 			Logger::writeToLog("Audio device: opened without the input");
 			error = openChosen(false, true);
+			asWanted = false;
 		}
 	}
 	if (error.isNotEmpty() && output)
@@ -94,6 +134,7 @@ void AudioRecorder::openDevice()
 			if (error.isEmpty())
 			{
 				setFallback();
+				asWanted = false;
 				break;
 			}
 			Logger::writeToLog("Audio output: " + type->getTypeName() + ": " + error.replace("\n", " "));
@@ -103,6 +144,132 @@ void AudioRecorder::openDevice()
 	{
 		Logger::writeToLog(String(input ? "Audio input: " : "Audio output: ") + error.replace("\n", " "));
 	}
+	openedAsWanted = asWanted && error.isEmpty();
+}
+
+// (audio thread) nothing is played by the watcher
+void AudioRecorder::Watcher::audioDeviceIOCallbackWithContext(const float* const*, int, float* const* outputChannelData,
+	int numOutputChannels, int numSamples, const AudioIODeviceCallbackContext&)
+{
+	for (int ch = 0; ch < numOutputChannels; ch++)
+	{
+		if (outputChannelData[ch] != nullptr)
+		{
+			FloatVectorOperations::clear(outputChannelData[ch], numSamples);
+		}
+	}
+}
+
+// The device starts. If it is the same device with the same setup as it was after the
+// last start, and the program is not opening it, the driver has restarted it (see
+// Watcher). A change made in the Audio tab is another setup by now.
+void AudioRecorder::deviceStarted(AudioIODevice* device)
+{
+	if (!ownOpen && device == settledDevice && deviceManager.getAudioDeviceSetup() == settledSetup && device->hasControlPanel())
+	{
+		driverRestarted = true;
+	}
+	triggerAsyncUpdate(); // (the rest not from inside the start)
+}
+
+void AudioRecorder::handleAsyncUpdate()
+{
+	if (driverRestarted)
+	{
+		driverRestarted = false;
+		adoptDriverSetup("the driver has restarted the device", true);
+	}
+	settledDevice = deviceManager.getCurrentAudioDevice();
+	settledSetup = deviceManager.getAudioDeviceSetup();
+}
+
+void AudioRecorder::ShowControlPanel()
+{
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	if (device == nullptr || !device->hasControlPanel())
+	{
+		return;
+	}
+	bool closed = false;
+	{
+		// (as the device setup of JUCE does it: the program waits while a panel that
+		// waits for its closing is open)
+		Component modalWindow;
+		modalWindow.setOpaque(true);
+		modalWindow.addToDesktop(0);
+		modalWindow.enterModalState();
+		closed = device->showControlPanel();
+	}
+	Logger::writeToLog(String("Audio device: control panel ") + (closed ? "closed" : "opened (it does not wait for its closing)"));
+	if (closed)
+	{
+		adoptDriverSetup("the control panel was closed", false);
+	}
+}
+
+void AudioRecorder::RestartDevice()
+{
+	adoptDriverSetup("restart asked for", false);
+}
+
+// Opens the device anew, the driver too, and takes over the buffer size the driver asks
+// for now: a size that is not offered any more is replaced by JUCE; if the size the
+// driver prefers has changed since the device was opened, that one is taken.
+void AudioRecorder::adoptDriverSetup(const String& reason, bool rateLimited)
+{
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	if (device == nullptr)
+	{
+		return;
+	}
+	const String start = "Audio device: " + reason + " (buffer " + String(device->getCurrentBufferSizeSamples()) +
+		" samples, the driver prefers " + String(device->getDefaultBufferSize()) + ")";
+	const AudioCapture::State state = capture.GetState();
+	if (state == AudioCapture::stArmed || state == AudioCapture::stWriting || state == AudioCapture::stTail)
+	{
+		Logger::writeToLog(start + " - nothing is done during a recording");
+		return;
+	}
+	const uint32 now = Time::getMillisecondCounter();
+	if (rateLimited && lastAdoptMs != 0 && now - lastAdoptMs < 2000)
+	{
+		Logger::writeToLog(start + " - it was opened anew a moment ago, nothing is done");
+		return;
+	}
+	lastAdoptMs = now;
+	Logger::writeToLog(start + " - it is opened anew");
+
+	const int oldPreferred = device->getDefaultBufferSize();
+	AudioDeviceManager::AudioDeviceSetup setup = deviceManager.getAudioDeviceSetup();
+	const bool chosen = deviceManager.createStateXml() != nullptr; // (not the default device nobody has chosen)
+	String error;
+	{
+		const ScopedValueSetter<bool> own(ownOpen, true);
+		deviceManager.closeAudioDevice();
+		error = deviceManager.setAudioDeviceSetup(setup, chosen);
+		device = deviceManager.getCurrentAudioDevice();
+		if (error.isEmpty() && device != nullptr)
+		{
+			const int preferred = device->getDefaultBufferSize();
+			if (preferred > 0 && preferred != oldPreferred && preferred != device->getCurrentBufferSizeSamples())
+			{
+				setup = deviceManager.getAudioDeviceSetup();
+				setup.bufferSize = preferred;
+				error = deviceManager.setAudioDeviceSetup(setup, chosen);
+				device = deviceManager.getCurrentAudioDevice();
+			}
+		}
+	}
+	if (error.isNotEmpty() || device == nullptr)
+	{
+		Logger::writeToLog("Audio device: " + error.replace("\n", " ") + " - opened by the saved setup");
+		openedAsWanted = false;
+		openDevice();
+		return;
+	}
+	Logger::writeToLog("Audio device: opened anew, buffer " + String(device->getCurrentBufferSizeSamples()) +
+		" samples, the driver prefers " + String(device->getDefaultBufferSize()));
+	SaveState();
 }
 
 void AudioRecorder::setFallback()

@@ -335,12 +335,13 @@ void MidiAudioSettingsComponent::SetActive(bool shouldBeActive)
 	updateActive();
 }
 
-// (the audio device is used, and the lists of the MIDI tab follow the devices, only
-// while their tab is seen)
+// The lists of the MIDI tab follow the devices only while the tab is seen. The audio
+// device is used (its input is open) while the window is shown, whichever tab is seen:
+// going from one tab to the other must not restart the device.
 void MidiAudioSettingsComponent::updateActive()
 {
 	midiPage.SetActive(active && currentTab == tabMidi);
-	audioPage.SetActive(active && currentTab == tabAudio);
+	audioPage.SetActive(active);
 }
 
 void MidiAudioSettingsComponent::updateSize()

@@ -145,6 +145,37 @@ void AudioInputComponent::UpdateSource()
 // are disabled (the output stays: the synthesizer plays on it). The device setup makes its
 // rows again when the device changes, so this is checked again and again. The rows are
 // found by their labels.
+void AudioInputComponent::TakeOverDeviceButtons()
+{
+	const String controlPanel = TRANS("Control Panel"), resetDevice = TRANS("Reset Device");
+	std::function<void(Component&)> visit = [&](Component& parent)
+		{
+			for (Component* child : parent.getChildren())
+			{
+				if (TextButton* button = dynamic_cast<TextButton*>(child))
+				{
+					if (button->getButtonText() == controlPanel)
+					{
+						button->onClick = [this]
+							{
+								audioRecorder.ShowControlPanel();
+								if (Component* window = getTopLevelComponent())
+								{
+									window->toFront(true);
+								}
+							};
+					}
+					else if (button->getButtonText() == resetDevice)
+					{
+						button->onClick = [this] { audioRecorder.RestartDevice(); };
+					}
+				}
+				visit(*child);
+			}
+		};
+	visit(*selector);
+}
+
 void AudioInputComponent::UpdateInputRows()
 {
 	const String inputLabels[] = {TRANS("Input:"), TRANS("Active input channels:")};
@@ -190,6 +221,7 @@ void AudioInputComponent::SetActive(bool shouldBeActive)
 		deviceManager.addChangeListener(this);
 		LogCurrentDevice();
 		UpdateLatency();
+		TakeOverDeviceButtons();
 		startTimerHz(30);
 	}
 	else
@@ -300,6 +332,10 @@ void AudioInputComponent::timerCallback()
 		repaint();
 	}
 	UpdateSource();
+	if (timerTicks++ % 8 == 0)
+	{
+		TakeOverDeviceButtons();
+	}
 
 	bool changed = false;
 	for (int ch = 0; ch < NumMeters; ch++)

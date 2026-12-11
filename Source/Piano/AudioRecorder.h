@@ -36,7 +36,7 @@
 // the sound of the synthesizer). The levels of the input for the meters, and the
 // recording itself (see AudioCapture). The MIDI connections of the program do not use
 // this device manager.
-class AudioRecorder : private AudioIODeviceCallback, private SoundFontSynth::Listener
+class AudioRecorder : private AudioIODeviceCallback, private SoundFontSynth::Listener, private AsyncUpdater
 {
 public:
 	explicit AudioRecorder(Settings& settings);
@@ -64,6 +64,12 @@ public:
 	float TakePeak(Meter meter, int channel);
 
 	AudioCapture& GetCapture() { return capture; }
+
+	// The own control panel of the driver (ASIO), for the Control Panel and the Reset
+	// Device buttons of the Audio tab. What is set in the panel is taken over: the device
+	// is opened anew with the buffer size the driver asks for (see adoptDriverSetup).
+	void ShowControlPanel();
+	void RestartDevice();
 
 	// The audio output of the built-in synthesizer (SoundFontSynth): the output of the
 	// device above, open while there is a player. If the chosen output cannot be opened,
@@ -109,6 +115,38 @@ private:
 	void addPeaks(const float* const* channels, int numChannels, int numSamples);
 
 	void openDevice(); // opens the device (again) by what is needed now: input, output
+	// What the device was opened for the last time, and whether all of it could be opened:
+	// it is not opened again while the same is needed (no gap in the sound for nothing).
+	bool openedInput = false, openedOutput = false, openedAsWanted = false;
+	// With a driver that gives the input and the output together and is held as a whole
+	// anyway (ASIO), the input stays open as long as the output: no restart when a
+	// recording begins or the settings window is opened.
+	bool keepsInputOpen();
+
+	// A restart of the device that neither the program nor the user asked for is the
+	// request of the driver: something was changed in its own control panel. The device
+	// is then opened anew, as the driver wants it (JUCE alone restarts it with the old
+	// buffer size, and the driver asks again and again, or goes back to the old size).
+	struct Watcher : public AudioIODeviceCallback
+	{
+		explicit Watcher(AudioRecorder& owner) : owner(owner) {}
+		AudioRecorder& owner;
+		void audioDeviceIOCallbackWithContext(const float* const*, int, float* const* outputChannelData,
+			int numOutputChannels, int numSamples, const AudioIODeviceCallbackContext&) override;
+		void audioDeviceAboutToStart(AudioIODevice* device) override { owner.deviceStarted(device); }
+		void audioDeviceStopped() override {}
+	};
+	Watcher watcher{*this};
+	bool ownOpen = false; // the program itself is opening the device
+	// The device and its setup as they were when everything had settled after the last
+	// start (JUCE completes the setup after the start): what a start is compared with.
+	AudioIODevice* settledDevice = nullptr; // (only compared, never used)
+	AudioDeviceManager::AudioDeviceSetup settledSetup;
+	bool driverRestarted = false;
+	uint32 lastAdoptMs = 0;
+	void deviceStarted(AudioIODevice* device);
+	void handleAsyncUpdate() override;
+	void adoptDriverSetup(const String& reason, bool rateLimited);
 	String openChosen(bool input, bool output, bool defaultOutput = false); // by the saved setup; the error, if any
 	std::atomic<float> peaks[NumMeters][NumChannels];
 
