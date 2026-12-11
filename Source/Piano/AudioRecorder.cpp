@@ -62,6 +62,11 @@ bool AudioRecorder::keepsInputOpen()
 	{
 		return false;
 	}
+	return isOneDeviceType(typeName);
+}
+
+bool AudioRecorder::isOneDeviceType(const String& typeName)
+{
 	for (AudioIODeviceType* type : deviceManager.getAvailableDeviceTypes())
 	{
 		if (type->getTypeName() == typeName)
@@ -297,7 +302,20 @@ String AudioRecorder::openChosen(bool input, bool output, bool defaultOutput)
 			channels.parseString(state->getStringAttribute(attribute, "11"), 2);
 			return channels.isZero();
 		};
-	const bool oneDevice = state->getStringAttribute("audioDeviceName").isNotEmpty(); // (e.g. ASIO)
+	// One device for both (e.g. ASIO): the two names are the same device. A setup that
+	// names two (saved by an earlier version after the device was changed) is put right:
+	// the device of the output, with its default input channels.
+	const bool oneDevice = state->getStringAttribute("audioDeviceName").isNotEmpty() ||
+		isOneDeviceType(state->getStringAttribute("deviceType"));
+	if (oneDevice && state->hasAttribute("audioOutputDeviceName") && state->hasAttribute("audioInputDeviceName") &&
+		state->getStringAttribute("audioOutputDeviceName") != state->getStringAttribute("audioInputDeviceName"))
+	{
+		Logger::writeToLog("Audio device: the saved setup names two devices of a one-device type (" +
+			state->getStringAttribute("audioOutputDeviceName") + ", " + state->getStringAttribute("audioInputDeviceName") +
+			") - the first one is used, with its default input channels");
+		state->setAttribute("audioInputDeviceName", state->getStringAttribute("audioOutputDeviceName"));
+		state->removeAttribute("audioDeviceInChans");
+	}
 	if (!input)
 	{
 		state->removeAttribute("audioInputDeviceName");
@@ -348,7 +366,18 @@ String AudioRecorder::openChosen(bool input, bool output, bool defaultOutput)
 			}
 		}
 	}
-	return deviceManager.initialise(input ? (int)NumChannels : 0, output ? (int)NumOutputChannels : 0, state.get(), false);
+	String error = deviceManager.initialise(input ? (int)NumChannels : 0, output ? (int)NumOutputChannels : 0, state.get(), false);
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	if (error.isEmpty() && input && device != nullptr && device->getActiveInputChannels().isZero() &&
+		!device->getInputChannelNames().isEmpty() && state->hasAttribute("audioDeviceInChans"))
+	{
+		// (the saved input channels are not channels of this device: its default ones)
+		Logger::writeToLog("Audio device: none of the saved input channels (" + state->getStringAttribute("audioDeviceInChans") +
+			") is there - the default input channels are used");
+		state->removeAttribute("audioDeviceInChans");
+		error = deviceManager.initialise((int)NumChannels, output ? (int)NumOutputChannels : 0, state.get(), false);
+	}
+	return error;
 }
 
 void AudioRecorder::SetOutputPlayer(AudioIODeviceCallback* player)
@@ -507,7 +536,16 @@ void AudioRecorder::SaveState()
 	const bool inputOpen = current->getActiveInputChannels().countNumberOfSetBits() > 0;
 	const bool outputOpen = current->getActiveOutputChannels().countNumberOfSetBits() > 0;
 	std::unique_ptr<XmlElement> old = parseXML(settings.audioState);
-	const bool sameType = old != nullptr && old->getStringAttribute("deviceType") == state->getStringAttribute("deviceType");
+	bool sameType = old != nullptr && old->getStringAttribute("deviceType") == state->getStringAttribute("deviceType");
+	if (sameType && isOneDeviceType(state->getStringAttribute("deviceType")))
+	{
+		// One device for both (e.g. ASIO): the part that is not open is kept only if it is
+		// the part of this very device (not the input channels of the device used before).
+		const String oldName = old->getStringAttribute("audioOutputDeviceName", old->getStringAttribute("audioInputDeviceName",
+			old->getStringAttribute("audioDeviceName")));
+		sameType = oldName == current->getName() &&
+			old->getStringAttribute("audioInputDeviceName", oldName) == oldName;
+	}
 	auto keep = [&](bool open, const char* nameAttribute, const char* channelsAttribute)
 		{
 			if (open)

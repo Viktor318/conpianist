@@ -148,6 +148,8 @@ private:
 	void handleAsyncUpdate() override;
 	void adoptDriverSetup(const String& reason, bool rateLimited);
 	String openChosen(bool input, bool output, bool defaultOutput = false); // by the saved setup; the error, if any
+	// The device type gives the input and the output as one device (ASIO, iOS Audio).
+	bool isOneDeviceType(const String& typeName);
 	std::atomic<float> peaks[NumMeters][NumChannels];
 
 	void audioDeviceIOCallbackWithContext(const float* const* inputChannelData, int numInputChannels,
