@@ -225,6 +225,9 @@ public:
 	// the audio input chosen on the Audio tab of the MIDI and Audio Settings (the device setup of JUCE, as XML;
 	// empty: not chosen yet, the default input of the system)
 	String audioState;
+	// The input channels ticked the last time on each audio input device ("device type/
+	// device name=channels in binary", separated by ";;"): chosen again when the device is.
+	String audioInputChannels;
 
 private:
 	PropertiesFile::Options opt;

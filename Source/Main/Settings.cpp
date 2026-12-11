@@ -130,6 +130,7 @@ void Settings::Save()
 	prop.setValue("AudioInput.Window.X", audioInputWindowPos.x);
 	prop.setValue("AudioInput.Window.Y", audioInputWindowPos.y);
 	prop.setValue("Audio.State", audioState);
+	prop.setValue("Audio.InputChannels", audioInputChannels);
 	prop.setValue("SongSelector.Window.X", songSelectorWindowBounds.getX());
 	prop.setValue("SongSelector.Window.Y", songSelectorWindowBounds.getY());
 	prop.setValue("SongSelector.Window.W", songSelectorWindowBounds.getWidth());
@@ -272,6 +273,7 @@ void Settings::Load()
 	audioInputWindowPos.x = prop.getIntValue("AudioInput.Window.X", audioInputWindowPos.x);
 	audioInputWindowPos.y = prop.getIntValue("AudioInput.Window.Y", audioInputWindowPos.y);
 	audioState = prop.getValue("Audio.State", audioState);
+	audioInputChannels = prop.getValue("Audio.InputChannels", audioInputChannels);
 	songSelectorWindowBounds.setBounds(
 		prop.getIntValue("SongSelector.Window.X", songSelectorWindowBounds.getX()),
 		prop.getIntValue("SongSelector.Window.Y", songSelectorWindowBounds.getY()),

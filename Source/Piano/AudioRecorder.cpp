@@ -184,8 +184,90 @@ void AudioRecorder::handleAsyncUpdate()
 		driverRestarted = false;
 		adoptDriverSetup("the driver has restarted the device", true);
 	}
+	checkInputChannels();
 	settledDevice = deviceManager.getCurrentAudioDevice();
 	settledSetup = deviceManager.getAudioDeviceSetup();
+}
+
+// See settledInputDevice. Called when everything has settled after a start of the device.
+void AudioRecorder::checkInputChannels()
+{
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	AudioDeviceManager::AudioDeviceSetup setup = deviceManager.getAudioDeviceSetup();
+	const int numChannels = device != nullptr ? device->getInputChannelNames().size() : 0;
+	const AudioCapture::State state = capture.GetState();
+	const bool recording = state == AudioCapture::stArmed || state == AudioCapture::stWriting || state == AudioCapture::stTail;
+	// (the input is wanted: not when the device is open for the output alone)
+	if (device == nullptr || !openedInput || setup.inputDeviceName.isEmpty() || numChannels == 0 || recording)
+	{
+		settledInputDevice = String();
+		return;
+	}
+	const String inputDevice = deviceManager.getCurrentAudioDeviceType() + "/" + setup.inputDeviceName;
+	const BigInteger active = device->getActiveInputChannels();
+	BigInteger wanted = active;
+	if (inputDevice != settledInputDevice || active.isZero())
+	{
+		// another device than before, or no channel: the ones of the last time, else the first ones
+		wanted = rememberedInputChannels(inputDevice);
+		wanted.setRange(numChannels, 1024, false); // (only channels the device has)
+		if (wanted.isZero())
+		{
+			wanted = active;
+		}
+		if (wanted.isZero())
+		{
+			wanted.setRange(0, jmin((int)NumChannels, numChannels), true);
+		}
+	}
+	settledInputDevice = inputDevice;
+	if (wanted != active)
+	{
+		Logger::writeToLog("Audio device: input channels of " + setup.inputDeviceName + ": " + active.toString(2) +
+			" are open, " + wanted.toString(2) + " are taken (ticked the last time on this device, or its first ones)");
+		const bool chosen = deviceManager.createStateXml() != nullptr;
+		setup.useDefaultInputChannels = false;
+		setup.inputChannels = wanted;
+		const ScopedValueSetter<bool> own(ownOpen, true);
+		const String error = deviceManager.setAudioDeviceSetup(setup, chosen);
+		if (error.isNotEmpty())
+		{
+			Logger::writeToLog("Audio device: " + error.replace("\n", " "));
+			return;
+		}
+		device = deviceManager.getCurrentAudioDevice();
+	}
+	if (device != nullptr && !device->getActiveInputChannels().isZero())
+	{
+		rememberInputChannels(inputDevice, device->getActiveInputChannels());
+	}
+}
+
+BigInteger AudioRecorder::rememberedInputChannels(const String& device) const
+{
+	BigInteger channels;
+	for (const String& entry : StringArray::fromTokens(settings.audioInputChannels.replace(";;", "\n"), "\n", ""))
+	{
+		if (entry.upToLastOccurrenceOf("=", false, false) == device)
+		{
+			channels.parseString(entry.fromLastOccurrenceOf("=", false, false), 2);
+		}
+	}
+	return channels;
+}
+
+void AudioRecorder::rememberInputChannels(const String& device, const BigInteger& channels)
+{
+	StringArray entries = StringArray::fromTokens(settings.audioInputChannels.replace(";;", "\n"), "\n", "");
+	for (int i = entries.size(); --i >= 0;)
+	{
+		if (entries[i].isEmpty() || entries[i].upToLastOccurrenceOf("=", false, false) == device)
+		{
+			entries.remove(i);
+		}
+	}
+	entries.add(device + "=" + channels.toString(2));
+	settings.audioInputChannels = entries.joinIntoString(";;");
 }
 
 void AudioRecorder::ShowControlPanel()

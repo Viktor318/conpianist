@@ -143,6 +143,15 @@ private:
 	AudioIODevice* settledDevice = nullptr; // (only compared, never used)
 	AudioDeviceManager::AudioDeviceSetup settledSetup;
 	bool driverRestarted = false;
+	// The input channels of an input device. An input that is open always has channels:
+	// the ones ticked on that device the last time (kept in the settings by device), or
+	// its first ones. (When another device is chosen in the Audio tab, JUCE carries over
+	// the channels of the one before, which the new one may not have; and all of them
+	// can be unticked by hand - an input with no channel records nothing.)
+	String settledInputDevice; // the input device of the last start
+	void checkInputChannels();
+	BigInteger rememberedInputChannels(const String& device) const;
+	void rememberInputChannels(const String& device, const BigInteger& channels);
 	uint32 lastAdoptMs = 0;
 	void deviceStarted(AudioIODevice* device);
 	void handleAsyncUpdate() override;
