@@ -30,7 +30,9 @@
 // folder on the right. The piano's own songs are loaded by the piano itself with network
 // playback; with playback via USB or MIDI device only those can be loaded that have a MIDI
 // file in their folder (named like the score, see Settings::GetSongMidi). The other folders
-// list their MIDI files. The search looks in every folder (title and composer).
+// list their MIDI files; their subfolders that have songs are shown in the tree as they
+// are on the disk (a folder lists its own songs and those of its subfolders). The search
+// looks in every folder (title and composer).
 class SongSelectorComponent : public Component,
 	public PianoController::Listener,
 	public TableListBoxModel
@@ -86,6 +88,7 @@ private:
 	};
 
 	void ScanSongs();
+	void UpdateFolderTree(const StringArray& diskFolders);
 	void UpdateEntries();
 	void UpdateInfo();
 	void UpdateButtons();

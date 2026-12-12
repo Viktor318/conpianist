@@ -109,13 +109,17 @@ namespace
 class SongSelectorComponent::FolderItem : public TreeViewItem
 {
 public:
-	FolderItem(SongSelectorComponent& owner, const String& path, const String& name, int depth) :
-		owner(owner), path(path), name(name), depth(depth) {}
+	FolderItem(SongSelectorComponent& owner, const String& path, const String& name, int depth, bool fromDisk = false) :
+		owner(owner), path(path), name(name), depth(depth), fromDisk(fromDisk) {}
 
 	const String& GetPath() const { return path; }
+	// a subfolder found in the songs folder (not one of the fixed folders of the tree)
+	bool IsFromDisk() const { return fromDisk; }
 
-	// the item of a subfolder; created if it does not exist yet
-	FolderItem* GetChild(const String& childName)
+	// The item of a subfolder; created if it does not exist yet. disk: a subfolder found in
+	// the songs folder: it is put among the others by its name, and it is closed at first
+	// (many folders would make the tree long).
+	FolderItem* GetChild(const String& childName, bool disk = false)
 	{
 		for (int i = 0; i < getNumSubItems(); i++)
 		{
@@ -125,9 +129,43 @@ public:
 				return item;
 			}
 		}
-		auto* item = new FolderItem(owner, path.isEmpty() ? childName : path + "/" + childName, childName, depth + 1);
-		addSubItem(item);
+		auto* item = new FolderItem(owner, path.isEmpty() ? childName : path + "/" + childName, childName, depth + 1, disk);
+		int position = -1; // at the end
+		if (disk)
+		{
+			for (int i = 0; i < getNumSubItems() && position < 0; i++)
+			{
+				auto* other = static_cast<FolderItem*>(getSubItem(i));
+				if (other->fromDisk && other->name.compareNatural(childName) > 0)
+				{
+					position = i;
+				}
+			}
+		}
+		addSubItem(item, position);
+		if (disk)
+		{
+			item->setOpen(false);
+		}
 		return item;
+	}
+
+	// Removes the subfolders found in the songs folder earlier that are not there any more
+	// (paths: the folders to keep, each with the folders above it).
+	void RemoveMissingDiskFolders(const StringArray& paths)
+	{
+		for (int i = getNumSubItems(); --i >= 0;)
+		{
+			auto* item = static_cast<FolderItem*>(getSubItem(i));
+			if (item->fromDisk && !paths.contains(item->path))
+			{
+				removeSubItem(i);
+			}
+			else
+			{
+				item->RemoveMissingDiskFolders(paths);
+			}
+		}
 	}
 
 	bool mightContainSubItems() override { return getNumSubItems() > 0; }
@@ -173,6 +211,7 @@ private:
 	String path;
 	String name;
 	int depth; // 1: the folders directly in the songs folder (the root item is 0)
+	bool fromDisk;
 };
 
 //==============================================================================
@@ -454,11 +493,13 @@ void SongSelectorComponent::SetPdf(Entry& entry, const File& pdf)
 }
 
 // Reads the songs of the folders: the piano's own songs with their MIDI files and scores,
-// and the MIDI files of the other folders (with their subfolders). The folders are read
-// only here, not each time the list changes (e.g. at each key typed in the search).
+// and the MIDI files of the other folders with their subfolders (a song is in the folder
+// its file is in; the subfolders that have songs are shown in the tree). The folders are
+// read only here, not each time the list changes (e.g. at each key typed in the search).
 void SongSelectorComponent::ScanSongs()
 {
 	allEntries.clear();
+	StringArray diskFolders; // the subfolders with songs, each with the folders above it
 
 	for (const Song& song : Presets::Songs())
 	{
@@ -482,9 +523,21 @@ void SongSelectorComponent::ScanSongs()
 		}
 		const File directory = songsDirectory.getChildFile(folder);
 		Array<File> files = directory.findChildFiles(File::findFiles, true, "*.mid;*.midi");
-		std::sort(files.begin(), files.end(), [](const File& a, const File& b)
+		// the folder of a file in the tree: "Music Library/Hymns/2026"
+		auto treeFolder = [&folder, &directory](const File& file)
 			{
-				return a.getFileName().compareNatural(b.getFileName()) < 0;
+				const File parent = file.getParentDirectory();
+				if (parent == directory || !parent.isAChildOf(directory))
+				{
+					return folder;
+				}
+				return folder + "/" + parent.getRelativePathFrom(directory).replaceCharacter('\\', '/');
+			};
+		// the songs of the folder itself first, then those of its subfolders, folder by folder
+		std::sort(files.begin(), files.end(), [&treeFolder](const File& a, const File& b)
+			{
+				const int byFolder = treeFolder(a).compareNatural(treeFolder(b));
+				return byFolder != 0 ? byFolder < 0 : a.getFileName().compareNatural(b.getFileName()) < 0;
 			});
 
 		// the Bonus songs with their titles and composers from their list, in the order
@@ -524,13 +577,62 @@ void SongSelectorComponent::ScanSongs()
 				entry.title = song->title;
 				entry.composer = song->composer;
 			}
-			entry.folder = folder;
+			entry.folder = treeFolder(file);
 			entry.score = FindScore(file);
 			SetPdf(entry, file.withFileExtension(".pdf"));
 			allEntries.push_back(entry);
+
+			// its subfolder, and the subfolders above it, for the tree
+			for (String path = entry.folder; path.length() > folder.length() && !diskFolders.contains(path);
+				path = path.upToLastOccurrenceOf("/", false, false))
+			{
+				diskFolders.add(path);
+			}
 		}
 	}
 	scanned = true;
+	UpdateFolderTree(diskFolders);
+}
+
+// The subfolders found in the songs folder are put in the tree, and those that are not
+// there any more are taken out of it. If the chosen folder was one of those, the nearest
+// folder above it that is still there is chosen instead (without reading the songs again:
+// the caller shows the songs of currentFolder after this).
+void SongSelectorComponent::UpdateFolderTree(const StringArray& diskFolders)
+{
+	if (rootItem == nullptr)
+	{
+		return;
+	}
+	rootItem->RemoveMissingDiskFolders(diskFolders);
+	StringArray sorted(diskFolders);
+	sorted.sortNatural(); // (a folder comes before its subfolders)
+	for (const String& path : sorted)
+	{
+		FolderItem* item = rootItem.get();
+		String walked;
+		for (const String& part : StringArray::fromTokens(path, "/", ""))
+		{
+			walked = walked.isEmpty() ? part : walked + "/" + part;
+			// (the fixed folders of the tree exist already; what is below them is from the disk)
+			FolderItem* found = FindFolderItem(walked);
+			item = found != nullptr ? found : item->GetChild(part, true);
+		}
+	}
+
+	String folder = currentFolder;
+	while (folder.isNotEmpty() && FindFolderItem(folder) == nullptr)
+	{
+		folder = folder.upToLastOccurrenceOf("/", false, false);
+	}
+	if (folder != currentFolder && folder.isNotEmpty())
+	{
+		currentFolder = folder;
+		if (FolderItem* item = FindFolderItem(folder))
+		{
+			item->setSelected(true, true, dontSendNotification);
+		}
+	}
 }
 
 void SongSelectorComponent::UpdateEntries()
