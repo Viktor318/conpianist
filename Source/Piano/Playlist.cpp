@@ -270,15 +270,34 @@ void Playlist::Stop()
 
 void Playlist::Next()
 {
-	PlayFrom(m_current + 1);
+	int index = findAvailable(m_current + 1, 1);
+	if (index < 0 && m_repeat == rmAll)
+	{
+		index = findAvailable(0, 1); // after the last one: the first
+	}
+	PlayFrom(index >= 0 ? index : GetNumItems());
 }
 
 void Playlist::Previous()
 {
-	const int index = findAvailable((m_currentListed ? m_current : m_current + 1) - 1, -1);
+	int index = findAvailable((m_currentListed ? m_current : m_current + 1) - 1, -1);
+	if (index < 0 && m_repeat == rmAll)
+	{
+		index = findAvailable(GetNumItems() - 1, -1); // before the first one: the last
+	}
 	if (index >= 0)
 	{
 		PlayFrom(index);
+	}
+}
+
+void Playlist::SetRepeat(RepeatMode mode)
+{
+	if (mode != m_repeat)
+	{
+		m_repeat = mode;
+		Save();
+		changed();
 	}
 }
 
@@ -376,10 +395,29 @@ void Playlist::timerCallback()
 			}
 			else if (inState >= (uint32)GapMs)
 			{
+				if (m_repeat == rmOne && m_currentListed)
+				{
+					// the same song again: it is at its beginning (see the end of a song), so it
+					// is not loaded again
+					Logger::writeToLog("Playlist: the song is repeated: " + m_playing.title);
+					m_measure = 0;
+					m_player.Play();
+					setState(stStarting);
+					changed();
+					break;
+				}
 				bool loaded = false;
 				for (int i = findAvailable(m_current + 1, 1); i >= 0 && !loaded; i = findAvailable(i + 1, 1))
 				{
 					loaded = load(i);
+				}
+				if (!loaded && m_repeat == rmAll)
+				{
+					// the list again from its beginning (if no song can be loaded, the series ends)
+					for (int i = findAvailable(0, 1); i >= 0 && !loaded; i = findAvailable(i + 1, 1))
+					{
+						loaded = load(i);
+					}
 				}
 				if (!loaded)
 				{
@@ -396,6 +434,7 @@ void Playlist::timerCallback()
 void Playlist::Save() const
 {
 	XmlElement root("Playlist");
+	root.setAttribute("repeat", m_repeat == rmAll ? "all" : m_repeat == rmOne ? "one" : "off");
 	for (const Item& item : m_items)
 	{
 		XmlElement* song = root.createNewChildElement("Song");
@@ -434,6 +473,8 @@ void Playlist::Load()
 	const std::unique_ptr<XmlElement> root = m_storeFile.existsAsFile() ? XmlDocument::parse(m_storeFile) : nullptr;
 	if (root != nullptr && root->hasTagName("Playlist"))
 	{
+		const String repeat = root->getStringAttribute("repeat");
+		m_repeat = repeat == "all" ? rmAll : repeat == "one" ? rmOne : rmOff;
 		for (const XmlElement* song : root->getChildWithTagNameIterator("Song"))
 		{
 			Item item;

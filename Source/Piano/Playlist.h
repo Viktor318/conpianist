@@ -30,8 +30,10 @@
 // list can be reordered. While the series runs, the song that has ended is followed, after
 // a short pause, by the next one that can be loaded. The series stops when the playback is
 // stopped by hand before the end of a song, or when another song is loaded somewhere
-// else; it can be continued from the current song. The list is kept in a file and read
-// again at the next start (it is not played then).
+// else; it can be continued from the current song. With the repeat of one song the song
+// that has ended is played again; with the repeat of the list the first song follows the
+// last one. The list and the repeat mode are kept in a file and read again at the next
+// start (the list is not played then).
 //
 // The end of a song: the player stops by itself and goes back to the beginning of the
 // song, as it does when it is stopped by hand. So the measure the playback was at is
@@ -75,11 +77,18 @@ public:
 		virtual void SetSongWithoutScore(const String& songName) = 0;
 	};
 
+	enum RepeatMode
+	{
+		rmOff = 0, // the series ends after the last song
+		rmAll = 1, // the first song follows the last one
+		rmOne = 2  // the song that has ended is played again
+	};
+
 	class Listener
 	{
 	public:
 		virtual ~Listener() = default;
-		// the list, the current song or the state of the series has changed
+		// the list, the current song, the repeat mode or the state of the series has changed
 		virtual void PlaylistChanged() = 0;
 	};
 
@@ -115,8 +124,13 @@ public:
 	void Start();
 	// Stops the series; the song is paused if it is the one of the series.
 	void Stop();
+	// The next and the previous song that can be loaded (they do not repeat the song with
+	// rmOne either); with rmAll the first song follows the last one, and the other way round.
 	void Next();
 	void Previous();
+
+	RepeatMode GetRepeat() const { return m_repeat; }
+	void SetRepeat(RepeatMode mode);
 
 	void Save() const;
 	void Load();
@@ -145,6 +159,7 @@ private:
 	std::vector<Item> m_items;
 	ListenerList<Listener> m_listeners;
 	State m_state = stIdle;
+	RepeatMode m_repeat = rmOff;
 	int m_current = -1;           // see GetCurrent; after its song was removed: the one before it
 	bool m_currentListed = false; // the current song is in the list (at m_current)
 	Item m_playing;               // the song of the series (a copy: it may have been removed)

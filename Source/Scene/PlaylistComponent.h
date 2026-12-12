@@ -65,7 +65,7 @@ private:
 };
 
 // The Playlist window: the songs of the playlist (see Playlist), the buttons of the
-// series (Previous, Play / Stop, Next) above them, the buttons of the list (Up, Down,
+// series (Previous, Play / Stop, Next, and the repeat mode) above them, the buttons of the list (Up, Down,
 // Remove, Clear List) below, and an info line at the bottom. The song of the series is
 // shown in orange, as the loaded song in the Song Selector; a song that cannot be loaded
 // now is grey. A double click plays a song at once.
@@ -92,11 +92,25 @@ public:
 
 	static const int DefaultWidth = 500;
 	static const int DefaultHeight = 450;
-	static const int MinimumWidth = 500;
-	static const int MinimumHeight = 300;
+	// (the smallest width: the buttons at the bottom fit in a row, with the same gap
+	// before the Close button as between the others)
+	static const int MinimumWidth = 496;
+	static const int MinimumHeight = 450;
 
 private:
 	enum Column { colNumber = 1, colTitle, colComposer };
+
+	// The button of the repeat mode: two arrows going round (faint: no repeat; on an orange
+	// button: the whole list; with a "1" between them: one song). A click goes to the next mode.
+	class RepeatButton : public TextButton
+	{
+	public:
+		void SetMode(Playlist::RepeatMode mode);
+		void paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown) override;
+
+	private:
+		Playlist::RepeatMode m_mode = Playlist::rmOff;
+	};
 
 	void UpdateButtons();
 	void UpdateInfo();
@@ -107,6 +121,7 @@ private:
 	TextButton previousButton;
 	TextButton playButton;
 	TextButton nextButton;
+	RepeatButton repeatButton;
 	Label counterLabel;
 	TableListBox songTable{ {}, this };
 	TextButton upButton;
@@ -134,6 +149,9 @@ public:
 
 private:
 	void StoreBounds();
+	// what the frame and the title bar of the window may take of its size
+	static const int FrameWidthAllowance = 12;
+	static const int FrameHeightAllowance = 40;
 
 	Settings& settings;
 };

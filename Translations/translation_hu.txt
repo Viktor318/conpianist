@@ -685,3 +685,6 @@ countries: hu
 "Adds the selected song at the end of the playlist" = "A kijelölt dalt a lejátszási lista végére teszi"
 "Adds the songs listed at the end of the playlist and plays them one after the other" = "A listában látható dalokat a lejátszási lista végére teszi, és egymás után lejátssza őket"
 "Added to the playlist: SONGNAME" = "A lejátszási listához adva: SONGNAME"
+"Repeat: off (click to change)" = "Ismétlés: nincs (kattintásra vált)"
+"Repeat: the whole list (click to change)" = "Ismétlés: a teljes lista (kattintásra vált)"
+"Repeat: one song (click to change)" = "Ismétlés: egy dal (kattintásra vált)"

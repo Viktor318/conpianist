@@ -72,6 +72,63 @@ void PlaylistPianoPlayer::PianoStateChanged(PianoController::Aspect aspect, Pian
 }
 
 //==============================================================================
+void PlaylistComponent::RepeatButton::SetMode(Playlist::RepeatMode mode)
+{
+	m_mode = mode;
+	// (a button that is on is orange, one that is off looks like the other buttons: see LookAndFeel)
+	if (mode == Playlist::rmOff)
+	{
+		getProperties().remove("toggle");
+	}
+	else
+	{
+		getProperties().set("toggle", true);
+	}
+	setToggleState(mode != Playlist::rmOff, dontSendNotification);
+	setTooltip(mode == Playlist::rmAll ? TRANS("Repeat: the whole list (click to change)") :
+		mode == Playlist::rmOne ? TRANS("Repeat: one song (click to change)") : TRANS("Repeat: off (click to change)"));
+	repaint();
+}
+
+void PlaylistComponent::RepeatButton::paintButton(Graphics& g, bool shouldDrawButtonAsHighlighted, bool shouldDrawButtonAsDown)
+{
+	TextButton::paintButton(g, shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown); // (the frame; it has no text)
+
+	// the icon on a 22 x 22 grid, in the middle of the button
+	Path arrows;
+	arrows.startNewSubPath(4.0f, 11.0f);
+	arrows.lineTo(4.0f, 9.0f);
+	arrows.quadraticTo(4.0f, 6.0f, 7.0f, 6.0f);
+	arrows.lineTo(17.0f, 6.0f);
+	arrows.startNewSubPath(14.5f, 3.5f);
+	arrows.lineTo(17.0f, 6.0f);
+	arrows.lineTo(14.5f, 8.5f);
+	arrows.startNewSubPath(18.0f, 11.0f);
+	arrows.lineTo(18.0f, 13.0f);
+	arrows.quadraticTo(18.0f, 16.0f, 15.0f, 16.0f);
+	arrows.lineTo(5.0f, 16.0f);
+	arrows.startNewSubPath(7.5f, 13.5f);
+	arrows.lineTo(5.0f, 16.0f);
+	arrows.lineTo(7.5f, 18.5f);
+
+	const Rectangle<float> bounds = getLocalBounds().toFloat();
+	const float scale = jmin(bounds.getWidth(), bounds.getHeight()) * 0.72f / 22.0f;
+	const AffineTransform transform = AffineTransform::translation(-11.0f, -11.0f).scaled(scale)
+		.translated(bounds.getCentreX(), bounds.getCentreY());
+	const float alpha = !isEnabled() ? 0.4f : m_mode == Playlist::rmOff ? 0.55f : 1.0f;
+	g.setColour(Colours::white.withAlpha(alpha));
+	g.strokePath(arrows, PathStrokeType(1.7f, PathStrokeType::curved, PathStrokeType::rounded), transform);
+	if (m_mode == Playlist::rmOne)
+	{
+		Path one;
+		one.startNewSubPath(10.0f, 10.0f);
+		one.lineTo(11.5f, 9.0f);
+		one.lineTo(11.5f, 13.3f);
+		g.strokePath(one, PathStrokeType(1.5f, PathStrokeType::mitered, PathStrokeType::rounded), transform);
+	}
+}
+
+//==============================================================================
 PlaylistComponent::PlaylistComponent(Playlist& playlist) : playlist(playlist)
 {
 	previousButton.setButtonText(TRANS("Previous"));
@@ -98,6 +155,15 @@ PlaylistComponent::PlaylistComponent(Playlist& playlist) : playlist(playlist)
 	nextButton.setTooltip(TRANS("Plays the next song of the playlist"));
 	nextButton.onClick = [this]() { this->playlist.Next(); };
 	addAndMakeVisible(nextButton);
+
+	// a click goes to the next repeat mode: off, the whole list, one song
+	repeatButton.onClick = [this]()
+		{
+			const Playlist::RepeatMode mode = this->playlist.GetRepeat();
+			this->playlist.SetRepeat(mode == Playlist::rmOff ? Playlist::rmAll :
+				mode == Playlist::rmAll ? Playlist::rmOne : Playlist::rmOff);
+		};
+	addAndMakeVisible(repeatButton);
 
 	counterLabel.setFont(Font(14.0f));
 	counterLabel.setColour(Label::textColourId, GreyTextColour);
@@ -187,7 +253,8 @@ void PlaylistComponent::resized()
 	previousButton.setBounds(Margin, Margin, 96, ButtonHeight);
 	playButton.setBounds(previousButton.getRight() + ButtonGap, Margin, 120, ButtonHeight);
 	nextButton.setBounds(playButton.getRight() + ButtonGap, Margin, 104, ButtonHeight);
-	counterLabel.setBounds(nextButton.getRight() + ButtonGap, Margin, getWidth() - Margin - (nextButton.getRight() + ButtonGap), ButtonHeight);
+	repeatButton.setBounds(nextButton.getRight() + ButtonGap, Margin, 40, ButtonHeight);
+	counterLabel.setBounds(repeatButton.getRight() + ButtonGap, Margin, getWidth() - Margin - (repeatButton.getRight() + ButtonGap), ButtonHeight);
 
 	// from the bottom: the info line, above it the buttons of the list
 	const int infoY = getHeight() - Margin - InfoHeight;
@@ -197,7 +264,8 @@ void PlaylistComponent::resized()
 	downButton.setBounds(upButton.getRight() + ButtonGap, buttonY, 60, ButtonHeight);
 	removeButton.setBounds(downButton.getRight() + ButtonGap, buttonY, 104, ButtonHeight);
 	clearButton.setBounds(removeButton.getRight() + ButtonGap, buttonY, 112, ButtonHeight);
-	closeButton.setBounds(getWidth() - Margin - 108, buttonY, 108, ButtonHeight);
+	// (at the right edge, but never over the Clear List button)
+	closeButton.setBounds(jmax(getWidth() - Margin - 108, clearButton.getRight() + ButtonGap), buttonY, 108, ButtonHeight);
 
 	const int tableY = Margin + ButtonHeight + ButtonGap;
 	songTable.setBounds(Margin, tableY, getWidth() - 2 * Margin, buttonY - ButtonGap - tableY);
@@ -229,6 +297,7 @@ void PlaylistComponent::UpdateButtons()
 	downButton.setEnabled(row >= 0 && row < count - 1);
 	removeButton.setEnabled(row >= 0 && row < count);
 	clearButton.setEnabled(count > 0);
+	repeatButton.SetMode(playlist.GetRepeat());
 }
 
 void PlaylistComponent::UpdateInfo()
@@ -355,7 +424,9 @@ PlaylistWindow::PlaylistWindow(Settings& settings, Playlist& playlist) :
 {
 	setContentOwned(new PlaylistComponent(playlist), true);
 	setResizable(true, !isUsingNativeTitleBar());
-	setResizeLimits(PlaylistComponent::MinimumWidth, PlaylistComponent::MinimumHeight, 10000, 10000);
+	// (the limits are those of the window with its frame and title bar, which the system
+	// draws: with the allowance the content is not smaller than its minimum size)
+	setResizeLimits(PlaylistComponent::MinimumWidth + FrameWidthAllowance, PlaylistComponent::MinimumHeight + FrameHeightAllowance, 10000, 10000);
 }
 
 // The position and the size are remembered (saved with the settings when the program exits).
