@@ -22,6 +22,7 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "PianoController.h"
 #include "Presets.h"
+#include "Playlist.h"
 #include "Settings.h"
 #include "GuiHelper.h"
 
@@ -32,7 +33,9 @@
 // file in their folder (named like the score, see Settings::GetSongMidi). The other folders
 // list their MIDI files; their subfolders that have songs are shown in the tree as they
 // are on the disk (a folder lists its own songs and those of its subfolders). The search
-// looks in every folder (title and composer).
+// looks in every folder (title and composer). The songs can be put into the playlist (see
+// Playlist): the selected one, or all the songs listed, which are then played one after
+// the other.
 class SongSelectorComponent : public Component,
 	public PianoController::Listener,
 	public TableListBoxModel
@@ -63,10 +66,12 @@ public:
 	std::function<void(const File& file)> onLoadFile;
 	// the file dialog of the left panel, for a song outside the songs folder
 	std::function<void()> onOpenFile;
+	// adds songs at the end of the playlist; play: they are played from the first one added
+	std::function<void(const std::vector<Playlist::Item>& items, bool play)> onAddToPlaylist;
 
 	static const int DefaultWidth = 760;
 	static const int DefaultHeight = 520;
-	static const int MinimumWidth = 560;
+	static const int MinimumWidth = 680; // (the five buttons at the bottom are in one row)
 	static const int MinimumHeight = 380;
 
 private:
@@ -96,6 +101,7 @@ private:
 	void LoadSelected(bool play = false);
 	void StartPendingPlayback();
 	bool IsCurrentSong(const Entry& entry) const;
+	static Playlist::Item PlaylistItem(const Entry& entry);
 	bool IsPresetFolder(const String& folder) const;
 	FolderItem* FindFolderItem(const String& folder) const;
 	static File FindScore(const File& midiFile);
@@ -116,6 +122,8 @@ private:
 	TextEditor searchEditor;
 	TableListBox songTable{ {}, this };
 	Label infoLabel;
+	TextButton addToPlaylistButton;
+	TextButton playAllButton;
 	TextButton openFileButton;
 	TextButton loadButton;
 	TextButton closeButton;

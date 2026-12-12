@@ -135,6 +135,8 @@
               file="Source/Piano/SoundFontMap.cpp"/>
         <FILE id="SfAMpH" name="SoundFontMap.h" compile="0" resource="0"
               file="Source/Piano/SoundFontMap.h"/>
+        <FILE id="Pl1LsC" name="Playlist.cpp" compile="1" resource="0" file="Source/Piano/Playlist.cpp"/>
+        <FILE id="Pl2LsH" name="Playlist.h" compile="0" resource="0" file="Source/Piano/Playlist.h"/>
         <FILE id="Xg1MpC" name="XgMapper.cpp" compile="1" resource="0"
               file="Source/Piano/XgMapper.cpp"/>
         <FILE id="Xg2MpH" name="XgMapper.h" compile="0" resource="0"
@@ -259,6 +261,10 @@
               file="Source/Scene/SongSelectorComponent.cpp"/>
         <FILE id="Sg8LsH" name="SongSelectorComponent.h" compile="0" resource="0"
               file="Source/Scene/SongSelectorComponent.h"/>
+        <FILE id="Pl3CoC" name="PlaylistComponent.cpp" compile="1" resource="0"
+              file="Source/Scene/PlaylistComponent.cpp"/>
+        <FILE id="Pl4CoH" name="PlaylistComponent.h" compile="0" resource="0"
+              file="Source/Scene/PlaylistComponent.h"/>
         <FILE id="D6Rr0S" name="ScoreComponent.cpp" compile="1" resource="0"
               file="Source/Scene/ScoreComponent.cpp"/>
         <FILE id="OgwLWJ" name="ScoreComponent.h" compile="0" resource="0"

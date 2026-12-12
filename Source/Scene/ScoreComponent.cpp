@@ -3045,6 +3045,22 @@ void LomseScoreComponent::LoadSong()
 	m_checkedScoreText = String();
 	m_faultyScore = String();
 
+	// a song of the playlist is played without its score (see Playlist): nothing is looked
+	// for, as for a song that has no score (a score can still be loaded by hand)
+	if (m_settings.songWithoutScore.isNotEmpty())
+	{
+		const String songName = m_pianoController.GetSongName();
+		const String without = m_settings.songWithoutScore;
+		if (songName.replaceCharacter('\\', '/') == without.replaceCharacter('\\', '/') ||
+			(File::isAbsolutePath(songName) && File::isAbsolutePath(without) && File(songName) == File(without)))
+		{
+			m_chosenScore = File();
+			loadButton->setVisible(m_presenter == nullptr);
+			repaint();
+			return;
+		}
+	}
+
 	// the score chosen by the user for this song comes before the scores found by name
 	const File chosenScore = m_chosenScore;
 	m_chosenScore = File();

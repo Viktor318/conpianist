@@ -690,6 +690,19 @@ SceneComponent::SceneComponent (Settings& settings)
 	songSelectorButton->setTooltip(TRANS("Song Selector"));
 	songSelectorButton->onClick = [this]() { showSongSelector(); };
 	songSelectorButton->setBounds(getWidth() - 360 - 32, 8, 32, 28);
+	// the playlist: read from its file (not played); its songs are loaded like those of the
+	// Song Selector
+	playlistPlayer = std::make_unique<PlaylistPianoPlayer>(settings, pianoController);
+	playlistPlayer->onLoadFile = [this](const File& file) { playbackComponent->loadSongFile(file); };
+	playlist = std::make_unique<Playlist>(*playlistPlayer, settings.GetSongsDirectory(),
+		settings.GetLastStateFile().getSiblingFile("Playlist.xml"));
+	playlist->Load();
+	playlistPlayer->onChanged = [this]() { if (playlist) playlist->Refresh(); };
+	playlistButton.reset(new TopBarButton("Playlist Button", TopBarButton::iconPlaylist));
+	addAndMakeVisible(playlistButton.get());
+	playlistButton->setTooltip(TRANS("Playlist (L)"));
+	playlistButton->onClick = [this]() { showPlaylist(); };
+	playlistButton->setBounds(getWidth() - 360 - 32, 8, 32, 28); // (placed by layoutTopBar)
 	recorderButton.reset(new TopBarButton("Recorder Button", TopBarButton::iconRecord));
 	addAndMakeVisible(recorderButton.get());
 	recorderButton->setTooltip(TRANS("Recording"));
@@ -735,6 +748,12 @@ SceneComponent::SceneComponent (Settings& settings)
 	// AccompanimentComponent::HandleShortcut)
 	shortcutKeys.handler = [this](const KeyPress& key)
 		{
+			// L: the Playlist window
+			if (!key.getModifiers().isAnyModifierKeyDown() && CharacterFunctions::toLowerCase(key.getTextCharacter()) == 'l')
+			{
+				togglePlaylist();
+				return true;
+			}
 			AccompanimentComponent* content = accompanimentWindow ?
 				dynamic_cast<AccompanimentComponent*>(accompanimentWindow->getContentComponent()) : nullptr;
 			return content != nullptr && content->HandleShortcut(key);
@@ -838,6 +857,9 @@ SceneComponent::~SceneComponent()
     balanceWindow = nullptr;
     pianoRoomWindow = nullptr;
     songSelectorWindow = nullptr;
+    playlistWindow = nullptr;
+    playlist = nullptr;       // (after its window, before its player)
+    playlistPlayer = nullptr;
     audioInputWindow = nullptr;
     audioRecorder = nullptr; // (after its windows: closes the audio devices; the built-in synthesizer plays no more)
     if (iconPanel)
@@ -852,6 +874,7 @@ SceneComponent::~SceneComponent()
     pianoRoomButton = nullptr;
     recorderButton = nullptr;
     songSelectorButton = nullptr;
+    playlistButton = nullptr;
     saveLastState(); // restored at the next start
     logStep("state saved");
     // MIDI In is closed first (the output stays open), so no more notes arrive;
@@ -2209,7 +2232,8 @@ void SceneComponent::createIconStrip()
 	iconPanel.reset(new Component());
 	addAndMakeVisible(iconStrip.get());
 	// (the buttons are moved from the top bar into the panel of the strip, in their order)
-	for (Button* button : {(Button*)songSelectorButton.get(), (Button*)recorderButton.get(), (Button*)accompanimentButton.get(),
+	for (Button* button : {(Button*)songSelectorButton.get(), (Button*)playlistButton.get(), (Button*)recorderButton.get(),
+		(Button*)accompanimentButton.get(),
 		(Button*)otsButton.get(), (Button*)styleMixerButton.get(), (Button*)balanceButton.get(), (Button*)pianoRoomButton.get(),
 		(Button*)keyboardButton.get(), (Button*)muteButton.get()})
 	{
@@ -2806,6 +2830,15 @@ void SceneComponent::showSongSelector()
 		{
 			selector->onLoadFile = [this](const File& file) { playbackComponent->loadSongFile(file); };
 			selector->onOpenFile = [this]() { playbackComponent->chooseSongFile(); };
+			selector->onAddToPlaylist = [this](const std::vector<Playlist::Item>& items, bool play)
+				{
+					const int first = playlist->Add(items);
+					if (play)
+					{
+						showPlaylist();
+						playlist->PlayFrom(first);
+					}
+				};
 		}
 	}
 	else if (SongSelectorComponent* selector = songSelectorWindow->GetSelector())
@@ -2815,6 +2848,39 @@ void SceneComponent::showSongSelector()
 	songSelectorWindow->setVisible(true);
 	songSelectorWindow->setMinimised(false);
 	songSelectorWindow->toFront(true);
+}
+
+// The Playlist window: the playlist itself belongs to the main window (see playlist).
+void SceneComponent::showPlaylist()
+{
+	if (!playlistWindow)
+	{
+		playlistWindow = std::make_unique<PlaylistWindow>(settings, *playlist);
+		addShortcutKeys(*playlistWindow);
+		if (!playlistWindow->RestoreBounds())
+		{
+			playlistWindow->centreAroundComponent(this, playlistWindow->getWidth(), playlistWindow->getHeight());
+		}
+	}
+	else
+	{
+		playlist->Refresh(); // (a file of a song may have been added or removed meanwhile)
+	}
+	playlistWindow->setVisible(true);
+	playlistWindow->setMinimised(false);
+	playlistWindow->toFront(true);
+}
+
+void SceneComponent::togglePlaylist()
+{
+	if (playlistWindow && playlistWindow->isVisible() && !playlistWindow->isMinimised())
+	{
+		playlistWindow->closeButtonPressed();
+	}
+	else
+	{
+		showPlaylist();
+	}
 }
 
 void SceneComponent::showStyleMixer()

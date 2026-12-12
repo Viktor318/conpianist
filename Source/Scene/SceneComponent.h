@@ -38,6 +38,7 @@
 #include "BalanceComponent.h"
 #include "PianoRoomComponent.h"
 #include "SongSelectorComponent.h"
+#include "PlaylistComponent.h"
 #include "MidiAudioSettings.h"
 #include "AudioRecorder.h"
 #include "FactoryOts.h"
@@ -107,6 +108,9 @@ public:
 	void showPianoRoom();
 	void showAudioInput();
 	void showSongSelector();
+	void showPlaylist();
+	// (the L key) shows the Playlist window, or closes it if it is shown
+	void togglePlaylist();
 	void resetMidiConnector();
 	void updatePlaybackSource();
 	// The piano's MIDI port that is available now: the chosen one, or (automatic) the
@@ -187,10 +191,16 @@ private:
     std::unique_ptr<BalanceWindow> balanceWindow; // Balance window, likewise
     std::unique_ptr<PianoRoomWindow> pianoRoomWindow; // Piano Room window, likewise
     std::unique_ptr<SongSelectorWindow> songSelectorWindow; // Song Selector window, likewise
+    // The playlist and its player belong to the main window (the series goes on while the
+    // Playlist window is closed); the window is created when first opened.
+    std::unique_ptr<PlaylistPianoPlayer> playlistPlayer;
+    std::unique_ptr<Playlist> playlist;
+    std::unique_ptr<PlaylistWindow> playlistWindow;
     std::unique_ptr<MidiAudioSettingsWindow> audioInputWindow; // MIDI and Audio Settings window, likewise
     // top bar buttons created in code, from left to right; then come the Balance button
     // (created by the Projucer) and the Piano Room button
     std::unique_ptr<TopBarButton> songSelectorButton;
+    std::unique_ptr<TopBarButton> playlistButton; // (right of the Song Selector button)
     std::unique_ptr<TopBarButton> recorderButton;
     std::unique_ptr<TopBarButton> accompanimentButton;
     std::unique_ptr<TopBarButton> otsButton;

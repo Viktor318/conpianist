@@ -439,6 +439,18 @@ void TopBarButton::drawIcon(Graphics& g, Icon icon)
 			break;
 		}
 
+		case iconPlaylist:
+		{
+			// three lines of a list; a play triangle in the place of the left part of the first
+			Path triangle;
+			triangle.addTriangle(x0 + 1.5f, y0 + 2.0f, x0 + 1.5f, y0 + 10.0f, x0 + 8.5f, y0 + 6.0f);
+			g.fillPath(triangle);
+			g.fillRoundedRectangle(x0 + 11.0f, y0 + 5.0f, 9.5f, 2.0f, 0.6f);
+			g.fillRoundedRectangle(x0 + 1.5f, y0 + 12.5f, 19.0f, 2.0f, 0.6f);
+			g.fillRoundedRectangle(x0 + 1.5f, y0 + 18.0f, 19.0f, 2.0f, 0.6f);
+			break;
+		}
+
 		case iconOts:
 			GuiHelper::DrawOtsIcon(g, area, 1.5f);
 			break;

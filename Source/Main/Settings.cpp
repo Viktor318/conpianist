@@ -135,6 +135,10 @@ void Settings::Save()
 	prop.setValue("SongSelector.Window.Y", songSelectorWindowBounds.getY());
 	prop.setValue("SongSelector.Window.W", songSelectorWindowBounds.getWidth());
 	prop.setValue("SongSelector.Window.H", songSelectorWindowBounds.getHeight());
+	prop.setValue("Playlist.Window.X", playlistWindowBounds.getX());
+	prop.setValue("Playlist.Window.Y", playlistWindowBounds.getY());
+	prop.setValue("Playlist.Window.W", playlistWindowBounds.getWidth());
+	prop.setValue("Playlist.Window.H", playlistWindowBounds.getHeight());
 
 	prop.save();
 	sendChangeMessage();
@@ -279,6 +283,11 @@ void Settings::Load()
 		prop.getIntValue("SongSelector.Window.Y", songSelectorWindowBounds.getY()),
 		prop.getIntValue("SongSelector.Window.W", songSelectorWindowBounds.getWidth()),
 		prop.getIntValue("SongSelector.Window.H", songSelectorWindowBounds.getHeight()));
+	playlistWindowBounds.setBounds(
+		prop.getIntValue("Playlist.Window.X", playlistWindowBounds.getX()),
+		prop.getIntValue("Playlist.Window.Y", playlistWindowBounds.getY()),
+		prop.getIntValue("Playlist.Window.W", playlistWindowBounds.getWidth()),
+		prop.getIntValue("Playlist.Window.H", playlistWindowBounds.getHeight()));
 }
 
 const char* Settings::KeyName(int index, bool minor)

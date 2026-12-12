@@ -124,6 +124,8 @@ public:
 	Point<int> audioInputWindowPos{NoWindowPos, NoWindowPos};
 	// the Song Selector window can be resized: its position and size
 	Rectangle<int> songSelectorWindowBounds{NoWindowPos, NoWindowPos, 0, 0};
+	// the Playlist window likewise
+	Rectangle<int> playlistWindowBounds{NoWindowPos, NoWindowPos, 0, 0};
 	// true if a window of this size at this (saved) position can be reached on a screen
 	static bool IsWindowPosUsable(Point<int> pos, int width);
 	bool keyboardVisible = false;
@@ -160,6 +162,10 @@ public:
 	bool rtpLogging = false;
 	String language; // UI language: "en", "hu" or empty (use the system language)
 	String lastSong; // full path of the last loaded song, reloaded at start with USB playback
+	// Not saved: the song the playlist is loading or playing (its name as the piano
+	// controller gives it); the score of this song is not shown when it is loaded (see
+	// Playlist). Empty: none.
+	String songWithoutScore;
 	String midiIn2;  // MIDI In (a MIDI keyboard beside or instead of the piano; "MidiIn2" in the file); empty: none
 	String midiOut;  // MIDI Out: used when the piano is not available (or chosen); never empty after loading
 	                 // (or the built-in synthesizer, or the port of the program: see MidiDeviceConnector)

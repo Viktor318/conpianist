@@ -294,6 +294,36 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	infoLabel.setMinimumHorizontalScale(0.8f);
 	addAndMakeVisible(infoLabel);
 
+	addToPlaylistButton.setButtonText(TRANS("Add to Playlist"));
+	addToPlaylistButton.setTooltip(TRANS("Adds the selected song at the end of the playlist"));
+	addToPlaylistButton.onClick = [this]()
+		{
+			const int row = songTable.getSelectedRow();
+			if (row >= 0 && row < (int)entries.size() && onAddToPlaylist)
+			{
+				onAddToPlaylist({PlaylistItem(entries[(size_t)row])}, false);
+				message = TRANS("Added to the playlist: SONGNAME").replace("SONGNAME", entries[(size_t)row].title);
+				UpdateInfo();
+			}
+		};
+	addAndMakeVisible(addToPlaylistButton);
+
+	playAllButton.setButtonText(TRANS("Play All"));
+	playAllButton.setTooltip(TRANS("Adds the songs listed at the end of the playlist and plays them one after the other"));
+	playAllButton.onClick = [this]()
+		{
+			if (!entries.empty() && onAddToPlaylist)
+			{
+				std::vector<Playlist::Item> items;
+				for (const Entry& entry : entries)
+				{
+					items.push_back(PlaylistItem(entry));
+				}
+				onAddToPlaylist(items, true);
+			}
+		};
+	addAndMakeVisible(playAllButton);
+
 	openFileButton.setButtonText(TRANS("Open File..."));
 	openFileButton.setTooltip(TRANS("Loads a MIDI file from another folder"));
 	openFileButton.onClick = [this]() { if (onOpenFile) onOpenFile(); };
@@ -348,8 +378,11 @@ void SongSelectorComponent::paint(Graphics& g)
 void SongSelectorComponent::resized()
 {
 	const int treeWidth = jlimit(180, 260, getWidth() * 30 / 100);
+	// from the bottom: the info line, above it the buttons in one row
 	const int bottomHeight = 30;
-	const int bottomY = getHeight() - Margin - bottomHeight;
+	const int infoHeight = 20;
+	const int infoY = getHeight() - Margin - infoHeight;
+	const int bottomY = infoY - 4 - bottomHeight;
 
 	folderTree.setBounds(Margin + 1, Margin + 1, treeWidth - 2, bottomY - 2 * Margin - 2);
 
@@ -361,11 +394,13 @@ void SongSelectorComponent::resized()
 	headerLabel.setBounds(listX - 4, Margin - 1, searchLabel.getX() - 3 - (listX - 4), 26);
 	songTable.setBounds(listX, Margin + 24 + 6, listWidth, bottomY - Margin - (Margin + 24 + 6));
 
-	// buttons on the right, the info line takes the rest
+	// the buttons of the playlist on the left, the others on the right
+	addToPlaylistButton.setBounds(Margin, bottomY, 124, bottomHeight);
+	playAllButton.setBounds(addToPlaylistButton.getRight() + 8, bottomY, 132, bottomHeight);
 	closeButton.setBounds(getWidth() - Margin - 108, bottomY, 108, bottomHeight);
 	loadButton.setBounds(closeButton.getX() - 8 - 104, bottomY, 104, bottomHeight);
 	openFileButton.setBounds(loadButton.getX() - 8 - 130, bottomY, 130, bottomHeight);
-	infoLabel.setBounds(Margin - 4, bottomY - 2, openFileButton.getX() - 8 - (Margin - 4), bottomHeight + 4);
+	infoLabel.setBounds(Margin - 4, infoY, getWidth() - 2 * Margin + 8, infoHeight);
 }
 
 void SongSelectorComponent::PianoStateChanged(PianoController::Aspect aspect, PianoController::Channel)
@@ -726,6 +761,22 @@ void SongSelectorComponent::UpdateButtons()
 {
 	const int row = songTable.getSelectedRow();
 	loadButton.setEnabled(row >= 0 && row < (int)entries.size() && entries[row].available);
+	addToPlaylistButton.setEnabled(row >= 0 && row < (int)entries.size());
+	playAllButton.setEnabled(!entries.empty());
+}
+
+// The song as an item of the playlist.
+Playlist::Item SongSelectorComponent::PlaylistItem(const Entry& entry)
+{
+	Playlist::Item item;
+	if (entry.song != nullptr)
+	{
+		item.presetPath = entry.song->path;
+	}
+	item.file = entry.file;
+	item.title = entry.title;
+	item.composer = entry.composer;
+	return item;
 }
 
 bool SongSelectorComponent::IsCurrentSong(const Entry& entry) const

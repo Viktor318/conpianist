@@ -97,6 +97,7 @@ public:
 		iconAccompaniment, // Accompaniment window: a drum with two sticks
 		iconStyleMixer,    // Accompaniment mixer window: a drum below three faders
 		iconSongs,         // Song Selector window: a list with a note
+		iconPlaylist,      // Playlist window: a list with a play triangle before its first line
 		iconOts            // OTS window: four buttons, one of them lit
 	};
 

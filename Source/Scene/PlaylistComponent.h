@@ -1,0 +1,139 @@
+/*
+ *  This file is part of ConPianist. See <https://github.com/Viktor318/conpianist>.
+ *
+ *  Copyright (C) 2026 Viktor Oszkó <oszko.viktor@gmail.com>
+ *
+ *  This program is free software; you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation; either version 3 of the License, or
+ *  (at your option) any later version.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+
+#pragma once
+
+#include "../JuceLibraryCode/JuceHeader.h"
+
+#include "PianoController.h"
+#include "Playlist.h"
+#include "Settings.h"
+#include "GuiHelper.h"
+
+// The player of the playlist: the piano (its own player, or the own player of the
+// program) through PianoController. A MIDI file is loaded the way the Song Selector
+// loads it (onLoadFile, set by the main window).
+class PlaylistPianoPlayer : public Playlist::Player, public PianoController::Listener
+{
+public:
+	PlaylistPianoPlayer(Settings& settings, PianoController& pianoController);
+	~PlaylistPianoPlayer() override;
+
+	String GetSongName() override { return pianoController.GetSongName(); }
+	bool IsSongLoaded() override { return pianoController.IsSongLoaded(); }
+	bool IsPlaying() override { return pianoController.GetPlaying(); }
+	int GetMeasure() override { return pianoController.GetPosition().measure; }
+	int GetLastMeasure() override { return pianoController.GetLastMeasure(); }
+	bool IsPianoPlayer() override { return pianoController.GetPlaybackSource() == PianoController::psPiano; }
+	bool LoadPresetSong(const String& presetPath) override { return pianoController.LoadPresetSong(presetPath); }
+	void LoadFile(const File& file) override { if (onLoadFile) onLoadFile(file); }
+	void Play() override { pianoController.Play(); }
+	void Pause() override { pianoController.Pause(); }
+	int GetLoadCount() override { return loadCount.load(); }
+	void SetSongWithoutScore(const String& songName) override { settings.songWithoutScore = songName; }
+
+	void PianoStateChanged(PianoController::Aspect aspect, PianoController::Channel channel) override;
+
+	std::function<void(const File& file)> onLoadFile;
+	// (message thread) what the songs can be loaded with, or the loaded song, has changed
+	std::function<void()> onChanged;
+
+private:
+	Settings& settings;
+	PianoController& pianoController;
+	std::atomic<int> loadCount{0};
+
+	JUCE_DECLARE_WEAK_REFERENCEABLE(PlaylistPianoPlayer)
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistPianoPlayer)
+};
+
+// The Playlist window: the songs of the playlist (see Playlist), the buttons of the
+// series (Previous, Play / Stop, Next) above them, the buttons of the list (Up, Down,
+// Remove, Clear List) below, and an info line at the bottom. The song of the series is
+// shown in orange, as the loaded song in the Song Selector; a song that cannot be loaded
+// now is grey. A double click plays a song at once.
+class PlaylistComponent : public Component,
+	public Playlist::Listener,
+	public TableListBoxModel
+{
+public:
+	explicit PlaylistComponent(Playlist& playlist);
+	~PlaylistComponent() override;
+
+	void paint(Graphics& g) override;
+	void resized() override;
+	void PlaylistChanged() override;
+
+	// TableListBoxModel
+	int getNumRows() override;
+	void paintRowBackground(Graphics& g, int rowNumber, int width, int height, bool rowIsSelected) override;
+	void paintCell(Graphics& g, int rowNumber, int columnId, int width, int height, bool rowIsSelected) override;
+	void cellDoubleClicked(int rowNumber, int columnId, const MouseEvent& event) override;
+	void returnKeyPressed(int lastRowSelected) override;
+	void deleteKeyPressed(int lastRowSelected) override;
+	void selectedRowsChanged(int lastRowSelected) override;
+
+	static const int DefaultWidth = 500;
+	static const int DefaultHeight = 450;
+	static const int MinimumWidth = 500;
+	static const int MinimumHeight = 300;
+
+private:
+	enum Column { colNumber = 1, colTitle, colComposer };
+
+	void UpdateButtons();
+	void UpdateInfo();
+	void ClearList();
+
+	Playlist& playlist;
+
+	TextButton previousButton;
+	TextButton playButton;
+	TextButton nextButton;
+	Label counterLabel;
+	TableListBox songTable{ {}, this };
+	TextButton upButton;
+	TextButton downButton;
+	TextButton removeButton;
+	TextButton clearButton;
+	TextButton closeButton;
+	Label infoLabel;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistComponent)
+};
+
+// The window of the playlist: it can be resized and minimised, its position and size are
+// remembered. The playlist itself belongs to the main window: the series goes on while
+// this window is closed.
+class PlaylistWindow : public ToolWindow
+{
+public:
+	PlaylistWindow(Settings& settings, Playlist& playlist);
+	void moved() override;
+	void resized() override;
+	// Puts the window where it was the last time, with its size; false if that is not known
+	// (or not on a screen any more).
+	bool RestoreBounds();
+
+private:
+	void StoreBounds();
+
+	Settings& settings;
+};
