@@ -4,7 +4,7 @@
 
 A **ConPianist** (Connected Pianist) a Yamaha CSP (Clavinova Smart Piano) sorozatú digitális zongorák vezérlőprogramja, a Yamaha „Smart Pianist” alkalmazásának alternatívája. Ez a változat **Windowson** és **iPaden** fut: a zongorát hálózaton vagy USB-kábelen éri el, és zongora nélkül is tud dalokat lejátszani a beépített szintetizátorán vagy egy MIDI-eszközön.
 
-![Lejátszás kottával](docs/screenshots/playback-hu.png)
+![A főablak](docs/screenshots/main-hu.png)
 
 ## Tartalom
 
@@ -47,6 +47,8 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 - **Zongora nélkül is használható:** ha a zongora nem érhető el, a lejátszás a MIDI Outra vált. Ez alapból a beépített szintetizátor; a MIDI- és audiobeállításokban más MIDI-eszköz is megadható (például loopMIDI-n át egy szoftveres hangszer).
 - **Ugyanabban az állapotban indul, ahogy bezárták:** lejátszási mód, hangszínek, kíséret, Keverő, a betöltött dal és a pozíció, az ablakok helye.
 
+![Kapcsolat beállításai](docs/screenshots/connection-hu.png)
+
 ### Lejátszás
 
 - **Három lejátszó**, a bal panelen választható:
@@ -59,6 +61,8 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 - **Szólamok:** kíséret, jobb kéz, bal kéz külön kapcsolható.
 - **Stream Lights** (ki, be, lassú, gyors) és **Segéd** (vezetett gyakorlás) a zongora lejátszójával.
 - **A zongora beépített dalai kimenthetők** MIDI-fájlba, saját használatra.
+
+![Dalválasztó](docs/screenshots/song-selector-hu.png)
 
 ### Kotta
 
@@ -96,6 +100,8 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 - **Kíséret keverő** a kíséret nyolc szólamához.
 - **OTS (One Touch Setting):** stílusonként 8 saját és 4 gyári beállítás. A gyári OTS a Yamaha CVP, Genos és PSR hangszerek stílusfájljaiból olvasható be, a CSP-170 hangszíneire fordítva.
 
+![Kíséret és OTS](docs/screenshots/accompaniment-hu.png)
+
 ### Felvétel
 
 - **Az élő játék felvétele MIDI-fájlba:** a zongora billentyűi, a MIDI-billentyűzet és a virtuális billentyűzet.
@@ -103,6 +109,8 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 - **Metronóm, beszámolás, automatikus indítás** az első hangra; visszahallgatás, kvantálás mentéskor.
 - **A fájlba bekerül** a hangnem, a felismert akkordok, a tempóváltások, a hangszínek és a keverőbeállítások, így kottaszerkesztőben (Dorico, MuseScore) kotta készíthető belőle.
 - **Hangfelvétel a MIDI-felvétel mellé:** a zongora hangja USB-n (a CSP-170 hangkártyaként, ASIO-val), a MIDI-fájllal pontosan egy időben kezdődve. WAV, FLAC, OGG vagy MP3 (az MP3-hoz a LAME kódoló kell), normalizálással.
+
+![Felvétel](docs/screenshots/recording-hu.png)
 
 ### A zongora beállításai
 
@@ -127,6 +135,8 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 - **MIDI Out:** a beépített szintetizátor, a program saját virtuális portja (más szintetizátor-alkalmazásoknak), vagy egy másik alkalmazás vagy eszköz portja.
 - **A beépített szintetizátor hangja felvehető** a Hangkártya ablakban.
 - **Ami iPaden nincs:** MP3-mentés.
+
+![A főablak iPaden](docs/screenshots/ipad-main-hu.png)
 
 ## Erről a forkról
 

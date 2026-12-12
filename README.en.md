@@ -4,7 +4,7 @@
 
 **ConPianist** (Connected Pianist) is an app to control Yamaha digital pianos of the CSP (Clavinova Smart Piano) series, an alternative to Yamaha's own "Smart Pianist" app. This version runs on **Windows** and on the **iPad**: it reaches the piano over the network or a USB cable, and it can also play songs without the piano, on its built-in synthesizer or on a MIDI device.
 
-![Playback with scores](docs/screenshots/playback-en.png)
+![Main window](docs/screenshots/main-en.png)
 
 ## Contents
 
@@ -47,6 +47,8 @@ The iPad version is not in the App Store. It can be built from source (with the 
 - **Usable without the piano:** when the piano is not available, playback switches to MIDI Out. By default this is the built-in synthesizer; another MIDI device (such as a software instrument through loopMIDI) can be set in the MIDI and Audio Settings.
 - **Starts in the state it was closed in:** playback output, voices, accompaniment, Mixer, the loaded song and its position, the positions of the windows.
 
+![Connection Settings](docs/screenshots/connection-en.png)
+
 ### Playback
 
 - **Three players**, chosen in the left panel:
@@ -59,6 +61,8 @@ The iPad version is not in the App Store. It can be built from source (with the 
 - **Parts:** backing, right hand and left hand can be switched separately.
 - **Stream Lights** (off, on, slow, fast) and **Guide** with the piano's own player.
 - **The piano's built-in songs can be saved** to MIDI files, for personal use.
+
+![Song Selector](docs/screenshots/song-selector-en.png)
 
 ### Score
 
@@ -96,6 +100,8 @@ The iPad version is not in the App Store. It can be built from source (with the 
 - **Accompaniment mixer** for the eight parts of the accompaniment.
 - **OTS (One Touch Setting):** 8 own and 4 factory setups per style. The factory OTS is read from the style files of Yamaha CVP, Genos and PSR instruments and translated to the voices of the CSP-170.
 
+![Accompaniment and OTS](docs/screenshots/accompaniment-en.png)
+
 ### Recording
 
 - **Recording of Live Play to a MIDI file:** the piano's keys, a MIDI keyboard and the virtual keyboard.
@@ -103,6 +109,8 @@ The iPad version is not in the App Store. It can be built from source (with the 
 - **Metronome, count-in, automatic start** on the first note; listening back, quantising on save.
 - **The file contains** the key, the recognised chords, the tempo changes, the voices and the mixer settings, so a notation program (Dorico, MuseScore) can make a score of it.
 - **Audio recording next to the MIDI recording:** the sound of the piano over USB (the CSP-170 as an audio interface, with ASIO), starting exactly with the MIDI file. WAV, FLAC, OGG or MP3 (MP3 needs the LAME encoder), with normalisation.
+
+![Recorder](docs/screenshots/recording-en.png)
 
 ### Piano settings
 
@@ -127,6 +135,8 @@ The iPad version is not in the App Store. It can be built from source (with the 
 - **MIDI Out:** the built-in synthesizer, the program's own virtual port (for other synthesizer apps), or a port of another app or device.
 - **The sound of the built-in synthesizer can be recorded** in the Audio Interface window.
 - **Not on the iPad:** saving MP3.
+
+![Main window on the iPad](docs/screenshots/ipad-main-en.png)
 
 ## About this fork
 
