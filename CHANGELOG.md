@@ -2,6 +2,11 @@
 
 Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az eredeti [hugbug/conpianist](https://github.com/hugbug/conpianist) projekt kiadásai (lásd az [eredeti release-eket](https://github.com/hugbug/conpianist/releases)); az ez utáni bejegyzések ennek a fork-nak ([Viktor318/conpianist](https://github.com/Viktor318/conpianist)) a saját, magáncélú fejlesztései.
 
+## 5.4 (fork) – fejlesztés alatt
+
+### Egyéb
+- **JUCE 9.0.7.** A program a JUCE 9.0.7-tel készül (Windowson a `C:\JUCE`, az iPad-fordításokban az `ios.yml` és a `codemagic.yaml`). Ez javító kiadás: védelmet ad a hibás kép- és hangfájlok (GIF, SVG, FLAC, MP3, OGG) ellen, és Windowson javítja a Direct2D-rajzolás néhány hibáját (a grafikus eszköz elvesztése, például alvás vagy monitorváltás után). Törő változás nincs benne, a program forrása nem változott. Az OGG kódoló a JUCE-ban külön forrásfájlba került, ezért a frissítés után Projucer-mentés és Rebuild kell. A hangeszközök (ASIO, Windows Audio, iOS) kódja azonos a 9.0.6-tal. Ellenőrzés: a két JUCE-verzió forrásának összevetése Linuxon; Windowson és iPaden az OGG- és a FLAC-felvétel próbája még hátravan.
+
 ## 5.3 (fork) – 2026. december 12.
 
 **Próbák a kiadás előtt:** az alábbi bejegyzések „még nem próbálva”, „tesztelésre vár” megjegyzései a bejegyzés megírásakori állapotot rögzítik. A kiadás előtt Viktor Windowson a zongorával (Yamaha Steinberg USB ASIO) és a MOTU M sorozattal, iPaden pedig az egységes Kapcsolat és MIDI- és audiobeállítások ablakkal kipróbálta a programot, és hibát nem talált (december 10–12.). **Ismert, ki nem vizsgált hiba:** a Release változat december 11-én egyszer leállt, amikor más program (Voicemeeter) által foglalt Creative ASIO-eszközt választottunk az Audio fülön (`VCRUNTIME140.dll`, érvénytelen memóriacím); a Debug változatban és hibakeresővel a Release változatban is szabályos hibaüzenet jött („Can't start device”), a leállás nem ismétlődött meg.
