@@ -131,6 +131,10 @@
               file="Source/Piano/SoundFontSynth.cpp"/>
         <FILE id="Sf8SyH" name="SoundFontSynth.h" compile="0" resource="0"
               file="Source/Piano/SoundFontSynth.h"/>
+        <FILE id="Sf9MpC" name="SoundFontMap.cpp" compile="1" resource="0"
+              file="Source/Piano/SoundFontMap.cpp"/>
+        <FILE id="SfAMpH" name="SoundFontMap.h" compile="0" resource="0"
+              file="Source/Piano/SoundFontMap.h"/>
         <FILE id="Xg1MpC" name="XgMapper.cpp" compile="1" resource="0"
               file="Source/Piano/XgMapper.cpp"/>
         <FILE id="Xg2MpH" name="XgMapper.h" compile="0" resource="0"

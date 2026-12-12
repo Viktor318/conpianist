@@ -290,7 +290,8 @@ MidiMessage XgMapper::Encode(const Selection& selection)
 	{
 		OwnId[0], OwnId[1], OwnId[2], TypeSelection,
 		(uint8)selection.channel, (uint8)selection.kind,
-		(uint8)((selection.drums ? 1 : 0) | (selection.bankMsb != NotSent ? 2 : 0) | (selection.bankLsb != NotSent ? 4 : 0)),
+		(uint8)((selection.drums ? 1 : 0) | (selection.bankMsb != NotSent ? 2 : 0) | (selection.bankLsb != NotSent ? 4 : 0) |
+			(selection.yamaha ? 8 : 0)),
 		(uint8)(jmax(0, selection.bankMsb) & 0x7f), (uint8)(jmax(0, selection.bankLsb) & 0x7f),
 		(uint8)(selection.program & 0x7f), (uint8)(selection.first & 0x7f), (uint8)(selection.second & 0x7f)
 	};
@@ -313,6 +314,7 @@ bool XgMapper::Decode(const MidiMessage& message, Selection& selection)
 	selection.drums = (data[6] & 1) != 0;
 	selection.bankMsb = (data[6] & 2) != 0 ? data[7] : NotSent;
 	selection.bankLsb = (data[6] & 4) != 0 ? data[8] : NotSent;
+	selection.yamaha = (data[6] & 8) != 0;
 	selection.program = data[9];
 	selection.first = data[10];
 	selection.second = data[11];
@@ -429,6 +431,7 @@ XgMapper::Selection XgMapper::select(int channel) const
 	{
 		return selection; // the bank numbers are GS variations
 	}
+	selection.yamaha = state.bankMsb != NotSent || state.bankLsb != NotSent;
 	if (msb == 127)
 	{
 		// a drum kit asked for the way XG does (also on a part that is not a drum part)

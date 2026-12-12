@@ -65,6 +65,9 @@ public:
 		int channel = 0;        // 0..15
 		Kind kind = kRaw;
 		bool drums = false;     // the channel plays drums
+		// The bank numbers are those of a Yamaha instrument (they came, and not after a GS
+		// Reset): the voice map of the SoundFont is asked first (see SoundFontMap).
+		bool yamaha = false;
 		int bankMsb = NotSent;  // as the messages came
 		int bankLsb = NotSent;
 		int program = 0;

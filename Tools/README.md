@@ -85,3 +85,37 @@ ellenőrzi az új fájlt.
    (például Music Library) a benne lévő fájlokat is mutatja.
 
 A dalfájlok nem kerülnek a repóba.
+
+## terkep_javaslat.py – térképjavaslat egy SoundFont hangkészlethez
+
+A beépített szintetizátor a hangkészlet mellől betölti a hangkészlet **térképfájlját** (azonos
+név, `.map` kiterjesztés; leírása: `Source/Piano/SoundFontMap.h`): ebben áll, hogy a zongora
+melyik hangszínét és dobkészletét a hangkészlet melyik hangja játssza, és hogy a hangkészlet
+dobkészletei XG- vagy GS-kiosztásúak-e. A szkript ehhez készít kiinduló javaslatot, amelyet
+füllel ellenőrizni és kézzel javítani kell. Python 3 kell hozzá, más nem (a `sf2.py` a
+hangkészlet olvasója, mellette kell lennie).
+
+```
+python terkep_javaslat.py "<hangkészlet>.sf2" --songs "<mappa a dalok MIDI-fájljaival>"
+```
+
+- A zongora hangszíneit a program `Source/Piano/Presets.cpp` fájljából olvassa (`--presets`
+  adhat meg másikat); a szkriptben nincs hangszínlista.
+- `--songs`: a megadott mappa (és almappái) dalaiból megszámolja, melyik hangszínt és melyik
+  dobbillentyűt hányszor játsszák. A térképben a használt hangszínek állnak elöl, a dobrészben
+  pedig az is szerepel, hány dobhangra nincs minta a javasolt készletben.
+- `--out`: a térképfájl helye (alapértelmezés: a hangkészlet mellett).
+- A túl nagy hangkészletnél elég a fájl vége is (a hangszíntáblákkal); ekkor a `--name` és a
+  `--size` adja meg az egész fájl nevét és méretét.
+
+Egy sor: `8:0:1 = 0:25 ; Steel Guitar [Mega Voice] -> Steel Guitar ; exact ; 10176 notes in 8 songs`
+– bal oldalt a zongora hangszíne (bank MSB:bank LSB:program), jobb oldalt a hangkészlet bankja
+és programja; a pontosvessző utáni rész megjegyzés (a program nem olvassa). A találat módja:
+`exact` (azonos név), `name` (hasonló név, 0–1), `xg` (az azonos bank LSB-jű XG-hangszín,
+sorrend és név szerint párosítva – az olyan hangkészletnél, amelynek változatbankjai 0-tól
+sorban számozottak), `program` (a hangszín General MIDI programszáma), `family` (csak a
+hangszercsalád). A `[kits]` rész a hangkészlet dobkészleteinek kiosztása (`xg`, `gs`, `?`), a
+`[drums]` a zongora dobkészleteinek megfeleltetése.
+
+A térképfájlok és a hangkészletek nem kerülnek a repóba.
+

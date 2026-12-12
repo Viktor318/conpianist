@@ -82,19 +82,54 @@ bool SoundFontSynth::Load(const File& file)
 		return false;
 	}
 
+	// the voice map of the SoundFont, if it has one
+	std::unique_ptr<const SoundFontMap> map;
+	String mapInfo;
+	{
+		const File mapFile = SoundFontMap::FileFor(file);
+		if (mapFile.existsAsFile())
+		{
+			auto loaded = std::make_unique<SoundFontMap>();
+			StringArray messages;
+			const bool ok = loaded->Load(mapFile, messages);
+			for (const String& message : messages)
+			{
+				Logger::writeToLog("Voice map " + mapFile.getFileName() + ": " + message);
+			}
+			if (ok)
+			{
+				if (loaded->GetSoundFontSize() >= 0 && loaded->GetSoundFontSize() != file.getSize())
+				{
+					Logger::writeToLog("Voice map " + mapFile.getFileName() + ": made for a SoundFont of " +
+						String(loaded->GetSoundFontSize()) + " bytes, this one has " + String(file.getSize()) + " (used anyway)");
+				}
+				mapInfo = mapFile.getFileName() + ": " + String(loaded->GetNumVoices()) + " voices, " +
+					String(loaded->GetNumKits()) + " drum kits, " + String(loaded->GetNumKitLayouts()) + " kit layouts";
+				Logger::writeToLog("Voice map " + mapInfo);
+				map = std::move(loaded);
+			}
+			else
+			{
+				Logger::writeToLog("Voice map " + mapFile.getFileName() + ": nothing in it can be used");
+			}
+		}
+	}
+
 	tsf* old = nullptr;
 	{
 		const ScopedLock stateLock(m_stateLock);
 		// set up like the one in use, before the audio thread gets it
 		tsf_set_output(synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
 		uint8 yamahaKits[NumChannels];
-		applyState(synth, m_channels, yamahaKits);
+		applyState(synth, map.get(), m_channels, yamahaKits);
 		{
 			const SpinLock::ScopedLockType lock(m_lock);
 			old = m_synth;
 			m_synth = synth;
+			std::swap(m_map, map); // ("map" is the one before from here: deleted when it goes out of scope)
 			std::copy(std::begin(yamahaKits), std::end(yamahaKits), std::begin(m_yamahaKits));
 		}
+		m_mapInfo = mapInfo;
 		m_file = file;
 		m_loaded = true;
 	}
@@ -170,7 +205,7 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 		// (the voices sounding are of the old rate: they are stopped)
 		tsf_reset(m_synth);
 		tsf_set_output(m_synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
-		applyState(m_synth, m_channels, m_yamahaKits);
+		applyState(m_synth, m_map.get(), m_channels, m_yamahaKits);
 	}
 	if (m_listener != nullptr) // (set and read on this side by the same threads: see SetListener)
 	{
@@ -276,6 +311,18 @@ String SoundFontSynth::GetPresetOf(int channel)
 		String(tsf_get_presetname(m_synth, index));
 }
 
+String SoundFontSynth::GetMapInfo()
+{
+	const ScopedLock stateLock(m_stateLock);
+	return m_mapInfo;
+}
+
+bool SoundFontSynth::IsDrumKeyTranslated(int channel)
+{
+	const SpinLock::ScopedLockType lock(m_lock);
+	return channel >= 0 && channel < NumChannels && m_yamahaKits[channel] != NoYamahaKit;
+}
+
 void SoundFontSynth::remember(const MidiMessage& message)
 {
 	XgMapper::Selection selection;
@@ -351,7 +398,7 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	}
 }
 
-void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels, uint8* yamahaKits)
+void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const ChannelState* channels, uint8* yamahaKits)
 {
 	// in the order that gives the same result as the messages gave: the bank before the
 	// program, then the registered parameters, then the rest
@@ -371,7 +418,7 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels, uint8*
 				yamahaKits[ch] = NoYamahaKit;
 				if (channel.selected)
 				{
-					select(synth, channel.selection, yamahaKits);
+					select(synth, map, channel.selection, yamahaKits);
 				}
 				else
 				{
@@ -430,15 +477,34 @@ void SoundFontSynth::applyState(tsf* synth, const ChannelState* channels, uint8*
 	}
 }
 
-// Sets what a channel plays, by what the SoundFont has (see XgMapper::Selection).
-// yamahaKits: see m_yamahaKits.
-void SoundFontSynth::select(tsf* synth, const XgMapper::Selection& selection, uint8* yamahaKits)
+// Sets what a channel plays: by the voice map of the SoundFont (map; nullptr: none) where
+// it has a line for what was asked for, else by what the SoundFont has (see
+// XgMapper::Selection). yamahaKits: see m_yamahaKits.
+void SoundFontSynth::select(tsf* synth, const SoundFontMap* map, const XgMapper::Selection& selection, uint8* yamahaKits)
 {
 	const int ch = selection.channel;
 	yamahaKits[ch] = NoYamahaKit;
 	// (the bank of the channel is set anew every time: what an earlier selection left
 	// there must not count)
 	tsf_channel_set_bank(synth, ch, 0);
+	const bool kit = selection.kind == XgMapper::Selection::kDrumKit || selection.kind == XgMapper::Selection::kSfxKit;
+	if (map != nullptr && selection.yamaha && (kit || !selection.drums))
+	{
+		const int number = (jmax(0, selection.bankMsb) << 16) | (jmax(0, selection.bankLsb) << 8) | selection.program;
+		SoundFontMap::Target target;
+		if ((kit ? map->FindKit(number, target) : map->FindVoice(number, target)) &&
+			tsf_channel_set_bank_preset(synth, ch, target.bank, target.program))
+		{
+			// (the keys of a kit laid out as General MIDI / GS kits are translated, see below)
+			if (selection.kind == XgMapper::Selection::kDrumKit &&
+				map->GetKitLayout(target.bank, target.program) == SoundFontMap::kGs)
+			{
+				yamahaKits[ch] = (uint8)selection.program;
+			}
+			return;
+		}
+		// (no line for it, or the SoundFont has no such preset: the built-in rules)
+	}
 	switch (selection.kind)
 	{
 		case XgMapper::Selection::kVoice:
@@ -466,8 +532,10 @@ void SoundFontSynth::select(tsf* synth, const XgMapper::Selection& selection, ui
 			{
 				// A General MIDI / GS kit instead of the drum kit of the Yamaha instrument:
 				// the keys below 35 are to be translated (see apply). Not for an SFX kit:
-				// its keys are others anyway.
-				if (selection.kind == XgMapper::Selection::kDrumKit)
+				// its keys are others anyway; and not if the voice map says the kit has the
+				// keys of a Yamaha kit.
+				if (selection.kind == XgMapper::Selection::kDrumKit && (map == nullptr ||
+					map->GetKitLayout(128, tsf_channel_get_preset_number(synth, ch)) == SoundFontMap::kGs))
 				{
 					yamahaKits[ch] = (uint8)selection.program;
 				}
@@ -494,7 +562,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	XgMapper::Selection selection;
 	if (XgMapper::Decode(message, selection))
 	{
-		select(synth, selection, m_yamahaKits);
+		select(synth, m_map.get(), selection, m_yamahaKits);
 		return;
 	}
 	if (message.isSysEx())
@@ -502,7 +570,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		// (only the resets get here, see Send)
 		tsf_reset(synth);
 		ChannelState defaults[NumChannels];
-		applyState(synth, defaults, m_yamahaKits);
+		applyState(synth, m_map.get(), defaults, m_yamahaKits);
 		return;
 	}
 	const int ch = message.getChannel() - 1;

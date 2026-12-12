@@ -22,6 +22,7 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "XgMapper.h"
+#include "SoundFontMap.h"
 
 struct tsf;
 
@@ -44,7 +45,9 @@ struct tsf;
 // The songs of Yamaha instruments (panel voices, XG voices and drum kits, drum parts on
 // other channels than 10, parts that are not played) are understood by XgMapper, which
 // every message goes through; the voice or the drum kit of a channel is chosen by what
-// the SoundFont loaded has (see select).
+// the SoundFont loaded has (see select). A SoundFont may have a voice map beside it
+// (SoundFontMap, loaded with it): where the map has a line for the voice or the drum kit
+// a song asks for, the preset is chosen by it; without a map file nothing changes.
 //
 // The gain suits the usual songs (a piano piece peaks at about -5 dBFS); a limiter after
 // the library holds the peaks of the dense ones below full scale (see limit).
@@ -103,6 +106,12 @@ public:
 	// What a channel (0..15) plays now: the bank and the number of the preset of the
 	// SoundFont, and its name, "128:16 Power"; empty without a SoundFont (for the tests and the log).
 	String GetPresetOf(int channel);
+	// The voice map loaded with the SoundFont: "JJazzLab-SoundFont.map: 792 voices, 32 drum
+	// kits, 15 kit layouts"; empty: none (for the tests and the log).
+	String GetMapInfo();
+	// The keys of the notes of the channel (0..15) are translated from a drum kit of a
+	// Yamaha instrument to a General MIDI / GS kit now (for the tests).
+	bool IsDrumKeyTranslated(int channel);
 	// The number of the voices sounding now (for the tests and the log).
 	int GetActiveVoices() const { return m_activeVoices.load(); }
 
@@ -137,6 +146,10 @@ private:
 	};
 
 	tsf* m_synth = nullptr;            // guarded by m_lock
+	// The voice map of the SoundFont loaded (nullptr: none); changed together with m_synth,
+	// with m_lock held. (The one before is deleted outside the lock.)
+	std::unique_ptr<const SoundFontMap> m_map;
+	String m_mapInfo;                  // guarded by m_stateLock
 	SpinLock m_lock;                   // the audio thread never waits for it (it plays silence)
 	std::atomic<bool> m_loaded{false};
 	std::atomic<int> m_activeVoices{0};
@@ -168,8 +181,8 @@ private:
 
 	void run() override;
 	void apply(tsf* synth, const MidiMessage& message);
-	static void select(tsf* synth, const XgMapper::Selection& selection, uint8* yamahaKits);
-	static void applyState(tsf* synth, const ChannelState* channels, uint8* yamahaKits);
+	static void select(tsf* synth, const SoundFontMap* map, const XgMapper::Selection& selection, uint8* yamahaKits);
+	static void applyState(tsf* synth, const SoundFontMap* map, const ChannelState* channels, uint8* yamahaKits);
 	void remember(const MidiMessage& message);
 	void renderPart(float* const* output, int numOutputChannels, int start, int count);
 	void limit(float* interleaved, int numSamples);
