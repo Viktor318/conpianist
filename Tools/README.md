@@ -119,3 +119,33 @@ hangszercsalád). A `[kits]` rész a hangkészlet dobkészleteinek kiosztása (`
 
 A térképfájlok és a hangkészletek nem kerülnek a repóba.
 
+
+## dobszint_kiolvaso.py – a dobkészletek alapértékeinek kiolvasása a zongorából
+
+A zongora dalai a dobhangok hangerejét (XG Drum Setup) a készlet alapértékeihez képest
+állítják, de az alapértékekről a Data List csak annyit ír, hogy „a hangtól függ”. A szkript
+ezeket magából a zongorából kérdezi le: minden dobkészlet minden hangjához (13–91) a
+hangerőt, a csoportot (melyik hang némítja el a másikat), a teret, a zengetés- és
+kórusküldést, és azt, hogy a hang melyik készlet melyik hangjából származik.
+
+Kell hozzá: Python a `mido` és a `python-rtmidi` csomaggal (`pip install mido python-rtmidi`),
+a zongora USB-n, és szabad port: a ConPianist és a Smart Pianist közben ne fusson (a zongora
+egyszerre egy USB-kapcsolatot enged).
+
+```
+python dobszint_kiolvaso.py --list      a gép MIDI-portjai
+python dobszint_kiolvaso.py --proba     válaszol-e a zongora (néhány másodperc)
+python dobszint_kiolvaso.py             a teljes kiolvasás (néhány perc)
+python dobszint_kiolvaso.py --onteszt   a szkript saját próbája, zongora nélkül
+```
+
+- `--port`: a zongora MIDI-portja nevének részlete (alapérték: `CSP`); ha a bemenet neve más,
+  `--in-port`.
+- A próba három kérést küld, és mindent kiír, ami visszajön. A zongora leírása nem mondja meg,
+  hogy a Drum Setup lekérdezhető-e; ez a próbából derül ki.
+- A teljes kiolvasás minden készletet kiválaszt a 10-es szólamon (ettől a szólam Drum Setupja
+  a készlet alapértékeire áll), és hangonként lekérdezi. A végén XG-alaphelyzetet küld: a
+  zongora nem a kiolvasás előtti állapotában marad.
+- A dobkészletek listáját a program `Source/Piano/Presets.cpp` fájljából veszi.
+- Az eredmény: `%APPDATA%\ConPianist\DrumSetup.txt` (`--out` adhat meg másikat). Ez a zongorából
+  származó adat, nem kerül a repóba.
