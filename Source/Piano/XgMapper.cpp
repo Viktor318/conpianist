@@ -327,6 +327,11 @@ MidiMessage XgMapper::SongStartMessage()
 	return MidiMessage::createSysExMessage(data, sizeof(data));
 }
 
+bool XgMapper::IsSongStart(const MidiMessage& message)
+{
+	return isOwn(message, TypeSongStart, 4);
+}
+
 // F0 43 1n 4C hh mm ll data... F7 (n: the device number)
 bool XgMapper::IsXgParameter(const MidiMessage& message)
 {
@@ -353,6 +358,23 @@ bool XgMapper::GetPartMode(const MidiMessage& message, int& part, int& mode)
 	}
 	part = data[4];
 	mode = data[6];
+	return true;
+}
+
+// Effect 1: 02 01 00 msb lsb (reverb type), 02 01 20 msb lsb (chorus type)
+bool XgMapper::GetEffectType(const MidiMessage& message, bool& chorus, int& type)
+{
+	if (!IsXgParameter(message) || message.getSysExDataSize() < 8)
+	{
+		return false;
+	}
+	const uint8* data = message.getSysExData();
+	if (data[3] != 0x02 || data[4] != 0x01 || (data[5] != 0x00 && data[5] != 0x20))
+	{
+		return false;
+	}
+	chorus = data[5] == 0x20;
+	type = (data[6] << 8) | data[7];
 	return true;
 }
 
@@ -544,6 +566,7 @@ void XgMapper::Process(const MidiMessage& message, std::vector<MidiMessage>& out
 					m_channels[channel].program = 0; // (it was the number of a drum kit)
 				}
 			}
+			out.push_back(message); // (the synthesizer has its own things to set back)
 		}
 		else if (IsXgParameter(message))
 		{
@@ -560,7 +583,16 @@ void XgMapper::Process(const MidiMessage& message, std::vector<MidiMessage>& out
 			}
 			else
 			{
-				m_ignored++;
+				bool chorus;
+				int type;
+				if (GetEffectType(message, chorus, type))
+				{
+					out.push_back(message);
+				}
+				else
+				{
+					m_ignored++;
+				}
 				return;
 			}
 		}

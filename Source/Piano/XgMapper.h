@@ -33,6 +33,8 @@
 //   what to play instead where the SoundFont has no such sound (the nearest General MIDI
 //   voice or drum kit); the synthesizer chooses by what the SoundFont loaded has;
 // - leaves out the notes of the channels no part receives;
+// - passes on the song start message and the XG messages that choose the type of the
+//   reverb and of the chorus (see GetEffectType), for the synthesizer to act on;
 // - plays the Mega Voices as a voice without them can: with a Mega Voice (the guitars,
 //   basses, strings, brass and choirs of the accompaniment) the velocity of a note is not
 //   its loudness but the way it is played (open, muted, dead, slide ...), and the keys
@@ -83,10 +85,16 @@ public:
 	// receive are the defaults again, and the bank numbers of the last song are forgotten
 	// (what the channels play stays until they get a program).
 	static MidiMessage SongStartMessage();
+	static bool IsSongStart(const MidiMessage& message);
 	// An XG parameter change (not XG System On); with its address.
 	static bool IsXgParameter(const MidiMessage& message);
 	// The mode of a part set by an XG message (0: voice, other: drums); false: another message.
 	static bool GetPartMode(const MidiMessage& message, int& part, int& mode);
+	// The type of the reverb (chorus: false) or of the chorus (chorus: true) chosen by an
+	// XG message: the two bytes of the type, 0x0100 is Hall 1, 0x4100 is Chorus 1 (the
+	// first byte is the kind of the effect, see "Effect Type List" of the Data List of the
+	// CSP-170); false: another message.
+	static bool GetEffectType(const MidiMessage& message, bool& chorus, int& type);
 	// A message that sets the instrument to its defaults (GM System On / Off, XG System On, GS Reset).
 	static bool IsReset(const MidiMessage& message);
 
@@ -121,7 +129,8 @@ public:
 	void Reset();
 
 	// A message for the synthesizer: what the synthesizer has to play instead is added to
-	// "out" (channel messages, Selections, and the resets as they are).
+	// "out" (channel messages, Selections; the resets, the song start message and the
+	// effect type messages as they are).
 	void Process(const MidiMessage& message, std::vector<MidiMessage>& out);
 
 	bool IsDrumChannel(int channel) const; // 0..15

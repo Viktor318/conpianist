@@ -121,13 +121,15 @@ bool SoundFontSynth::Load(const File& file)
 		// set up like the one in use, before the audio thread gets it
 		tsf_set_output(synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
 		uint8 yamahaKits[NumChannels];
-		applyState(synth, map.get(), m_channels, yamahaKits);
+		ParameterSelection parameters[NumChannels];
+		applyState(synth, map.get(), m_channels, m_effects, yamahaKits, parameters);
 		{
 			const SpinLock::ScopedLockType lock(m_lock);
 			old = m_synth;
 			m_synth = synth;
 			std::swap(m_map, map); // ("map" is the one before from here: deleted when it goes out of scope)
 			std::copy(std::begin(yamahaKits), std::end(yamahaKits), std::begin(m_yamahaKits));
+			std::copy(std::begin(parameters), std::end(parameters), std::begin(m_parameters));
 		}
 		m_mapInfo = mapInfo;
 		m_file = file;
@@ -205,7 +207,7 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 		// (the voices sounding are of the old rate: they are stopped)
 		tsf_reset(m_synth);
 		tsf_set_output(m_synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
-		applyState(m_synth, m_map.get(), m_channels, m_yamahaKits);
+		applyState(m_synth, m_map.get(), m_channels, m_effects, m_yamahaKits, m_parameters);
 	}
 	if (m_listener != nullptr) // (set and read on this side by the same threads: see SetListener)
 	{
@@ -289,6 +291,7 @@ void SoundFontSynth::Send(const MidiMessage& message)
 			{
 				channel.Reset();
 			}
+			m_effects = {};
 		}
 		else
 		{
@@ -317,6 +320,13 @@ String SoundFontSynth::GetMapInfo()
 	return m_mapInfo;
 }
 
+void SoundFontSynth::GetEffectTypes(int& reverbType, int& chorusType)
+{
+	const ScopedLock stateLock(m_stateLock);
+	reverbType = m_effects.reverbType;
+	chorusType = m_effects.chorusType;
+}
+
 bool SoundFontSynth::IsDrumKeyTranslated(int channel)
 {
 	const SpinLock::ScopedLockType lock(m_lock);
@@ -330,6 +340,26 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	{
 		m_channels[selection.channel].selected = true;
 		m_channels[selection.channel].selection = selection;
+		return;
+	}
+	bool chorus;
+	int type;
+	if (XgMapper::GetEffectType(message, chorus, type))
+	{
+		(chorus ? m_effects.chorusType : m_effects.reverbType) = type;
+		return;
+	}
+	if (XgMapper::IsSongStart(message))
+	{
+		// what a song sets for itself only (see apply)
+		for (ChannelState& channel : m_channels)
+		{
+			for (int number = 71; number <= 75; number++)
+			{
+				channel.controllers[number] = -1;
+			}
+		}
+		m_effects = {};
 		return;
 	}
 	if (message.getChannel() < 1 || message.getChannel() > NumChannels)
@@ -398,8 +428,11 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	}
 }
 
-void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const ChannelState* channels, uint8* yamahaKits)
+void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const ChannelState* channels, const EffectState& effects,
+	uint8* yamahaKits, ParameterSelection* parameters)
 {
+	setReverb(synth, effects.reverbType);
+	setChorus(synth, effects.chorusType);
 	// in the order that gives the same result as the messages gave: the bank before the
 	// program, then the registered parameters, then the rest
 	static const int first[] = {0, 32};
@@ -426,10 +459,20 @@ void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const Chann
 				}
 			}
 		}
+		// the sound controllers (they are set by non-registered parameters: before the
+		// registered ones, so that the parameter the channel had selected is the last one)
+		bool parameterSent = false;
+		for (int number = 71; number <= 75; number++)
+		{
+			if (channel.controllers[number] >= 0)
+			{
+				setSoundController(synth, ch, number, channel.controllers[number]);
+				parameterSent = true;
+			}
+		}
 		// The registered parameters, each with its own number: the data entry the channel
 		// had last is not enough, a song deselects the parameter after setting it (the
 		// pitch bend range of a part would be lost, and its bends would sound out of tune).
-		bool parameterSent = false;
 		for (int i = 0; i < ChannelState::NumRegisteredParameters; i++)
 		{
 			const int* value = channel.registeredParameters[i];
@@ -450,15 +493,16 @@ void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const Chann
 			parameterSent = true;
 		}
 		// then the parameter the channel had selected, or none
+		parameters[ch] = {};
 		if (channel.selectedParameter >= 0)
 		{
-			tsf_channel_midi_control(synth, ch, 101, 0);
-			tsf_channel_midi_control(synth, ch, 100, ChannelState::RegisteredParameterNumber(channel.selectedParameter));
+			parameters[ch].kind = ParameterSelection::kRegistered;
+			parameters[ch].numbers[3] = 0;
+			parameters[ch].numbers[2] = (int8)ChannelState::RegisteredParameterNumber(channel.selectedParameter);
 		}
-		else if (parameterSent)
+		if (channel.selectedParameter >= 0 || parameterSent)
 		{
-			tsf_channel_midi_control(synth, ch, 101, 127);
-			tsf_channel_midi_control(synth, ch, 100, 127);
+			selectParameter(synth, ch, parameters[ch]);
 		}
 		for (int number = 1; number < 120; number++)
 		{
@@ -557,6 +601,88 @@ void SoundFontSynth::select(tsf* synth, const SoundFontMap* map, const XgMapper:
 	tsf_channel_set_presetnumber(synth, ch, selection.program, selection.drums);
 }
 
+// A sound controller of a channel (CC 71 to 75; 64: no change), as an offset to a
+// generator of the voices of the channel, which the library takes by the non-registered
+// parameters of SoundFont 2.01 (9.6: NRPN MSB 120, LSB the generator; the data entry is
+// 8192 + the offset, in units of 1, 2 or 4 of the unit of the generator). It works on the
+// notes that sound too. The data entry of the channel belongs to this parameter
+// afterwards: the caller selects the one the channel had (selectParameter).
+void SoundFontSynth::setSoundController(tsf* synth, int ch, int number, int value)
+{
+	int generator, step; // (the step of the controller, in the units of the data entry)
+	switch (number)
+	{
+		case 71: generator = 9; step = ResonanceCentibels; break;      // initialFilterQ (centibels)
+		case 72: generator = 38; step = ReleaseTimecents / 4; break;   // releaseVolEnv (timecents / 4)
+		case 73: generator = 34; step = AttackTimecents / 4; break;    // attackVolEnv
+		case 74: generator = 8; step = BrightnessCents / 2; break;     // initialFilterFc (cents / 2)
+		case 75: generator = 36; step = DecayTimecents / 4; break;     // decayVolEnv
+		default: return;
+	}
+	const int data = jlimit(0, 16383, 8192 + (jlimit(0, 127, value) - 64) * step);
+	tsf_channel_midi_control(synth, ch, 99, 120);
+	tsf_channel_midi_control(synth, ch, 98, generator);
+	tsf_channel_midi_control(synth, ch, 38, data & 0x7f);
+	tsf_channel_midi_control(synth, ch, 6, data >> 7); // (the offset is taken with this byte)
+}
+
+// Selects the parameter for the data entry of the channel in the library; none: a
+// non-registered parameter the library does not have, which leaves it as a channel that
+// never had a parameter selected (a data entry changes nothing).
+void SoundFontSynth::selectParameter(tsf* synth, int ch, const ParameterSelection& parameter)
+{
+	if (parameter.kind == ParameterSelection::kNone)
+	{
+		tsf_channel_midi_control(synth, ch, 99, 0);
+		return;
+	}
+	const int first = parameter.kind == ParameterSelection::kRegistered ? 101 : 99;
+	for (int number : {first, first - 1})
+	{
+		if (parameter.numbers[number - 98] >= 0)
+		{
+			tsf_channel_midi_control(synth, ch, number, parameter.numbers[number - 98]);
+		}
+	}
+}
+
+// The reverb of the library by the type of the reverb of XG (the first byte is the kind;
+// the variations of a kind are not told apart). The reverb stays switched on also for "no
+// effect" (its memory would be freed, and allocated again by the audio thread).
+void SoundFontSynth::setReverb(tsf* synth, int type)
+{
+	float roomSize = 0.78f, damping = 0.25f, wet = 0.5f; // the defaults of the library: a hall
+	switch (type >> 8)
+	{
+		case 0x00: wet = 0.0f; break;                                    // no effect
+		case 0x02: roomSize = 0.30f; damping = 0.40f; wet = 0.45f; break; // room
+		case 0x03: roomSize = 0.55f; damping = 0.30f; break;              // stage
+		case 0x04: roomSize = 0.65f; damping = 0.10f; break;              // plate
+		case 0x10: roomSize = 0.35f; damping = 0.15f; break;              // white room
+		case 0x11: roomSize = 0.95f; damping = 0.30f; break;              // tunnel
+		case 0x12: roomSize = 1.00f; damping = 0.35f; break;              // canyon
+		case 0x13: roomSize = 0.40f; damping = 0.50f; break;              // basement
+		default: break;                                                  // hall, not chosen, not known
+	}
+	tsf_set_reverb(synth, 1, roomSize, damping, 1.0f, wet);
+}
+
+// The chorus of the library by the type of the chorus of XG (as setReverb).
+void SoundFontSynth::setChorus(tsf* synth, int type)
+{
+	float depth = 0.5f, rate = 0.8f, wet = 0.4f; // the defaults of the library: a chorus
+	switch (type >> 8)
+	{
+		case 0x00: wet = 0.0f; break;                  // no effect
+		case 0x42: depth = 0.60f; rate = 0.50f; break; // celeste: slower and deeper
+		case 0x43: depth = 0.25f; rate = 0.30f; break; // flanger
+		case 0x44: depth = 0.70f; rate = 0.60f; break; // symphonic
+		case 0x57: depth = 0.30f; rate = 0.40f; break; // ensemble detune
+		default: break;                                // chorus, not chosen, not known
+	}
+	tsf_set_chorus(synth, 1, depth, rate, wet);
+}
+
 void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 {
 	XgMapper::Selection selection;
@@ -567,10 +693,42 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	}
 	if (message.isSysEx())
 	{
-		// (only the resets get here, see Send)
-		tsf_reset(synth);
-		ChannelState defaults[NumChannels];
-		applyState(synth, m_map.get(), defaults, m_yamahaKits);
+		bool chorus;
+		int type;
+		if (XgMapper::GetEffectType(message, chorus, type))
+		{
+			if (chorus)
+			{
+				setChorus(synth, type);
+			}
+			else
+			{
+				setReverb(synth, type);
+			}
+		}
+		else if (XgMapper::IsSongStart(message))
+		{
+			// What a song sets for itself only goes back to the defaults (the songs of
+			// Yamaha instruments begin with a reset; this is for the others, played after
+			// one of those): the sound controllers and the types of the effects.
+			for (int channel = 0; channel < NumChannels; channel++)
+			{
+				for (int number = 71; number <= 75; number++)
+				{
+					tsf_channel_midi_control(synth, channel, number, 64);
+					setSoundController(synth, channel, number, 64);
+				}
+				selectParameter(synth, channel, m_parameters[channel]);
+			}
+			setReverb(synth, DefaultEffectType);
+			setChorus(synth, DefaultEffectType);
+		}
+		else if (XgMapper::IsReset(message))
+		{
+			tsf_reset(synth);
+			ChannelState defaults[NumChannels];
+			applyState(synth, m_map.get(), defaults, EffectState(), m_yamahaKits, m_parameters);
+		}
 		return;
 	}
 	const int ch = message.getChannel() - 1;
@@ -602,7 +760,23 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	}
 	else if (message.isController())
 	{
-		tsf_channel_midi_control(synth, ch, message.getControllerNumber(), message.getControllerValue());
+		const int number = message.getControllerNumber();
+		tsf_channel_midi_control(synth, ch, number, message.getControllerValue());
+		ParameterSelection& parameter = m_parameters[ch];
+		if (isSoundController(number))
+		{
+			setSoundController(synth, ch, number, message.getControllerValue());
+			selectParameter(synth, ch, parameter);
+		}
+		else if (number >= 98 && number <= 101)
+		{
+			parameter.kind = number >= 100 ? ParameterSelection::kRegistered : ParameterSelection::kNonRegistered;
+			parameter.numbers[number - 98] = (int8)message.getControllerValue();
+		}
+		else if (number == 121)
+		{
+			parameter = {}; // (Reset All Controllers: no parameter is selected)
+		}
 	}
 	else if (message.isProgramChange())
 	{

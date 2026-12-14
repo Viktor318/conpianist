@@ -49,6 +49,18 @@ struct tsf;
 // (SoundFontMap, loaded with it): where the map has a line for the voice or the drum kit
 // a song asks for, the preset is chosen by it; without a map file nothing changes.
 //
+// Of what a song of a Yamaha instrument sets beyond the voices, the synthesizer does this
+// much (the library has no such controls of its own; they are turned into what it has):
+// - the sound controllers of a channel: brightness and resonance (CC 74, 71) move the
+//   filter of its voices, attack, decay and release time (CC 73, 75, 72) their volume
+//   envelope, by the real-time generator offsets of SoundFont 2.01 (see setSoundController).
+//   XG gives no units for them: the steps here are an approximation set by ear;
+// - the type of the reverb and of the chorus (XG messages): the kind of the type chooses
+//   the settings of the reverb and the chorus of the library (see setReverb, setChorus).
+// They are set back by a reset and by the song start message, and kept (as the rest of the
+// state of the channels) when another SoundFont is loaded. Not done: the EQ of the parts,
+// the Variation and Insertion effects, the settings of single drum notes (Drum Setup).
+//
 // The gain suits the usual songs (a piano piece peaks at about -5 dBFS); a limiter after
 // the library holds the peaks of the dense ones below full scale (see limit).
 class SoundFontSynth : public AudioIODeviceCallback, private Thread
@@ -66,6 +78,13 @@ public:
 	static constexpr float LimiterThreshold = 0.891f; // -1 dBFS: no sample of the output is above it
 	static constexpr float LimiterReleaseMs = 150.0f; // the time the gain needs to come back
 	static const int DefaultReverbSend = 40;         // CC 91 of a channel that set none (as GM2 and XG do)
+	// A step of a sound controller (64: no change, 0..127), see setSoundController
+	static const int BrightnessCents = 100;          // CC 74: the cutoff of the filter (a semitone; 0: 6400 cents lower)
+	static const int ResonanceCentibels = 2;         // CC 71: the resonance of the filter
+	static const int AttackTimecents = 100;          // CC 73: the attack time (1200: twice as long)
+	static const int DecayTimecents = 60;            // CC 75: the decay time
+	static const int ReleaseTimecents = 60;          // CC 72: the release time
+	static const int DefaultEffectType = -1;         // no type was chosen: the settings of the library
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
 	// and plays with it from then on; the programs and the controllers of the channels
@@ -112,6 +131,9 @@ public:
 	// The keys of the notes of the channel (0..15) are translated from a drum kit of a
 	// Yamaha instrument to a General MIDI / GS kit now (for the tests).
 	bool IsDrumKeyTranslated(int channel);
+	// The types of the reverb and of the chorus chosen by the song (see
+	// XgMapper::GetEffectType), DefaultEffectType: none (for the tests and the log).
+	void GetEffectTypes(int& reverbType, int& chorusType);
 	// The number of the voices sounding now (for the tests and the log).
 	int GetActiveVoices() const { return m_activeVoices.load(); }
 
@@ -145,6 +167,22 @@ private:
 		void Reset();
 	};
 
+	// The types of the effects, which all the channels share.
+	struct EffectState
+	{
+		int reverbType = DefaultEffectType;
+		int chorusType = DefaultEffectType;
+	};
+	// The parameter the data entry of a channel sets in the library (the last of CC 98 to
+	// 101 it got): selected again after a sound controller, which is set by a
+	// non-registered parameter of its own.
+	struct ParameterSelection
+	{
+		enum Kind : uint8 { kNone, kRegistered, kNonRegistered };
+		Kind kind = kNone;
+		int8 numbers[4] = {-1, -1, -1, -1}; // the values of CC 98, 99, 100, 101; -1: not sent
+	};
+
 	tsf* m_synth = nullptr;            // guarded by m_lock
 	// The voice map of the SoundFont loaded (nullptr: none); changed together with m_synth,
 	// with m_lock held. (The one before is deleted outside the lock.)
@@ -158,12 +196,14 @@ private:
 	std::atomic<bool> m_loading{false};
 	CriticalSection m_stateLock;       // m_file, m_channels (never taken by the audio thread)
 	ChannelState m_channels[NumChannels];
+	EffectState m_effects;             // guarded by m_stateLock
 	XgMapper m_mapper;                 // guarded by m_stateLock
 	// The channels that play the drum kit of a Yamaha instrument with a General MIDI / GS
 	// kit of the SoundFont (the keys of their notes are translated, see apply): the number
 	// of the Yamaha kit, NoYamahaKit: the others. Used by the audio thread, or with m_lock held.
 	static constexpr uint8 NoYamahaKit = 0xff;
 	uint8 m_yamahaKits[NumChannels];
+	ParameterSelection m_parameters[NumChannels]; // used by the audio thread, or with m_lock held
 	std::vector<MidiMessage> m_mapped; // (of Send; guarded by m_stateLock)
 	double m_sampleRate = 44100.0;
 	MidiMessageCollector m_collector;  // the messages sent, with their times
@@ -182,7 +222,13 @@ private:
 	void run() override;
 	void apply(tsf* synth, const MidiMessage& message);
 	static void select(tsf* synth, const SoundFontMap* map, const XgMapper::Selection& selection, uint8* yamahaKits);
-	static void applyState(tsf* synth, const SoundFontMap* map, const ChannelState* channels, uint8* yamahaKits);
+	static void applyState(tsf* synth, const SoundFontMap* map, const ChannelState* channels, const EffectState& effects,
+		uint8* yamahaKits, ParameterSelection* parameters);
+	static bool isSoundController(int number) { return number >= 71 && number <= 75; }
+	static void setSoundController(tsf* synth, int ch, int number, int value);
+	static void selectParameter(tsf* synth, int ch, const ParameterSelection& parameter);
+	static void setReverb(tsf* synth, int type);
+	static void setChorus(tsf* synth, int type);
 	void remember(const MidiMessage& message);
 	void renderPart(float* const* output, int numOutputChannels, int start, int count);
 	void limit(float* interleaved, int numSamples);
