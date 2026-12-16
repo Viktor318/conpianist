@@ -149,3 +149,39 @@ python dobszint_kiolvaso.py --onteszt   a szkript saját próbája, zongora nél
 - A dobkészletek listáját a program `Source/Piano/Presets.cpp` fájljából veszi.
 - Az eredmény: `%APPDATA%\ConPianist\DrumSetup.txt` (`--out` adhat meg másikat). Ez a zongorából
   származó adat, nem kerül a repóba.
+
+## vezerlo_meres.py – a zongora hangszínvezérlőinek mérése
+
+Az XG nem ad mértékegységet a hangszínvezérlőkhöz (fényesség, rezonancia, felfutás, elhalás,
+lecsengés), ezért a beépített szintetizátor lépései becslések. A szkript megméri, mit
+csinálnak ezek a zongorán: MIDI-n lejátszik egy-egy hangot a vezérlő különböző értékeivel,
+a zongora USB-hangbemenetéről felveszi, és kiszámolja a változást. A dobhang hangerejének
+(Drum Setup) görbéjét is megméri.
+
+Kell hozzá: a `mido`, `python-rtmidi`, `sounddevice` és `numpy` csomag
+(`pip install mido python-rtmidi sounddevice numpy`), a zongora USB-n, és szabad MIDI-port
+(a ConPianist és a Smart Pianist ne fusson). A zongora a hangokat hangosan lejátssza.
+
+```
+python vezerlo_meres.py --list      a MIDI-portok és a hangbemenetek
+python vezerlo_meres.py --proba     jön-e hang a bemeneten, hat-e a fényesség (néhány másodperc)
+python vezerlo_meres.py             a teljes mérés (72 felvétel, kb. 6 perc)
+python vezerlo_meres.py --wav <mappa>   korábbi felvételek újraelemzése, mérés nélkül
+python vezerlo_meres.py --onteszt   a szkript saját próbája, zongora nélkül
+```
+
+- `--port`: a zongora MIDI-portja nevének részlete (alapérték: `CSP`); `--hang`: a
+  hangbemenet nevének részlete vagy a `--list` szerinti sorszáma (alapérték: `CSP`).
+- `--csak`: csak a felsorolt csoportok: `fenyesseg`, `rezonancia`, `felfutas`, `elhalas`,
+  `lecsenges`, `dob` (vesszővel).
+- A fényességnél a szkript a 127-es értékhez hasonlít: megkeresi, hol esik a hang 3 dB-lel a
+  nyitott szűrős felvétel alá, és ebből számolja, hány centet zár a szűrő egy lépésre. Az
+  időknél a lépés timecentben áll (1200 = kétszer annyi idő).
+- A zongora az elején és a végén XG-alaphelyzetet kap.
+- A felfutásnál a táblázat azt is megadja, mennyivel hosszabb az idő a 64-es értékhez képest (a
+  zongora időt ad hozzá, nem szoroz); ha a hang a végén még erősödik, „>” jelzi, hogy a felfutás
+  hosszabb a 6 másodperces hangnál. A lecsengést vibrafonon és nejlonhúros gitáron méri (a
+  zongorahangszín nem reagál rá).
+- Az eredmény: `%APPDATA%\ConPianist\Meres` – futásonként egy `eredmeny_<dátum>_<idő>.txt` és a
+  felvételek WAV-ban (az azonos nevű felvételt az újabb futás felülírja). A
+  felvételek a zongora hangjai, nem kerülnek a repóba.

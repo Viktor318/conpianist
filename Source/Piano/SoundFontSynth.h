@@ -54,7 +54,11 @@ struct tsf;
 // - the sound controllers of a channel: brightness and resonance (CC 74, 71) move the
 //   filter of its voices, attack, decay and release time (CC 73, 75, 72) their volume
 //   envelope, by the real-time generator offsets of SoundFont 2.01 (see setSoundController).
-//   XG gives no units for them: the steps here are an approximation set by ear;
+//   XG gives no units for them. The step of the brightness was measured on a CSP-170
+//   (Tools/vezerlo_meres.py): 80 cents. Its resonance is stronger than here (+18 dB at
+//   127) and does not make the voice quieter, but the filter of the library lowers the
+//   level by half of the resonance, so a larger step would mostly turn the voice down.
+//   The steps of the times are approximations (the piano adds time, it does not multiply);
 // - the type of the reverb and of the chorus (XG messages): the kind of the type chooses
 //   the settings of the reverb and the chorus of the library (see setReverb, setChorus).
 // They are set back by a reset and by the song start message, and kept (as the rest of the
@@ -79,8 +83,8 @@ public:
 	static constexpr float LimiterReleaseMs = 150.0f; // the time the gain needs to come back
 	static const int DefaultReverbSend = 40;         // CC 91 of a channel that set none (as GM2 and XG do)
 	// A step of a sound controller (64: no change, 0..127), see setSoundController
-	static const int BrightnessCents = 100;          // CC 74: the cutoff of the filter (a semitone; 0: 6400 cents lower)
-	static const int ResonanceCentibels = 2;         // CC 71: the resonance of the filter
+	static const int BrightnessCents = 80;           // CC 74: the cutoff of the filter (measured; 0: 5120 cents lower)
+	static const int ResonanceCentibels = 2;         // CC 71: the resonance of the filter (see above)
 	static const int AttackTimecents = 100;          // CC 73: the attack time (1200: twice as long)
 	static const int DecayTimecents = 60;            // CC 75: the decay time
 	static const int ReleaseTimecents = 60;          // CC 72: the release time
