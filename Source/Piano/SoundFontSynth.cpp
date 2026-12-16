@@ -41,6 +41,7 @@ void SoundFontSynth::ChannelState::Reset()
 		parameter[0] = parameter[1] = -1;
 	}
 	selectedParameter = -1;
+	std::fill(std::begin(drumLevels), std::end(drumLevels), (uint8)127);
 }
 
 SoundFontSynth::SoundFontSynth() : Thread("SoundFont loader")
@@ -341,8 +342,11 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	XgMapper::Selection selection;
 	if (XgMapper::Decode(message, selection))
 	{
-		m_channels[selection.channel].selected = true;
-		m_channels[selection.channel].selection = selection;
+		ChannelState& selected = m_channels[selection.channel];
+		selected.selected = true;
+		selected.selection = selection;
+		// (another voice, or the same again: the levels of the drum notes are the defaults)
+		std::fill(std::begin(selected.drumLevels), std::end(selected.drumLevels), (uint8)127);
 		return;
 	}
 	bool chorus;
@@ -350,6 +354,12 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	if (XgMapper::GetEffectType(message, chorus, type))
 	{
 		(chorus ? m_effects.chorusType : m_effects.reverbType) = type;
+		return;
+	}
+	int drumChannel, drumKey, drumLevel;
+	if (XgMapper::GetDrumLevel(message, drumChannel, drumKey, drumLevel))
+	{
+		m_channels[drumChannel].drumLevels[drumKey] = (uint8)drumLevel;
 		return;
 	}
 	if (XgMapper::IsSongStart(message))
@@ -361,6 +371,7 @@ void SoundFontSynth::remember(const MidiMessage& message)
 			{
 				channel.controllers[number] = -1;
 			}
+			std::fill(std::begin(channel.drumLevels), std::end(channel.drumLevels), (uint8)127);
 		}
 		m_effects = {};
 		return;
@@ -501,6 +512,7 @@ void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const Chann
 		{
 			parameters[ch].attack = (uint8)channel.controllers[73]; // (the offset is set by the next note)
 		}
+		std::copy(std::begin(channel.drumLevels), std::end(channel.drumLevels), std::begin(parameters[ch].drumLevels));
 		if (channel.selectedParameter >= 0)
 		{
 			parameters[ch].kind = ParameterSelection::kRegistered;
@@ -736,13 +748,18 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	if (XgMapper::Decode(message, selection))
 	{
 		select(synth, m_map.get(), selection, m_yamahaKits);
+		m_parameters[selection.channel].ResetDrumLevels();
 		return;
 	}
 	if (message.isSysEx())
 	{
 		bool chorus;
-		int type;
-		if (XgMapper::GetEffectType(message, chorus, type))
+		int type, drumChannel, drumKey, drumLevel;
+		if (XgMapper::GetDrumLevel(message, drumChannel, drumKey, drumLevel))
+		{
+			m_parameters[drumChannel].drumLevels[drumKey] = (uint8)drumLevel;
+		}
+		else if (XgMapper::GetEffectType(message, chorus, type))
 		{
 			if (chorus)
 			{
@@ -767,6 +784,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 				}
 				m_parameters[channel].attack = 64;
 				m_parameters[channel].attackData = 8192;
+				m_parameters[channel].ResetDrumLevels();
 				selectParameter(synth, channel, m_parameters[channel]);
 			}
 			setReverb(synth, DefaultEffectType);
@@ -788,6 +806,8 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 	if (message.isNoteOnOrOff())
 	{
 		int key = message.getNoteNumber();
+		// the level of the drum note (127 for the notes of the other channels)
+		const float level = m_parameters[ch].drumLevels[key] / 127.0f;
 		float gain = 1.0f;
 		if (m_yamahaKits[ch] != NoYamahaKit)
 		{
@@ -798,6 +818,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 				return;
 			}
 		}
+		gain *= level;
 		if (message.isNoteOn())
 		{
 			ParameterSelection& parameter = m_parameters[ch];
@@ -842,7 +863,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		}
 		else if (number == 121)
 		{
-			parameter = {}; // (Reset All Controllers: no parameter is selected)
+			parameter.Deselect(); // (Reset All Controllers: no parameter is selected; the rest stays)
 		}
 	}
 	else if (message.isProgramChange())

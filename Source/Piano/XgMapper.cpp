@@ -26,6 +26,7 @@ namespace
 	const uint8 OwnId[] = {0x7D, 0x43, 0x50};
 	const uint8 TypeSongStart = 0x00;
 	const uint8 TypeSelection = 0x01;
+	const uint8 TypeDrumLevel = 0x02;
 
 	bool isOwn(const MidiMessage& message, uint8 type, int size)
 	{
@@ -332,6 +333,25 @@ bool XgMapper::IsSongStart(const MidiMessage& message)
 	return isOwn(message, TypeSongStart, 4);
 }
 
+MidiMessage XgMapper::DrumLevelMessage(int channel, int key, int level)
+{
+	const uint8 data[] = {OwnId[0], OwnId[1], OwnId[2], TypeDrumLevel, (uint8)channel, (uint8)(key & 0x7f), (uint8)(level & 0x7f)};
+	return MidiMessage::createSysExMessage(data, sizeof(data));
+}
+
+bool XgMapper::GetDrumLevel(const MidiMessage& message, int& channel, int& key, int& level)
+{
+	if (!isOwn(message, TypeDrumLevel, 7) || message.getSysExData()[4] >= NumChannels)
+	{
+		return false;
+	}
+	const uint8* data = message.getSysExData();
+	channel = data[4];
+	key = data[5];
+	level = data[6];
+	return true;
+}
+
 // F0 43 1n 4C hh mm ll data... F7 (n: the device number)
 bool XgMapper::IsXgParameter(const MidiMessage& message)
 {
@@ -588,6 +608,25 @@ void XgMapper::Process(const MidiMessage& message, std::vector<MidiMessage>& out
 				if (GetEffectType(message, chorus, type))
 				{
 					out.push_back(message);
+				}
+				else if ((data[3] == 0x30 || data[3] == 0x31) && data[5] == 0x02 && message.getSysExDataSize() >= 7)
+				{
+					// Drum Setup 1 or 2 (3n rr 02 level): for the parts whose mode is that
+					// Drum Setup (2 or 3). A part that takes the Drum Setup later does not
+					// get it: the songs set the modes of the parts first.
+					bool used = false;
+					for (int p = 0; p < NumChannels; p++)
+					{
+						if (m_partMode[p] == data[3] - 0x30 + 2 && m_partChannel[p] >= 0)
+						{
+							out.push_back(DrumLevelMessage(m_partChannel[p], data[4], data[6]));
+							used = true;
+						}
+					}
+					if (!used)
+					{
+						m_ignored++;
+					}
 				}
 				else
 				{

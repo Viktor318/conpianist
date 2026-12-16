@@ -35,6 +35,8 @@
 // - leaves out the notes of the channels no part receives;
 // - passes on the song start message and the XG messages that choose the type of the
 //   reverb and of the chorus (see GetEffectType), for the synthesizer to act on;
+// - turns the XG messages that set the level of a drum note (Drum Setup) into a message of
+//   its own for the channels of the parts that use that Drum Setup (see GetDrumLevel);
 // - plays the Mega Voices as a voice without them can: with a Mega Voice (the guitars,
 //   basses, strings, brass and choirs of the accompaniment) the velocity of a note is not
 //   its loudness but the way it is played (open, muted, dead, slide ...), and the keys
@@ -86,6 +88,10 @@ public:
 	// (what the channels play stays until they get a program).
 	static MidiMessage SongStartMessage();
 	static bool IsSongStart(const MidiMessage& message);
+	// The level of a note of the drum kit of a channel (0..127, as the Level of the Drum
+	// Setup of XG: the default of nearly every note is 127); false: another message.
+	static MidiMessage DrumLevelMessage(int channel, int key, int level);
+	static bool GetDrumLevel(const MidiMessage& message, int& channel, int& key, int& level);
 	// An XG parameter change (not XG System On); with its address.
 	static bool IsXgParameter(const MidiMessage& message);
 	// The mode of a part set by an XG message (0: voice, other: drums); false: another message.
@@ -129,8 +135,8 @@ public:
 	void Reset();
 
 	// A message for the synthesizer: what the synthesizer has to play instead is added to
-	// "out" (channel messages, Selections; the resets, the song start message and the
-	// effect type messages as they are).
+	// "out" (channel messages, Selections, drum levels; the resets, the song start message
+	// and the effect type messages as they are).
 	void Process(const MidiMessage& message, std::vector<MidiMessage>& out);
 
 	bool IsDrumChannel(int channel) const; // 0..15

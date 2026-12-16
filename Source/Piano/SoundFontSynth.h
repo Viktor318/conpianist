@@ -64,9 +64,17 @@ struct tsf;
 //   the voice down. Decay: not measured (the songs do not use it);
 // - the type of the reverb and of the chorus (XG messages): the kind of the type chooses
 //   the settings of the reverb and the chorus of the library (see setReverb, setChorus).
+// - the level of a drum note (Drum Setup of XG, see XgMapper::GetDrumLevel): the velocity
+//   of the note is multiplied by level / 127. The level of a SoundFont follows the square
+//   of the velocity, which is the curve of the piano (measured: 40 * log10(level / 127)
+//   dB). The velocity also chooses the sample and opens the filter, so the note may get
+//   a little softer in tone too; and the default is taken as 127 for every note (on the
+//   piano a few notes of seven kits have less). Set back also when the channel gets
+//   another voice, as on the piano.
 // They are set back by a reset and by the song start message, and kept (as the rest of the
 // state of the channels) when another SoundFont is loaded. Not done: the EQ of the parts,
-// the Variation and Insertion effects, the settings of single drum notes (Drum Setup).
+// the Variation and Insertion effects, the other settings of single drum notes (pan,
+// tuning, effect sends).
 //
 // The gain suits the usual songs (a piano piece peaks at about -5 dBFS); a limiter after
 // the library holds the peaks of the dense ones below full scale (see limit).
@@ -175,6 +183,7 @@ private:
 		static int RegisteredParameterNumber(int index) { return index < 3 ? index : 5; }
 		int registeredParameters[NumRegisteredParameters][2];
 		int selectedParameter = -1;     // the index of the one the data entry sets, -1: none of them
+		uint8 drumLevels[128];          // the levels of the drum notes (127: the default)
 		ChannelState() { Reset(); }
 		void Reset();
 	};
@@ -188,8 +197,9 @@ private:
 	// The parameter the data entry of a channel sets in the library (the last of CC 98 to
 	// 101 it got): selected again after a sound controller, which is set by a
 	// non-registered parameter of its own.
-	// Also the attack time controller of the channel, which is turned into an offset when
-	// a note starts (see attackOffset).
+	// Also what the audio thread needs of the channel when a note starts: the attack time
+	// controller, which is turned into an offset then (see attackOffset), and the levels
+	// of the drum notes.
 	struct ParameterSelection
 	{
 		enum Kind : uint8 { kNone, kRegistered, kNonRegistered };
@@ -197,6 +207,10 @@ private:
 		int8 numbers[4] = {-1, -1, -1, -1}; // the values of CC 98, 99, 100, 101; -1: not sent
 		uint8 attack = 64;                  // the value of CC 73
 		int attackData = 8192;              // the offset of the attack time the library has (as a data entry)
+		uint8 drumLevels[128];              // see ChannelState
+		ParameterSelection() { ResetDrumLevels(); }
+		void ResetDrumLevels() { std::fill(std::begin(drumLevels), std::end(drumLevels), (uint8)127); }
+		void Deselect() { kind = kNone; std::fill(std::begin(numbers), std::end(numbers), (int8)-1); }
 	};
 
 	tsf* m_synth = nullptr;            // guarded by m_lock
