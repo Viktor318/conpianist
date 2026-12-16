@@ -64,6 +64,11 @@ struct tsf;
 //   the voice down. Decay: not measured (the songs do not use it);
 // - the type of the reverb and of the chorus (XG messages): the kind of the type chooses
 //   the settings of the reverb and the chorus of the library (see setReverb, setChorus).
+// - the Variation effect of XG, where the song makes it a reverb (a hall, room, stage or
+//   plate type) and a system effect: what a part sends to it (CC 94) is added to what it
+//   sends to the reverb (see reverbSend). It is not a second room: it sounds in the reverb
+//   of the song. (A song of the piano gives many of its parts their room this way.) The
+//   other types (the delays) are not done;
 // - the level of a drum note (Drum Setup of XG, see XgMapper::GetDrumLevel): the velocity
 //   of the note is multiplied by level / 127. The level of a SoundFont follows the square
 //   of the velocity, which is the curve of the piano (measured: 40 * log10(level / 127)
@@ -105,6 +110,9 @@ public:
 	static constexpr double AttackExtraPower = 2.7;
 	static constexpr double LongestAttackExtraSeconds = 6.0;
 	static const int DefaultEffectType = -1;         // no type was chosen: the settings of the library
+	// What the send to a Variation effect that is a reverb is worth as a send to the
+	// reverb (the returns of the two are the same by default on the piano; not measured).
+	static constexpr double VariationReverbWeight = 1.0;
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
 	// and plays with it from then on; the programs and the controllers of the channels
@@ -193,6 +201,14 @@ private:
 	{
 		int reverbType = DefaultEffectType;
 		int chorusType = DefaultEffectType;
+		int variationType = 0x0500;     // (the defaults of XG: Delay LCR, an insertion effect)
+		bool variationSystem = false;
+		// The Variation effect is a reverb the parts send to.
+		bool IsVariationReverb() const
+		{
+			const int kind = variationType >> 8;
+			return variationSystem && ((kind >= 0x01 && kind <= 0x04) || (kind >= 0x10 && kind <= 0x13));
+		}
 	};
 	// The parameter the data entry of a channel sets in the library (the last of CC 98 to
 	// 101 it got): selected again after a sound controller, which is set by a
@@ -207,6 +223,8 @@ private:
 		int8 numbers[4] = {-1, -1, -1, -1}; // the values of CC 98, 99, 100, 101; -1: not sent
 		uint8 attack = 64;                  // the value of CC 73
 		int attackData = 8192;              // the offset of the attack time the library has (as a data entry)
+		uint8 reverbSend = DefaultReverbSend; // the value of CC 91
+		uint8 variationSend = 0;              // the value of CC 94
 		uint8 drumLevels[128];              // see ChannelState
 		ParameterSelection() { ResetDrumLevels(); }
 		void ResetDrumLevels() { std::fill(std::begin(drumLevels), std::end(drumLevels), (uint8)127); }
@@ -234,6 +252,7 @@ private:
 	static constexpr uint8 NoYamahaKit = 0xff;
 	uint8 m_yamahaKits[NumChannels];
 	ParameterSelection m_parameters[NumChannels]; // used by the audio thread, or with m_lock held
+	EffectState m_playedEffects;       // the effects the library is set to (as m_parameters)
 	std::vector<MidiMessage> m_mapped; // (of Send; guarded by m_stateLock)
 	double m_sampleRate = 44100.0;
 	MidiMessageCollector m_collector;  // the messages sent, with their times
@@ -259,6 +278,7 @@ private:
 	static void setGeneratorOffset(tsf* synth, int ch, int generator, int data);
 	static int releaseTimecents(int value);
 	static int attackOffset(tsf* synth, int ch, int key, int velocity, int value);
+	static int reverbSend(const EffectState& effects, const ParameterSelection& parameter);
 	static void selectParameter(tsf* synth, int ch, const ParameterSelection& parameter);
 	static void setReverb(tsf* synth, int type);
 	static void setChorus(tsf* synth, int type);

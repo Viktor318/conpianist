@@ -34,7 +34,8 @@
 //   voice or drum kit); the synthesizer chooses by what the SoundFont loaded has;
 // - leaves out the notes of the channels no part receives;
 // - passes on the song start message and the XG messages that choose the type of the
-//   reverb and of the chorus (see GetEffectType), for the synthesizer to act on;
+//   reverb and of the chorus (see GetEffectType) and the type and the connection of the
+//   Variation effect (see GetVariation), for the synthesizer to act on;
 // - turns the XG messages that set the level of a drum note (Drum Setup) into a message of
 //   its own for the channels of the parts that use that Drum Setup (see GetDrumLevel);
 // - plays the Mega Voices as a voice without them can: with a Mega Voice (the guitars,
@@ -101,6 +102,11 @@ public:
 	// first byte is the kind of the effect, see "Effect Type List" of the Data List of the
 	// CSP-170); false: another message.
 	static bool GetEffectType(const MidiMessage& message, bool& chorus, int& type);
+	// What an XG message sets of the Variation effect: its type (connection: false; the
+	// two bytes of the type as above, 0x0500 is Delay LCR) or its connection (connection:
+	// true; value 1: a system effect, which the parts send to with CC 94, 0: an insertion
+	// effect of one part); false: another message.
+	static bool GetVariation(const MidiMessage& message, bool& connection, int& value);
 	// A message that sets the instrument to its defaults (GM System On / Off, XG System On, GS Reset).
 	static bool IsReset(const MidiMessage& message);
 

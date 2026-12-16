@@ -398,6 +398,33 @@ bool XgMapper::GetEffectType(const MidiMessage& message, bool& chorus, int& type
 	return true;
 }
 
+// Effect 1: 02 01 40 msb lsb (variation type), 02 01 5A value (variation connection)
+bool XgMapper::GetVariation(const MidiMessage& message, bool& connection, int& value)
+{
+	if (!IsXgParameter(message) || message.getSysExDataSize() < 7)
+	{
+		return false;
+	}
+	const uint8* data = message.getSysExData();
+	if (data[3] != 0x02 || data[4] != 0x01)
+	{
+		return false;
+	}
+	if (data[5] == 0x40 && message.getSysExDataSize() >= 8)
+	{
+		connection = false;
+		value = (data[6] << 8) | data[7];
+		return true;
+	}
+	if (data[5] == 0x5A)
+	{
+		connection = true;
+		value = data[6];
+		return true;
+	}
+	return false;
+}
+
 bool XgMapper::IsReset(const MidiMessage& message)
 {
 	if (!message.isSysEx() || message.getSysExDataSize() < 4)
@@ -605,7 +632,7 @@ void XgMapper::Process(const MidiMessage& message, std::vector<MidiMessage>& out
 			{
 				bool chorus;
 				int type;
-				if (GetEffectType(message, chorus, type))
+				if (GetEffectType(message, chorus, type) || GetVariation(message, chorus, type))
 				{
 					out.push_back(message);
 				}

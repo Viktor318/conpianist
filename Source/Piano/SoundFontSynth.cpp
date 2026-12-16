@@ -134,6 +134,7 @@ bool SoundFontSynth::Load(const File& file)
 			std::swap(m_map, map); // ("map" is the one before from here: deleted when it goes out of scope)
 			std::copy(std::begin(yamahaKits), std::end(yamahaKits), std::begin(m_yamahaKits));
 			std::copy(std::begin(parameters), std::end(parameters), std::begin(m_parameters));
+			m_playedEffects = m_effects;
 		}
 		m_mapInfo = mapInfo;
 		m_file = file;
@@ -212,6 +213,7 @@ void SoundFontSynth::Prepare(double sampleRate, int blockSize)
 		tsf_reset(m_synth);
 		tsf_set_output(m_synth, TSF_STEREO_INTERLEAVED, (int)m_sampleRate, GainDb);
 		applyState(m_synth, m_map.get(), m_channels, m_effects, m_yamahaKits, m_parameters);
+		m_playedEffects = m_effects;
 	}
 	if (m_listener != nullptr) // (set and read on this side by the same threads: see SetListener)
 	{
@@ -354,6 +356,19 @@ void SoundFontSynth::remember(const MidiMessage& message)
 	if (XgMapper::GetEffectType(message, chorus, type))
 	{
 		(chorus ? m_effects.chorusType : m_effects.reverbType) = type;
+		return;
+	}
+	bool connection;
+	if (XgMapper::GetVariation(message, connection, type))
+	{
+		if (connection)
+		{
+			m_effects.variationSystem = type == 1;
+		}
+		else
+		{
+			m_effects.variationType = type;
+		}
 		return;
 	}
 	int drumChannel, drumKey, drumLevel;
@@ -536,6 +551,10 @@ void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const Chann
 				tsf_channel_midi_control(synth, ch, number, value);
 			}
 		}
+		// the send to the reverb, with what goes to a Variation effect that is a reverb
+		parameters[ch].reverbSend = (uint8)(channel.controllers[91] >= 0 ? channel.controllers[91] : DefaultReverbSend);
+		parameters[ch].variationSend = (uint8)jmax(0, channel.controllers[94]);
+		tsf_channel_midi_control(synth, ch, 91, reverbSend(effects, parameters[ch]));
 		tsf_channel_set_pitchwheel(synth, ch, channel.pitchWheel);
 	}
 }
@@ -676,6 +695,19 @@ int SoundFontSynth::attackOffset(tsf* synth, int ch, int key, int velocity, int 
 	return jlimit(0, 16383, 8192 + roundToInt(1200.0 * std::log2((base + extra) / base) / 4.0));
 }
 
+// The send of a channel to the reverb of the library (0..127): its send to the reverb, and
+// its send to the Variation effect where that is a reverb too. The two are taken as two
+// rooms that sound together: their powers are added.
+int SoundFontSynth::reverbSend(const EffectState& effects, const ParameterSelection& parameter)
+{
+	if (!effects.IsVariationReverb() || parameter.variationSend == 0)
+	{
+		return parameter.reverbSend;
+	}
+	const double variation = parameter.variationSend * VariationReverbWeight;
+	return jmin(127, roundToInt(std::sqrt((double)parameter.reverbSend * parameter.reverbSend + variation * variation)));
+}
+
 // An offset to a generator of the voices of a channel (see setSoundController).
 void SoundFontSynth::setGeneratorOffset(tsf* synth, int ch, int generator, int data)
 {
@@ -759,6 +791,22 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		{
 			m_parameters[drumChannel].drumLevels[drumKey] = (uint8)drumLevel;
 		}
+		else if (XgMapper::GetVariation(message, chorus, type))
+		{
+			// ("chorus": it is the connection that is set)
+			if (chorus)
+			{
+				m_playedEffects.variationSystem = type == 1;
+			}
+			else
+			{
+				m_playedEffects.variationType = type;
+			}
+			for (int channel = 0; channel < NumChannels; channel++)
+			{
+				tsf_channel_midi_control(synth, channel, 91, reverbSend(m_playedEffects, m_parameters[channel]));
+			}
+		}
 		else if (XgMapper::GetEffectType(message, chorus, type))
 		{
 			if (chorus)
@@ -789,12 +837,18 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 			}
 			setReverb(synth, DefaultEffectType);
 			setChorus(synth, DefaultEffectType);
+			m_playedEffects = EffectState();
+			for (int channel = 0; channel < NumChannels; channel++)
+			{
+				tsf_channel_midi_control(synth, channel, 91, reverbSend(m_playedEffects, m_parameters[channel]));
+			}
 		}
 		else if (XgMapper::IsReset(message))
 		{
 			tsf_reset(synth);
 			ChannelState defaults[NumChannels];
 			applyState(synth, m_map.get(), defaults, EffectState(), m_yamahaKits, m_parameters);
+			m_playedEffects = EffectState();
 		}
 		return;
 	}
@@ -846,7 +900,12 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		const int number = message.getControllerNumber();
 		tsf_channel_midi_control(synth, ch, number, message.getControllerValue());
 		ParameterSelection& parameter = m_parameters[ch];
-		if (isSoundController(number))
+		if (number == 91 || number == 94)
+		{
+			(number == 91 ? parameter.reverbSend : parameter.variationSend) = (uint8)message.getControllerValue();
+			tsf_channel_midi_control(synth, ch, 91, reverbSend(m_playedEffects, parameter));
+		}
+		else if (isSoundController(number))
 		{
 			setSoundController(synth, ch, number, message.getControllerValue());
 			if (number == 73)
