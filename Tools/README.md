@@ -165,7 +165,7 @@ Kell hozzá: a `mido`, `python-rtmidi`, `sounddevice` és `numpy` csomag
 ```
 python vezerlo_meres.py --list      a MIDI-portok és a hangbemenetek
 python vezerlo_meres.py --proba     jön-e hang a bemeneten, hat-e a fényesség (néhány másodperc)
-python vezerlo_meres.py             a teljes mérés (95 felvétel, kb. 8 perc)
+python vezerlo_meres.py             a teljes mérés (121 felvétel, kb. 12 perc)
 python vezerlo_meres.py --wav <mappa>   korábbi felvételek újraelemzése, mérés nélkül
 python vezerlo_meres.py --onteszt   a szkript saját próbája, zongora nélkül
 ```
@@ -173,7 +173,13 @@ python vezerlo_meres.py --onteszt   a szkript saját próbája, zongora nélkül
 - `--port`: a zongora MIDI-portja nevének részlete (alapérték: `CSP`); `--hang`: a
   hangbemenet nevének részlete vagy a `--list` szerinti sorszáma (alapérték: `CSP`).
 - `--csak`: csak a felsorolt csoportok: `fenyesseg`, `rezonancia`, `felfutas`, `elhalas`,
-  `lecsenges`, `dob`, `zengetes`, `variation` (vesszővel).
+  `lecsenges`, `dob`, `zengetes`, `variation`, `korus` (vesszővel).
+- A `korus` csoport (26 felvétel, kb. 4,5 perc) 8 másodperces hangokkal méri a kórust, 10
+  típusra és a küldés (CC 93) szerint: mennyit változtat a szinten, milyen mély és milyen gyors
+  a hang lebegése (a szint ingadozása), mennyire tér el a két csatorna, és mennyire szélesíti a
+  hangmagasságot. Két egyszerű hangszínnel mér (fuvola, négyszögjel), mert nem tudni előre,
+  melyiknek nincs saját lebegése; a küldés nélküli felvétel mutatja meg, mit csinál a hangszín
+  magától.
 - A `zengetes` csoport (18 felvétel, kb. 2 perc) rövid orgonahangokkal méri a zengetőt: a
   zengés szintjét a hanghoz képest a küldés (CC 91) szerint, és a szintet és a 60 dB-es
   lecsengési időt 11 zengetéstípusra. A `variation` csoport (5 felvétel, fél perc) a

@@ -21,6 +21,8 @@ What is measured (the names of the groups for --csak):
   zengetes    the reverb: its level against the note by the send (CC 91), and its level
               and decay time by the type
   variation   the Variation effect used as a reverb: its level by the send (CC 94)
+  korus       the chorus: how much it changes the level, how deep and how fast its
+              beating is and how wide it makes the sound, by the send (CC 93) and by the type
 
 Needs the packages mido, python-rtmidi, sounddevice and numpy, the piano on USB, and its
 MIDI port free: ConPianist and Smart Pianist must not run. The piano plays the notes
@@ -45,9 +47,9 @@ SOUND_CONTROLLERS = (71, 72, 73, 74, 75)
 DRUM_CHANNEL = 9
 DRUM_NOTE = 38                   # snare
 PRE_ROLL = 0.25                  # seconds recorded before the note
-GROUPS = ['fenyesseg', 'rezonancia', 'felfutas', 'elhalas', 'lecsenges', 'dob', 'zengetes', 'variation']
+GROUPS = ['fenyesseg', 'rezonancia', 'felfutas', 'elhalas', 'lecsenges', 'dob', 'zengetes', 'variation', 'korus']
 # XG voices of bank 0 (program numbers from 0)
-VOICES = {'szinti': 81, 'vonos': 48, 'orgona': 16, 'vibrafon': 11, 'gitar': 24}
+VOICES = {'szinti': 81, 'vonos': 48, 'orgona': 16, 'vibrafon': 11, 'gitar': 24, 'fuvola': 73, 'negyszog': 80}
 ENVELOPE_WINDOW = 0.010          # seconds
 SHORTEST_TIME = 0.030            # a time below this is not used for the step (the window hides it)
 
@@ -83,6 +85,28 @@ def reverb_take(series, value, send, reverb_type, variation_send=0, variation_ty
     take['messages'] = messages
     # (the piano seems to mute an effect for a moment when its type or connection is set:
     # the first Variation take of the first measurement was dry)
+    take['settle'] = 1.0
+    return take
+
+
+# The chorus types measured: the ones the songs of the piano use, and the first of the
+# kinds they do not (celeste 1, flanger 1).
+CHORUS_TYPES = (0x4100, 0x4111, 0x4200, 0x4208, 0x4210, 0x4211, 0x4300, 0x4410, 0x5700, 0x5710)
+CHORUS_HOLD = 8.0  # (long: the beating of a celeste takes seconds)
+
+
+def chorus_take(series, voice, value, send, chorus_type):
+    """A long note with a send to the chorus (and none to the reverb). The voices are plain
+    ones, which may have no beating of their own and are the same on the two sides: a
+    flute (it is so in the SoundFonts) and a square wave (it may be so on the piano); the
+    take of a voice with no send shows what the voice does by itself."""
+    take = melodic('korus', voice, 60, {}, value, CHORUS_HOLD, 1.0)
+    take['voice'] = '%s_%s' % (series, voice)
+    take['name'] = 'korus_%s_%s' % (take['voice'], '%04X' % value if series == 'tipus' else '%03d' % value)
+    messages = [m for m in take['messages'] if not (m[0] == 'cc' and m[2] in (7, 93))]
+    messages += [('cc', 0, 7, 127), ('cc', 0, 93, send),
+                 ('sysex', [0x43, 0x10, 0x4C, 0x02, 0x01, 0x20, chorus_type >> 8, chorus_type & 0x7F])]
+    take['messages'] = messages
     take['settle'] = 1.0
     return take
 
@@ -129,6 +153,15 @@ def plan(groups):
         takes.append(reverb_take('variation_elso', 127, 0, 0x0121, 127, 0x0101))
         for send in (32, 64, 96, 127):
             takes.append(reverb_take('variation', send, 0, 0x0121, send, 0x0101))
+    if 'korus' in groups:
+        # (the first take: is the first note after the type is set as the same note later?)
+        takes.append(chorus_take('elso', 'fuvola', 127, 127, 0x4211))
+        for send in (0, 32, 64, 96):  # (127: among the types)
+            takes.append(chorus_take('kuldes', 'fuvola', send, send, 0x4211))
+        takes.append(chorus_take('kuldes', 'negyszog', 0, 0, 0x4211))
+        for voice in ('fuvola', 'negyszog'):
+            for chorus_type in CHORUS_TYPES:
+                takes.append(chorus_take('tipus', voice, chorus_type, 127, chorus_type))
     return [XG_SYSTEM_ON], takes
 
 
@@ -253,6 +286,47 @@ def reverb_measure(mono, rate, onset, hold):
     return early, note, decay
 
 
+def chorus_measure(audio, rate, onset, hold, f0):
+    """A held note with a chorus: (the level in dB, the depth of the beating of the left
+    channel in dB, its rate in Hz or None, the correlation of the two channels, the spread
+    of the pitch in cents: the width of the fundamental in the spectrum of the left
+    channel, which the moving delay of a chorus makes wider). The
+    beating is that of the level (in 50 ms windows, which hide the periods of the note);
+    its rate is from the autocorrelation of the level: the lag of its highest peak (a deep
+    chorus makes several waves of the level in one turn of its LFO, which are not alike; a
+    beating slower than one in 4 seconds is not found in a note of 8)."""
+    first, last = onset + int(0.5 * rate), onset + int((hold - 0.3) * rate)
+    left, right = audio[first:last, 0].astype(np.float64), audio[first:last, -1].astype(np.float64)
+    level = 10.0 * math.log10(max(float(((left + right) ** 2).mean()) / 4.0, 1e-30))
+    denominator = math.sqrt(float((left ** 2).sum()) * float((right ** 2).sum()))
+    correlation = float((left * right).sum()) / denominator if denominator > 0 else 1.0
+    hop = max(1, rate // 100)
+    size = int(0.05 * rate)
+    sums = np.cumsum(np.concatenate(([0.0], audio[:, 0].astype(np.float64) ** 2)))
+    power = (sums[size:] - sums[:-size]) / size  # (the window that starts at each sample)
+    env_db = 10.0 * np.log10(np.maximum(power[first:last - size:hop], 1e-18))
+    depth = float(np.percentile(env_db, 95) - np.percentile(env_db, 5))
+    beat = None
+    x = env_db - env_db.mean()
+    if depth >= 0.3 and len(x) > 100:
+        full = np.correlate(x, x, 'full')[len(x) - 1:]
+        lags = np.arange(len(x))
+        normal = full / np.maximum(len(x) - lags, 1) / max(full[0] / len(x), 1e-30)
+        low, high = 10, int(len(x) * 0.6)
+        peaks = [i for i in range(low + 1, high - 1) if normal[i] > normal[i - 1] and normal[i] >= normal[i + 1]]
+        if peaks:
+            best = max(normal[i] for i in peaks)
+            if best >= 0.3:
+                beat = 100.0 / next(i for i in peaks if normal[i] >= 0.97 * best) * (rate / 100.0 / hop)
+    spectrum = np.abs(np.fft.rfft(left * np.hanning(len(left)))) ** 2
+    freqs = np.fft.rfftfreq(len(left), 1.0 / rate)
+    band = (freqs > f0 * 0.97) & (freqs < f0 * 1.03)
+    weight = spectrum[band]
+    centre = float((weight * freqs[band]).sum() / max(weight.sum(), 1e-30))
+    spread = math.sqrt(float((weight * (freqs[band] - centre) ** 2).sum() / max(weight.sum(), 1e-30))) / f0 * 1731.0
+    return level, depth, beat, correlation, spread
+
+
 def step(values, numbers):
     """The slope of the numbers over the values (least squares); None: fewer than 3 points."""
     if len(values) < 3:
@@ -272,7 +346,8 @@ def analyse(results):
         mono = audio.mean(axis=1) if audio.ndim == 2 else audio
         env = envelope(mono, rate)
         onset = find_onset(env)
-        item = {'take': take, 'mono': mono, 'env': env, 'rate': rate, 'onset': onset, 'peak': float(env.max()) if len(env) else 0.0}
+        item = {'take': take, 'mono': mono, 'audio': audio if audio.ndim == 2 else np.stack((audio, audio), axis=1), 'env': env, 'rate': rate,
+                'onset': onset, 'peak': float(env.max()) if len(env) else 0.0}
         if onset is not None and take['group'] in ('fenyesseg', 'rezonancia'):
             item['harmonics'] = harmonics(mono, rate, onset, take['hold'], note_frequency(take['note']))
         measured.setdefault((take['group'], take['voice']), []).append(item)
@@ -393,6 +468,27 @@ def analyse(results):
                 if decay is not None:
                     numbers['zengetes_ido_%s_%s' % (voice, label.strip())] = decay
                 lines.append('  %s     %7.1f                     %s' % (label, level, '%5.2f' % decay if decay is not None else '    -'))
+        elif group == 'korus':
+            series, instrument = voice.split('_')
+            titles = {'kuldes': 'Kórus a küldés (CC 93) szerint, 4211-es típus', 'tipus': 'Kórus a típus szerint, 127-es küldés',
+                      'elso': 'Kórus: az első hang a típus beállítása után (4211, küldés 127)'}
+            lines.append('\n%s – %s' % (titles.get(series, series), instrument))
+            lines.append('  %s  szint (dB)  lebegés mélysége (dB)  sebessége (Hz)  a két csatorna egyezése  hangmagasság szórása (cent)' % ('típus' if series == 'tipus' else 'érték'))
+            # (what the voice does by itself: its take with no send)
+            dry = [i for i in measured.get(('korus', 'kuldes_' + instrument), []) if i['take']['value'] == 0 and i['onset'] is not None]
+            dry_level = chorus_measure(dry[0]['audio'], dry[0]['rate'], dry[0]['onset'], CHORUS_HOLD, note_frequency(dry[0]['take']['note']))[0] if dry else None
+            for item in items:
+                if silent(item):
+                    continue
+                value = item['take']['value']
+                level, depth, beat, correlation, spread = chorus_measure(item['audio'], item['rate'], item['onset'], item['take']['hold'],
+                                                                         note_frequency(item['take']['note']))
+                label = '%04X' % value if series == 'tipus' else '%3d' % value
+                numbers['korus_%s_%s' % (voice, label.strip())] = (level - dry_level if dry_level is not None else None, depth, beat, correlation, spread)
+                lines.append('  %-5s  %s      %6.1f               %s           %5.2f                 %5.1f' % (label, '%+6.1f' % (level - dry_level) if dry_level is not None else '     -',
+                             depth, '%5.2f' % beat if beat is not None else '    -', correlation, spread))
+            if dry_level is None:
+                lines.append('  (a szint a 0-s küldés felvételéhez képest értendő; az most nincs meg)')
         elif group == 'dob':
             lines.append('\nDobhang hangereje (Drum Setup, %d-as hang) – a 127-es értékhez képest' % DRUM_NOTE)
             lines.append('  érték  szint (dB)   20·log(érték/127)   40·log(érték/127)')
@@ -493,11 +589,13 @@ class FakeRig:
 
     REVERB_SECONDS = {1: 2.0, 2: 0.7, 3: 1.2, 4: 1.5}  # the decay time of the kinds of reverb
     REVERB_GAIN = 0.3
+    CHORUS = {0x41: (0.6, 0.002), 0x42: (0.3, 0.004), 0x43: (0.2, 0.001), 0x44: (0.8, 0.003), 0x57: (0.4, 0.0025)}  # Hz, seconds
+    CHORUS_GAIN = 0.7
 
     def __init__(self, silent=False):
         self.silent = silent
         self.controls, self.programs, self.drum_levels = {}, {}, {}
-        self.effects = {0x00: 0x0100, 0x40: 0x0500, 0x5A: 0}
+        self.effects = {0x00: 0x0100, 0x20: 0x4100, 0x40: 0x0500, 0x5A: 0}
         self.random = np.random.RandomState(1)
 
     def close(self):
@@ -507,7 +605,7 @@ class FakeRig:
         for message in messages:
             if message == XG_SYSTEM_ON:
                 self.controls, self.programs, self.drum_levels = {}, {}, {}
-                self.effects = {0x00: 0x0100, 0x40: 0x0500, 0x5A: 0}
+                self.effects = {0x00: 0x0100, 0x20: 0x4100, 0x40: 0x0500, 0x5A: 0}
             elif message[0] == 'sysex' and message[1][:5] == [0x43, 0x10, 0x4C, 0x02, 0x01]:
                 data = message[1][6:]
                 self.effects[message[1][5]] = (data[0] << 8) | data[1] if len(data) > 1 else data[0]
@@ -535,12 +633,21 @@ class FakeRig:
         f0 = note_frequency(take['note'])
         fc = 4000.0 * 2 ** (control(74) * self.BRIGHTNESS_CENTS / 1200.0)
         q = 0.7071 * 10 ** (control(71) * self.RESONANCE_DB / 20.0)
-        tone = np.zeros(count)
-        for k in range(1, int(18000.0 / f0) + 1):
+        program = self.programs.get(channel, 0)
+        partials = []
+        for k in range(1, (8 if program in (16, 73, 80) else int(18000.0 / f0)) + 1):  # (these voices: a few harmonics)
             x = k * f0 / fc
             gain = 1.0 / math.sqrt((1 - x * x) ** 2 + (x / q) ** 2)
             if gain / k > 1e-6:
-                tone += np.sin(2 * math.pi * k * f0 * t) * gain / k
+                partials.append((k, gain / k))
+
+        def sound(times):
+            total = np.zeros(len(times))
+            for k, gain in partials:
+                total += np.sin(2 * math.pi * k * f0 * times) * gain
+            return total
+
+        tone = sound(t)
         attack = 0.060 * 2 ** (control(73) * self.ATTACK_TIMECENTS / 1200.0)
         release = (0.030 if self.programs.get(channel, 0) == 16 else 0.200) * 2 ** (control(72) * self.RELEASE_TIMECENTS / 1200.0)
         env = np.clip(t / attack, 0.0, 1.0)
@@ -566,7 +673,18 @@ class FakeRig:
                 response /= math.sqrt(float((response ** 2).sum()))
                 wet = np.convolve(dry[::8], response[::8])[:len(dry[::8])]
                 out += np.repeat(wet, 8)[:count] * self.REVERB_GAIN * send / 127.0
-        return np.stack((out, out), axis=1).astype(np.float32), rate
+        left, right = out, out
+        chorus = self.CHORUS.get(self.effects[0x20] >> 8)
+        chorus_send = self.controls.get((channel, 93), 0)
+        if chorus is not None and chorus_send > 0:
+            # a copy with a delay that an LFO moves, a quarter of a period apart on the two sides
+            beat, depth = chorus
+            copies = []
+            for phase in (0.0, math.pi / 2):
+                delay = 0.010 + depth * np.sin(2 * math.pi * beat * t + phase)
+                copies.append(sound(t - delay) * env * 0.2 * self.CHORUS_GAIN * chorus_send / 127.0)
+            left, right = out + copies[0], out + copies[1]
+        return np.stack((left, right), axis=1).astype(np.float32), rate
 
 
 def measure(rig, groups, show=print):
@@ -617,7 +735,7 @@ def self_test():
         return got is not None and abs(got - expected) <= abs(expected) * tolerance
 
     init, takes = plan(GROUPS)
-    check('a terv: %d felvétel, %.0f másodperc hang' % (len(takes), sum(PRE_ROLL + t['hold'] + t['tail'] for t in takes)), len(takes) == 95)
+    check('a terv: %d felvétel, %.0f másodperc hang' % (len(takes), sum(PRE_ROLL + t['hold'] + t['tail'] for t in takes)), len(takes) == 121)
     check('a felvételek neve egyedi', len(set(t['name'] for t in takes)) == len(takes))
     check('minden felvétel beállítja mind az öt vezérlőt', all(sum(1 for m in t['messages'] if m[0] == 'cc' and m[2] in SOUND_CONTROLLERS) == 5
                                                               for t in takes if t['channel'] == 0))
@@ -642,6 +760,13 @@ def self_test():
     same = (numbers.get('zengetes_variation_127') or 99) - (numbers.get('zengetes_tipus_0101') or 0)
     check('zengetés: a Variation zengetésként ugyanakkora (%.1f dB eltérés)' % same, abs(same) < 1.0)
     check('zengetés: 0-s küldésnél nem mér zengést', 'zengetes_kuldes_0' not in numbers and any('nem mérhető' in line for line in lines))
+    chorus1, celeste = numbers.get('korus_tipus_fuvola_4100'), numbers.get('korus_tipus_negyszog_4200')
+    check('kórus: a lebegés sebessége %.2f Hz (várt %.1f), a Celeste-é %.2f Hz (várt %.1f)' % (chorus1[2] or 0, fake.CHORUS[0x41][0], celeste[2] or 0, fake.CHORUS[0x42][0]),
+          chorus1[2] is not None and abs(chorus1[2] - fake.CHORUS[0x41][0]) < 0.08 and celeste[2] is not None and abs(celeste[2] - fake.CHORUS[0x42][0]) < 0.05)
+    none, weak, strong = numbers.get('korus_kuldes_fuvola_0'), numbers.get('korus_kuldes_fuvola_32'), numbers.get('korus_tipus_fuvola_4211')
+    check('kórus: küldés nélkül nincs lebegés (%.1f dB), 32-nél %.1f, 127-nél %.1f dB' % (none[1], weak[1], strong[1]),
+          none[1] < 0.3 and none[2] is None and none[1] < weak[1] < strong[1])
+    check('kórus: a két csatorna küldés nélkül azonos (%.2f), kórussal eltér (%.2f)' % (none[3], strong[3]), none[3] > 0.999 and strong[3] < 0.99)
     extra = numbers.get('felfutas_tobblet_orgona_80')
     expected_extra = 0.7 * 0.060 * (2 ** (16 * fake.ATTACK_TIMECENTS / 1200.0) - 1)
     check('felfutás 80-nál: %.0f ms-mal hosszabb, mint 64-nél (várt %.0f)' % ((extra or 0) * 1000, expected_extra * 1000),
