@@ -737,25 +737,66 @@ void SoundFontSynth::selectParameter(tsf* synth, int ch, const ParameterSelectio
 	}
 }
 
-// The reverb of the library by the type of the reverb of XG (the first byte is the kind;
-// the variations of a kind are not told apart). The reverb stays switched on also for "no
-// effect" (its memory would be freed, and allocated again by the audio thread).
+// The reverb of the library by the type of the reverb of XG: the room size (which gives the
+// decay time), the damping and the level were chosen so that the decay time and the energy
+// of the reverb after a short note are those measured on a CSP-170 for the type
+// (Tools/vezerlo_meres.py; the library was measured the same way). The types that were
+// not measured get the settings of their kind (the first byte); no type chosen, or one
+// that is not known: Hall 1, the default of XG. The level cannot go above 1: the short
+// rooms with a loud reverb (0214, 0221) stay 4..5 dB below the piano. The reverb stays
+// switched on also for "no effect" (its memory would be freed, and allocated again by
+// the audio thread).
 void SoundFontSynth::setReverb(tsf* synth, int type)
 {
-	float roomSize = 0.78f, damping = 0.25f, wet = 0.5f; // the defaults of the library: a hall
-	switch (type >> 8)
+	struct Setting { int type; float roomSize, damping, wet; };
+	static const Setting settings[] =
 	{
-		case 0x00: wet = 0.0f; break;                                    // no effect
-		case 0x02: roomSize = 0.30f; damping = 0.40f; wet = 0.45f; break; // room
-		case 0x03: roomSize = 0.55f; damping = 0.30f; break;              // stage
-		case 0x04: roomSize = 0.65f; damping = 0.10f; break;              // plate
-		case 0x10: roomSize = 0.35f; damping = 0.15f; break;              // white room
-		case 0x11: roomSize = 0.95f; damping = 0.30f; break;              // tunnel
-		case 0x12: roomSize = 1.00f; damping = 0.35f; break;              // canyon
-		case 0x13: roomSize = 0.40f; damping = 0.50f; break;              // basement
-		default: break;                                                  // hall, not chosen, not known
+		//                               on the piano: decay time, energy
+		{0x0100, 0.80f, 0.30f, 0.38f},  // Hall 1      1.8 s  -20 dB
+		{0x0101, 0.95f, 0.30f, 0.57f},  //             2.5 s  -14 dB
+		{0x0111, 0.955f, 0.30f, 0.44f}, //             2.6 s  -16 dB
+		{0x0120, 0.955f, 0.30f, 0.54f}, //             2.6 s  -14 dB
+		{0x0121, 0.88f, 0.30f, 0.45f},  //             2.1 s  -17 dB
+		{0x0200, 0.00f, 0.30f, 0.79f},  // Room 1      0.5 s  -25 dB
+		{0x0214, 0.02f, 0.30f, 1.00f},  //             0.6 s  -19 dB
+		{0x0220, 0.67f, 0.30f, 0.73f},  //             1.3 s  -17 dB
+		{0x0221, 0.31f, 0.30f, 1.00f},  //             0.8 s  -14 dB
+		{0x0300, 0.80f, 0.30f, 0.63f},  // Stage 1     1.8 s  -16 dB
+		{0x0400, 0.935f, 0.10f, 0.32f}, // Plate       2.4 s  -19 dB
+	};
+	static const Setting kinds[] =
+	{
+		{0x00, 0.80f, 0.30f, 0.00f},  // no effect
+		{0x01, 0.88f, 0.30f, 0.45f},  // hall (as 0121, the one the songs use most)
+		{0x02, 0.40f, 0.30f, 0.80f},  // room
+		{0x03, 0.80f, 0.30f, 0.63f},  // stage
+		{0x04, 0.935f, 0.10f, 0.32f}, // plate
+		{0x10, 0.50f, 0.15f, 0.50f},  // white room (the four below were not measured)
+		{0x11, 0.97f, 0.30f, 0.50f},  // tunnel
+		{0x12, 1.00f, 0.35f, 0.50f},  // canyon
+		{0x13, 0.30f, 0.50f, 0.50f},  // basement
+	};
+	const Setting* found = &settings[0];
+	bool exact = false;
+	for (const Setting& setting : settings)
+	{
+		if (setting.type == type)
+		{
+			found = &setting;
+			exact = true;
+		}
 	}
-	tsf_set_reverb(synth, 1, roomSize, damping, 1.0f, wet);
+	if (!exact && type >= 0)
+	{
+		for (const Setting& kind : kinds)
+		{
+			if (kind.type == (type >> 8))
+			{
+				found = &kind;
+			}
+		}
+	}
+	tsf_set_reverb(synth, 1, found->roomSize, found->damping, 1.0f, found->wet);
 }
 
 // The chorus of the library by the type of the chorus of XG (as setReverb).

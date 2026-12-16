@@ -18,8 +18,9 @@ What is measured (the names of the groups for --csak):
   elhalas     CC 72: the release time
   lecsenges   CC 75: the rate of the decay (vibraphone and nylon guitar)
   dob         the level of a drum note (XG Drum Setup): the curve in dB
-  zengetes    the reverb: its level against the note by the send (CC 91), its level and
-              decay time by the type, and the Variation effect used as a reverb (CC 94)
+  zengetes    the reverb: its level against the note by the send (CC 91), and its level
+              and decay time by the type
+  variation   the Variation effect used as a reverb: its level by the send (CC 94)
 
 Needs the packages mido, python-rtmidi, sounddevice and numpy, the piano on USB, and its
 MIDI port free: ConPianist and Smart Pianist must not run. The piano plays the notes
@@ -44,7 +45,7 @@ SOUND_CONTROLLERS = (71, 72, 73, 74, 75)
 DRUM_CHANNEL = 9
 DRUM_NOTE = 38                   # snare
 PRE_ROLL = 0.25                  # seconds recorded before the note
-GROUPS = ['fenyesseg', 'rezonancia', 'felfutas', 'elhalas', 'lecsenges', 'dob', 'zengetes']
+GROUPS = ['fenyesseg', 'rezonancia', 'felfutas', 'elhalas', 'lecsenges', 'dob', 'zengetes', 'variation']
 # XG voices of bank 0 (program numbers from 0)
 VOICES = {'szinti': 81, 'vonos': 48, 'orgona': 16, 'vibrafon': 11, 'gitar': 24}
 ENVELOPE_WINDOW = 0.010          # seconds
@@ -80,6 +81,9 @@ def reverb_take(series, value, send, reverb_type, variation_send=0, variation_ty
                  ('sysex', [0x43, 0x10, 0x4C, 0x02, 0x01, 0x40, (variation_type or 0x0500) >> 8, (variation_type or 0x0500) & 0x7F]),
                  ('sysex', [0x43, 0x10, 0x4C, 0x02, 0x01, 0x5A, 1 if variation_type else 0])]
     take['messages'] = messages
+    # (the piano seems to mute an effect for a moment when its type or connection is set:
+    # the first Variation take of the first measurement was dry)
+    take['settle'] = 1.0
     return take
 
 
@@ -118,9 +122,13 @@ def plan(groups):
             takes.append(reverb_take('kuldes', send, send, 0x0121))
         for reverb_type in REVERB_TYPES:
             takes.append(reverb_take('tipus', reverb_type, 127, reverb_type))
-        # the Variation effect as a hall, alone and beside the reverb (value: its send)
-        takes.append(reverb_take('variation', 64, 0, 0x0121, 64, 0x0101))
-        takes.append(reverb_take('variation', 127, 0, 0x0121, 127, 0x0101))
+    if 'variation' in groups:
+        # the Variation effect as a hall and a system effect, with no send to the reverb
+        # (value: its send). The first take is there to see whether the first note after
+        # the effect is switched over differs from the same note later.
+        takes.append(reverb_take('variation_elso', 127, 0, 0x0121, 127, 0x0101))
+        for send in (32, 64, 96, 127):
+            takes.append(reverb_take('variation', send, 0, 0x0121, send, 0x0101))
     return [XG_SYSTEM_ON], takes
 
 
@@ -363,7 +371,8 @@ def analyse(results):
             lines.append('  lépés: ' + ('%.0f timecent értékenként (%d pontból)' % (slope, len(xs)) if slope is not None else 'nem számolható'))
         elif group == 'zengetes':
             titles = {'kuldes': 'Zengetés a küldés (CC 91) szerint, 0121-es típus', 'tipus': 'Zengetés a típus szerint, 127-es küldés',
-                      'variation': 'Variation effekt zengetésként (0101-es típus, rendszereffekt; zengetésküldés 0), a küldése (CC 94) szerint'}
+                      'variation': 'Variation effekt zengetésként (0101-es típus, rendszereffekt; zengetésküldés 0), a küldése (CC 94) szerint',
+                      'variation_elso': 'Variation effekt zengetésként: az első hang az átkapcsolás után (CC 94: 127)'}
             lines.append('\n%s' % titles.get(voice, voice))
             lines.append('  %s  zengés a hanghoz képest (dB)  lecsengés 60 dB-re (s)' % ('típus' if voice == 'tipus' else 'érték'))
             # the sound of the voice itself after the note off: the take with no send
@@ -445,6 +454,7 @@ class PianoRig:
 
     def take(self, take):
         self.send(take['messages'])
+        time.sleep(take.get('settle', 0.0))
         frames = int((PRE_ROLL + take['hold'] + take['tail']) * self.rate)
         audio = self.sd.rec(frames, samplerate=self.rate, channels=2, dtype='float32', device=self.device)
         time.sleep(PRE_ROLL)
@@ -607,7 +617,7 @@ def self_test():
         return got is not None and abs(got - expected) <= abs(expected) * tolerance
 
     init, takes = plan(GROUPS)
-    check('a terv: %d felvétel, %.0f másodperc hang' % (len(takes), sum(PRE_ROLL + t['hold'] + t['tail'] for t in takes)), len(takes) == 92)
+    check('a terv: %d felvétel, %.0f másodperc hang' % (len(takes), sum(PRE_ROLL + t['hold'] + t['tail'] for t in takes)), len(takes) == 95)
     check('a felvételek neve egyedi', len(set(t['name'] for t in takes)) == len(takes))
     check('minden felvétel beállítja mind az öt vezérlőt', all(sum(1 for m in t['messages'] if m[0] == 'cc' and m[2] in SOUND_CONTROLLERS) == 5
                                                               for t in takes if t['channel'] == 0))
@@ -628,6 +638,7 @@ def self_test():
           near(hall, fake.REVERB_SECONDS[1], 0.25) and near(room, fake.REVERB_SECONDS[2], 0.25))
     half = (numbers.get('zengetes_kuldes_64') or 0) - (numbers.get('zengetes_kuldes_127') or 99)
     check('zengetés: 64-es küldésnél %.1f dB a 127-eshez képest (várt %.1f)' % (half, decibels(64 / 127.0)), abs(half - decibels(64 / 127.0)) < 1.0)
+    check('a Variation mérése külön csoport, 5 felvétel 1 s várakozással', len(plan(['variation'])[1]) == 5 and all(t.get('settle') == 1.0 for t in plan(['variation', 'zengetes'])[1]))
     same = (numbers.get('zengetes_variation_127') or 99) - (numbers.get('zengetes_tipus_0101') or 0)
     check('zengetés: a Variation zengetésként ugyanakkora (%.1f dB eltérés)' % same, abs(same) < 1.0)
     check('zengetés: 0-s küldésnél nem mér zengést', 'zengetes_kuldes_0' not in numbers and any('nem mérhető' in line for line in lines))

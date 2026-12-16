@@ -2109,7 +2109,7 @@ static void tsf_fx_process(struct tsf_fx* e, const float* ci, const float* ri, f
 	// Each filter and delay line runs over the whole block with its state in local variables (n <= TSF_FX_BLOCK)
 	// the damping is a one-pole low-pass in each comb's feedback; its coefficient is for 44100 Hz and converted to keep the same cutoff
 	float damp = (rate == 44100.0f || e->damping <= 0.0f ? e->damping : TSF_EXPF(TSF_LOGF(e->damping) * (44100.0f / rate)));
-	float feedback = 0.70f + 0.12f * e->roomSize, undamp = 1.0f - damp, chorusInc = e->chorusRate / rate;
+	float feedback = 0.70f + 0.25f * e->roomSize /* ConPianist: 0.25 (was 0.12): decay times up to 3.5 s, a hall needs 2..2.6 s */, undamp = 1.0f - damp, chorusInc = e->chorusRate / rate;
 	float rev[2][TSF_FX_BLOCK], cho[2][TSF_FX_BLOCK];
 	TSF_BOOL doReverb = (e->reverbEnabled && e->reverbWet > 0.0f), doChorus = (e->chorusEnabled && e->chorusWet > 0.0f);
 	int i, j;

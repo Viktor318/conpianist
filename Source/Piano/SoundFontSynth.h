@@ -62,8 +62,11 @@ struct tsf;
 //   here (+18 dB at 127) and does not make the voice quieter, but the filter of the
 //   library lowers the level by half of the resonance, so a larger step would mostly turn
 //   the voice down. Decay: not measured (the songs do not use it);
-// - the type of the reverb and of the chorus (XG messages): the kind of the type chooses
-//   the settings of the reverb and the chorus of the library (see setReverb, setChorus).
+// - the type of the reverb (XG messages): the settings of the reverb of the library that
+//   give the decay time and the level measured on the piano for the type (see setReverb;
+//   for this the reverb of the library was given a wider range of decay times, see
+//   "ConPianist" in tsf.h). The type of the chorus: its kind chooses the settings of the
+//   chorus of the library (see setChorus; not measured);
 // - the Variation effect of XG, where the song makes it a reverb (a hall, room, stage or
 //   plate type) and a system effect: what a part sends to it (CC 94) is added to what it
 //   sends to the reverb (see reverbSend). It is not a second room: it sounds in the reverb
