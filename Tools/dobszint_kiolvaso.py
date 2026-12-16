@@ -171,27 +171,41 @@ def ask(piano, request, parse, address, timeout):
     return None
 
 
-def read_note(piano, mode, note, timeout):
-    """The Drum Setup of a note: {address low: value}; empty: no answer."""
+def read_note(piano, mode, note, timeout, unanswered):
+    """The Drum Setup of a note: {address low: value}; empty: no answer.
+    unanswered: the addresses the piano did not answer for a note of this kit; they are
+    not asked again (each would take the whole timeout), and the ones found are added."""
     values = {}
     if mode == 'dump':
         for low, size in BLOCKS:
+            if low in unanswered:
+                continue
             got = ask(piano, dump_request(0x30, note, low), parse_bulk, (0x30, note, low), timeout)
             if got is None:
                 if low == 0x00:
                     return {}
-                continue  # (an instrument may not have the other blocks)
+                unanswered.add(low)  # (an instrument may not have the other blocks)
+                continue
             for i, value in enumerate(got[:size]):
                 values[low + i] = value
     else:
         for low in SINGLE:
+            if low in unanswered:
+                continue
             got = ask(piano, parameter_request(0x30, note, low), parse_parameter, (0x30, note, low), timeout)
             if got is None:
                 if low == 0x00:
                     return {}
+                unanswered.add(low)
                 continue
             values[low] = got[0]
     return values
+
+
+def read_model(piano, timeout):
+    """The name of the model (System Information); empty: no answer."""
+    got = ask(piano, dump_request(0x01, 0x00, 0x00), parse_bulk, (0x01, 0x00, 0x00), timeout)
+    return ''.join(chr(b) for b in got or [] if 32 <= b < 127).strip()
 
 
 def select_kit(piano, msb, lsb, program):
@@ -243,21 +257,23 @@ def load_kits(presets_cpp):
 
 
 def read_all(piano, mode, kits, out, timeout, model=''):
+    piano.sysex(XG_SYSTEM_ON)
+    list(piano.messages(0.3))
+    model = model or read_model(piano, timeout)
     out.write('# A zongora dobkészleteinek alapértékei (XG Drum Setup), a zongorából kiolvasva.\n')
     out.write('# %s; %s; mód: %s\n' % (datetime.datetime.now().strftime('%Y-%m-%d %H:%M'), model or 'ismeretlen modell', mode))
     out.write('# Yamaha-eredetű adat: nem kerülhet a repóba.\n')
     out.write('# Egy sor: hang = %s ; EQ (20..2D) ; forrás (bank MSB:bank LSB:program:hang)\n' % ' '.join(n.replace(' ', '-') for n in NAMES))
     out.write('# "-": a zongora nem küldte el.\n')
-    piano.sysex(XG_SYSTEM_ON)
-    list(piano.messages(0.3))
     total = 0
     for index, kit in enumerate(kits):
         select_kit(piano, kit.msb, kit.lsb, kit.program)
         list(piano.messages(0.15))  # (time for the piano to set the kit up)
         out.write('\n[kit %s %s]\n' % (kit.key, kit.title))
         answered = missing = 0
+        unanswered = set()
         for note in range(FIRST_NOTE, LAST_NOTE + 1):
-            values = read_note(piano, mode, note, timeout)
+            values = read_note(piano, mode, note, timeout, unanswered)
             if not values:
                 missing += 1
                 if answered == 0 and missing >= 5:
@@ -308,7 +324,8 @@ def self_test(presets_cpp):
         check('próba, a zongora %s kérésre válaszol' % answers, probe(fake, 0.01) == answers)
         fake = FakePiano(answers)
         out = io.StringIO()
-        total = read_all(fake, answers, kits[:3], out, 0.01, 'CSP-170')
+        total = read_all(fake, answers, kits[:3], out, 0.01)
+        check('%s mód: a modell neve a fejlécben' % answers, ('CSP-170' in out.getvalue().splitlines()[1]) == (answers == 'dump'))
         lines = [l for l in out.getvalue().splitlines() if l and l[0].isdigit()]
         notes = LAST_NOTE - FIRST_NOTE + 1
         check('%s mód: 3 készlet, %d hang' % (answers, total), total == 3 * notes and len(lines) == 3 * notes)
@@ -323,6 +340,17 @@ def self_test(presets_cpp):
     out = io.StringIO()
     check('néma zongora: nincs adat, a készlet 5 hang után feladva',
           read_all(silent, 'dump', kits[:2], out, 0.01) == 0 and out.getvalue().count('# nincs válasz') == 2 and silent.sent < 40)
+    partial = FakePiano('dump')
+    partial_sysex = partial.sysex
+    partial.sysex = lambda data: None if data[:4] == [0x43, 0x20, 0x4C, 0x30] and data[5] == 0x20 else partial_sysex(data)
+    asked = []
+    partial_ask = partial.sysex
+    partial.sysex = lambda data: (asked.append(data), partial_ask(data))[1]
+    out = io.StringIO()
+    total = read_all(partial, 'dump', kits[:2], out, 0.01)
+    eq_requests = sum(1 for d in asked if d[:4] == [0x43, 0x20, 0x4C, 0x30] and d[5] == 0x20)
+    check('nem válaszoló adatcsoport: készletenként egyszer kérve (%d kérés), a többi adat megvan' % eq_requests,
+          eq_requests == 2 and total == 2 * (LAST_NOTE - FIRST_NOTE + 1) and ' ; - - ' in out.getvalue())
     print('\n%s' % ('Minden rendben.' if not failed else '%d hiba.' % len(failed)))
     return 1 if failed else 0
 
