@@ -165,7 +165,7 @@ Kell hozzá: a `mido`, `python-rtmidi`, `sounddevice` és `numpy` csomag
 ```
 python vezerlo_meres.py --list      a MIDI-portok és a hangbemenetek
 python vezerlo_meres.py --proba     jön-e hang a bemeneten, hat-e a fényesség (néhány másodperc)
-python vezerlo_meres.py             a teljes mérés (72 felvétel, kb. 6 perc)
+python vezerlo_meres.py             a teljes mérés (92 felvétel, kb. 8 perc)
 python vezerlo_meres.py --wav <mappa>   korábbi felvételek újraelemzése, mérés nélkül
 python vezerlo_meres.py --onteszt   a szkript saját próbája, zongora nélkül
 ```
@@ -173,7 +173,12 @@ python vezerlo_meres.py --onteszt   a szkript saját próbája, zongora nélkül
 - `--port`: a zongora MIDI-portja nevének részlete (alapérték: `CSP`); `--hang`: a
   hangbemenet nevének részlete vagy a `--list` szerinti sorszáma (alapérték: `CSP`).
 - `--csak`: csak a felsorolt csoportok: `fenyesseg`, `rezonancia`, `felfutas`, `elhalas`,
-  `lecsenges`, `dob` (vesszővel).
+  `lecsenges`, `dob`, `zengetes` (vesszővel).
+- A `zengetes` csoport (20 felvétel, kb. 1,5 perc) rövid orgonahangokkal méri a zengetőt: a
+  zengés szintjét a hanghoz képest a küldés (CC 91) szerint, a szintet és a 60 dB-es lecsengési
+  időt 11 zengetéstípusra, és a zengetésként használt Variation effektet (CC 94). A szint a
+  hang vége utáni 0,1–0,3 másodperc átlaga; a 0-s küldés felvétele adja a hang saját
+  lecsengését, amit a szkript levon.
 - A fényességnél a szkript a 127-es értékhez hasonlít: megkeresi, hol esik a hang 3 dB-lel a
   nyitott szűrős felvétel alá, és ebből számolja, hány centet zár a szűrő egy lépésre. Az
   időknél a lépés timecentben áll (1200 = kétszer annyi idő).

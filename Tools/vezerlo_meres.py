@@ -18,6 +18,8 @@ What is measured (the names of the groups for --csak):
   elhalas     CC 72: the release time
   lecsenges   CC 75: the rate of the decay (vibraphone and nylon guitar)
   dob         the level of a drum note (XG Drum Setup): the curve in dB
+  zengetes    the reverb: its level against the note by the send (CC 91), its level and
+              decay time by the type, and the Variation effect used as a reverb (CC 94)
 
 Needs the packages mido, python-rtmidi, sounddevice and numpy, the piano on USB, and its
 MIDI port free: ConPianist and Smart Pianist must not run. The piano plays the notes
@@ -42,7 +44,7 @@ SOUND_CONTROLLERS = (71, 72, 73, 74, 75)
 DRUM_CHANNEL = 9
 DRUM_NOTE = 38                   # snare
 PRE_ROLL = 0.25                  # seconds recorded before the note
-GROUPS = ['fenyesseg', 'rezonancia', 'felfutas', 'elhalas', 'lecsenges', 'dob']
+GROUPS = ['fenyesseg', 'rezonancia', 'felfutas', 'elhalas', 'lecsenges', 'dob', 'zengetes']
 # XG voices of bank 0 (program numbers from 0)
 VOICES = {'szinti': 81, 'vonos': 48, 'orgona': 16, 'vibrafon': 11, 'gitar': 24}
 ENVELOPE_WINDOW = 0.010          # seconds
@@ -58,6 +60,27 @@ def melodic(group, voice, note, controls, value, hold, tail):
     messages += [('cc', 0, number, controls.get(number, 64)) for number in SOUND_CONTROLLERS]
     return {'group': group, 'voice': voice, 'value': value, 'name': '%s_%s_%03d' % (group, voice, value),
             'messages': messages, 'channel': 0, 'note': note, 'velocity': 100, 'hold': hold, 'tail': tail}
+
+
+# The reverb types measured (the two bytes of the type): the defaults of XG, and the ones
+# the songs of the piano use as the reverb or as the Variation effect.
+REVERB_TYPES = (0x0100, 0x0101, 0x0111, 0x0120, 0x0121, 0x0200, 0x0214, 0x0220, 0x0221, 0x0300, 0x0400)
+REVERB_HOLD, REVERB_TAIL = 0.3, 4.0
+
+
+def reverb_take(series, value, send, reverb_type, variation_send=0, variation_type=None):
+    """A short organ note with a send to the reverb; with variation_type the Variation
+    effect is of that type and a system effect, else as XG has it (a delay, not sent to)."""
+    take = melodic('zengetes', 'orgona', 60, {}, value, REVERB_HOLD, REVERB_TAIL)
+    take['voice'] = series
+    take['name'] = 'zengetes_%s_%s' % (series, '%04X' % value if series == 'tipus' else '%03d' % value)
+    messages = [m for m in take['messages'] if not (m[0] == 'cc' and m[2] in (7, 91, 94))]
+    messages += [('cc', 0, 7, 127), ('cc', 0, 91, send), ('cc', 0, 94, variation_send),
+                 ('sysex', [0x43, 0x10, 0x4C, 0x02, 0x01, 0x00, reverb_type >> 8, reverb_type & 0x7F]),
+                 ('sysex', [0x43, 0x10, 0x4C, 0x02, 0x01, 0x40, (variation_type or 0x0500) >> 8, (variation_type or 0x0500) & 0x7F]),
+                 ('sysex', [0x43, 0x10, 0x4C, 0x02, 0x01, 0x5A, 1 if variation_type else 0])]
+    take['messages'] = messages
+    return take
 
 
 def plan(groups):
@@ -90,6 +113,14 @@ def plan(groups):
             takes.append({'group': 'dob', 'voice': 'pergo', 'value': value, 'name': 'dob_pergo_%03d' % value,
                           'messages': messages, 'channel': DRUM_CHANNEL, 'note': DRUM_NOTE, 'velocity': 100,
                           'hold': 0.3, 'tail': 0.9})
+    if 'zengetes' in groups:
+        for send in (0, 16, 32, 48, 64, 96, 127):
+            takes.append(reverb_take('kuldes', send, send, 0x0121))
+        for reverb_type in REVERB_TYPES:
+            takes.append(reverb_take('tipus', reverb_type, 127, reverb_type))
+        # the Variation effect as a hall, alone and beside the reverb (value: its send)
+        takes.append(reverb_take('variation', 64, 0, 0x0121, 64, 0x0101))
+        takes.append(reverb_take('variation', 127, 0, 0x0121, 127, 0x0101))
     return [XG_SYSTEM_ON], takes
 
 
@@ -188,6 +219,32 @@ def high_share(freqs, powers, above=3000.0):
     return 10.0 * math.log10(max(powers[freqs >= above].sum(), 1e-30) / max(powers.sum(), 1e-30))
 
 
+def reverb_measure(mono, rate, onset, hold):
+    """The sound after a short note: (the power in the 0.1..0.3 s after the note off, the
+    power while the note sounds, the decay time for 60 dB in seconds or None). The decay
+    time is from the backward integral of the power (Schroeder), between -5 and -25 dB
+    (-15 where it does not get that far), after taking the noise of the last 0.3 s off."""
+    off = onset + int(hold * rate)
+    power = mono.astype(np.float64) ** 2
+    note = float(power[onset + int(0.05 * rate):off - int(0.02 * rate)].mean())
+    early = float(power[off + int(0.1 * rate):off + int(0.3 * rate)].mean())
+    tail = power[off + int(0.1 * rate):]
+    noise = float(tail[-int(0.3 * rate):].mean())
+    remaining = np.cumsum((tail - noise)[::-1])[::-1]
+    decay = None
+    if remaining[0] > 0:
+        level = 10.0 * np.log10(np.maximum(remaining, 1e-30) / remaining[0])
+        first = int(np.argmax(level <= -5.0))
+        for bottom in (-25.0, -15.0):
+            last = int(np.argmax(level <= bottom))
+            if level[first] <= -5.0 and last > first + int(0.02 * rate):
+                slope = np.polyfit(np.arange(first, last) / float(rate), level[first:last], 1)[0]
+                if slope < 0:
+                    decay = -60.0 / slope
+                break
+    return early, note, decay
+
+
 def step(values, numbers):
     """The slope of the numbers over the values (least squares); None: fewer than 3 points."""
     if len(values) < 3:
@@ -208,7 +265,7 @@ def analyse(results):
         env = envelope(mono, rate)
         onset = find_onset(env)
         item = {'take': take, 'mono': mono, 'env': env, 'rate': rate, 'onset': onset, 'peak': float(env.max()) if len(env) else 0.0}
-        if onset is not None and take['channel'] != DRUM_CHANNEL:
+        if onset is not None and take['group'] in ('fenyesseg', 'rezonancia'):
             item['harmonics'] = harmonics(mono, rate, onset, take['hold'], note_frequency(take['note']))
         measured.setdefault((take['group'], take['voice']), []).append(item)
 
@@ -304,6 +361,29 @@ def analyse(results):
             slope = step(xs, ys)
             numbers['lecsenges_' + voice] = slope
             lines.append('  lépés: ' + ('%.0f timecent értékenként (%d pontból)' % (slope, len(xs)) if slope is not None else 'nem számolható'))
+        elif group == 'zengetes':
+            titles = {'kuldes': 'Zengetés a küldés (CC 91) szerint, 0121-es típus', 'tipus': 'Zengetés a típus szerint, 127-es küldés',
+                      'variation': 'Variation effekt zengetésként (0101-es típus, rendszereffekt; zengetésküldés 0), a küldése (CC 94) szerint'}
+            lines.append('\n%s' % titles.get(voice, voice))
+            lines.append('  %s  zengés a hanghoz képest (dB)  lecsengés 60 dB-re (s)' % ('típus' if voice == 'tipus' else 'érték'))
+            # the sound of the voice itself after the note off: the take with no send
+            dry = [i for i in measured.get(('zengetes', 'kuldes'), []) if i['take']['value'] == 0 and i['onset'] is not None]
+            dry_early = reverb_measure(dry[0]['mono'], dry[0]['rate'], dry[0]['onset'], REVERB_HOLD)[0] if dry else 0.0
+            for item in items:
+                if silent(item):
+                    continue
+                value = item['take']['value']
+                early, note, decay = reverb_measure(item['mono'], item['rate'], item['onset'], item['take']['hold'])
+                label = '%04X ' % value if voice == 'tipus' else ' %3d ' % value
+                wet = early - dry_early
+                if wet <= dry_early or note <= 0:  # (less than 3 dB above the voice itself)
+                    lines.append('  %s  nem mérhető (a hang saját lecsengése: %.1f dB)' % (label, 10 * math.log10(max(dry_early, 1e-30) / max(note, 1e-30))))
+                    continue
+                level = 10 * math.log10(wet / note)
+                numbers['zengetes_%s_%s' % (voice, label.strip())] = level
+                if decay is not None:
+                    numbers['zengetes_ido_%s_%s' % (voice, label.strip())] = decay
+                lines.append('  %s     %7.1f                     %s' % (label, level, '%5.2f' % decay if decay is not None else '    -'))
         elif group == 'dob':
             lines.append('\nDobhang hangereje (Drum Setup, %d-as hang) – a 127-es értékhez képest' % DRUM_NOTE)
             lines.append('  érték  szint (dB)   20·log(érték/127)   40·log(érték/127)')
@@ -401,9 +481,13 @@ class FakeRig:
     BRIGHTNESS_CENTS, ATTACK_TIMECENTS, RELEASE_TIMECENTS, DECAY_TIMECENTS, RESONANCE_DB = 80.0, 100.0, 60.0, 50.0, 0.2
     RATE = 44100
 
+    REVERB_SECONDS = {1: 2.0, 2: 0.7, 3: 1.2, 4: 1.5}  # the decay time of the kinds of reverb
+    REVERB_GAIN = 0.3
+
     def __init__(self, silent=False):
         self.silent = silent
         self.controls, self.programs, self.drum_levels = {}, {}, {}
+        self.effects = {0x00: 0x0100, 0x40: 0x0500, 0x5A: 0}
         self.random = np.random.RandomState(1)
 
     def close(self):
@@ -413,6 +497,10 @@ class FakeRig:
         for message in messages:
             if message == XG_SYSTEM_ON:
                 self.controls, self.programs, self.drum_levels = {}, {}, {}
+                self.effects = {0x00: 0x0100, 0x40: 0x0500, 0x5A: 0}
+            elif message[0] == 'sysex' and message[1][:5] == [0x43, 0x10, 0x4C, 0x02, 0x01]:
+                data = message[1][6:]
+                self.effects[message[1][5]] = (data[0] << 8) | data[1] if len(data) > 1 else data[0]
             elif message[0] == 'cc':
                 self.controls[(message[1], message[2])] = message[3]
             elif message[0] == 'pc':
@@ -444,15 +532,30 @@ class FakeRig:
             if gain / k > 1e-6:
                 tone += np.sin(2 * math.pi * k * f0 * t) * gain / k
         attack = 0.060 * 2 ** (control(73) * self.ATTACK_TIMECENTS / 1200.0)
-        release = 0.200 * 2 ** (control(72) * self.RELEASE_TIMECENTS / 1200.0)
+        release = (0.030 if self.programs.get(channel, 0) == 16 else 0.200) * 2 ** (control(72) * self.RELEASE_TIMECENTS / 1200.0)
         env = np.clip(t / attack, 0.0, 1.0)
         if self.programs.get(channel, 0) in (0, 11, 24):  # (these voices decay while held)
             rate_db = 6.0 * 2 ** (-control(75) * self.DECAY_TIMECENTS / 1200.0)
             env = env * 10 ** (-rate_db * np.maximum(t, 0) / 20.0)
         hold = take['hold']
         at_off = env[min(count - 1, int((PRE_ROLL + hold) * rate))]
-        env = np.where(t >= hold, at_off * 10 ** (-30.0 * (t - hold) / release / 20.0), env)
-        out += tone * env * 0.2
+        env = np.where(t >= hold, at_off * 10 ** (-30.0 * np.maximum(t - hold, 0.0) / release / 20.0), env)
+        dry = tone * env * 0.2
+        out += dry
+        # the reverb: noise that decays, driven by the level of the note; the Variation
+        # effect is a second one where it is a reverb and a system effect
+        sends = [(self.controls.get((channel, 91), 40), self.effects[0x00])]
+        if self.effects[0x5A] == 1 and (self.effects[0x40] >> 8) in self.REVERB_SECONDS:
+            sends.append((self.controls.get((channel, 94), 0), self.effects[0x40]))
+        for send, kind in sends:
+            seconds = self.REVERB_SECONDS.get(kind >> 8, 0.0)
+            if send > 0 and seconds > 0:
+                size = int(seconds * 1.5 * rate)
+                # (the same response for every take of a kind: the levels can be compared)
+                response = np.random.RandomState(kind >> 8).randn(size) * np.exp(-6.908 * np.arange(size) / (seconds * rate))
+                response /= math.sqrt(float((response ** 2).sum()))
+                wet = np.convolve(dry[::8], response[::8])[:len(dry[::8])]
+                out += np.repeat(wet, 8)[:count] * self.REVERB_GAIN * send / 127.0
         return np.stack((out, out), axis=1).astype(np.float32), rate
 
 
@@ -504,7 +607,7 @@ def self_test():
         return got is not None and abs(got - expected) <= abs(expected) * tolerance
 
     init, takes = plan(GROUPS)
-    check('a terv: %d felvétel, %.0f másodperc hang' % (len(takes), sum(PRE_ROLL + t['hold'] + t['tail'] for t in takes)), len(takes) == 72)
+    check('a terv: %d felvétel, %.0f másodperc hang' % (len(takes), sum(PRE_ROLL + t['hold'] + t['tail'] for t in takes)), len(takes) == 92)
     check('a felvételek neve egyedi', len(set(t['name'] for t in takes)) == len(takes))
     check('minden felvétel beállítja mind az öt vezérlőt', all(sum(1 for m in t['messages'] if m[0] == 'cc' and m[2] in SOUND_CONTROLLERS) == 5
                                                               for t in takes if t['channel'] == 0))
@@ -520,6 +623,14 @@ def self_test():
           near(numbers.get('elhalas_vonos'), fake.RELEASE_TIMECENTS))
     check('lecsengés: %.0f timecent (várt %.0f)' % (numbers.get('lecsenges_vibrafon') or 0, fake.DECAY_TIMECENTS),
           near(numbers.get('lecsenges_vibrafon'), fake.DECAY_TIMECENTS))
+    hall, room = numbers.get('zengetes_ido_tipus_0100'), numbers.get('zengetes_ido_tipus_0200')
+    check('zengetés: a Hall lecsengése %.2f s (várt %.1f), a Roomé %.2f s (várt %.1f)' % (hall or 0, fake.REVERB_SECONDS[1], room or 0, fake.REVERB_SECONDS[2]),
+          near(hall, fake.REVERB_SECONDS[1], 0.25) and near(room, fake.REVERB_SECONDS[2], 0.25))
+    half = (numbers.get('zengetes_kuldes_64') or 0) - (numbers.get('zengetes_kuldes_127') or 99)
+    check('zengetés: 64-es küldésnél %.1f dB a 127-eshez képest (várt %.1f)' % (half, decibels(64 / 127.0)), abs(half - decibels(64 / 127.0)) < 1.0)
+    same = (numbers.get('zengetes_variation_127') or 99) - (numbers.get('zengetes_tipus_0101') or 0)
+    check('zengetés: a Variation zengetésként ugyanakkora (%.1f dB eltérés)' % same, abs(same) < 1.0)
+    check('zengetés: 0-s küldésnél nem mér zengést', 'zengetes_kuldes_0' not in numbers and any('nem mérhető' in line for line in lines))
     extra = numbers.get('felfutas_tobblet_orgona_80')
     expected_extra = 0.7 * 0.060 * (2 ** (16 * fake.ATTACK_TIMECENTS / 1200.0) - 1)
     check('felfutás 80-nál: %.0f ms-mal hosszabb, mint 64-nél (várt %.0f)' % ((extra or 0) * 1000, expected_extra * 1000),
