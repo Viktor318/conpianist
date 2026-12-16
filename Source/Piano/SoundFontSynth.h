@@ -114,8 +114,9 @@ public:
 	static constexpr double LongestAttackExtraSeconds = 6.0;
 	static const int DefaultEffectType = -1;         // no type was chosen: the settings of the library
 	// What the send to a Variation effect that is a reverb is worth as a send to the
-	// reverb (the returns of the two are the same by default on the piano; not measured).
-	static constexpr double VariationReverbWeight = 1.0;
+	// reverb. Measured on the piano: the same hall as the Variation effect is 2.6 dB
+	// below the reverb at the same send (and follows the send the same way).
+	static constexpr double VariationReverbWeight = 0.75;
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
 	// and plays with it from then on; the programs and the controllers of the channels
