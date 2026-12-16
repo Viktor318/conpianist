@@ -52,3 +52,38 @@
 #elif defined(__GNUC__)
  #pragma GCC diagnostic pop
 #endif
+
+// The attack times (seconds) of the volume envelopes of the zones of the preset of a
+// channel that a key played with a velocity sounds: the shortest and the longest one;
+// false: no zone (or no preset). It is here because the zones are not reachable through
+// the functions of the library. (The modulators of a zone and the real-time offsets of the
+// channel are not counted.)
+bool SoundFontLibraryAttackSeconds(tsf* f, int channel, int key, int velocity, float* shortest, float* longest)
+{
+	const int index = tsf_channel_get_preset_index(f, channel);
+	if (index < 0 || index >= f->presetNum)
+	{
+		return false;
+	}
+	const struct tsf_preset* preset = &f->presets[index];
+	bool found = false;
+	for (int i = 0; i < preset->regionNum; i++)
+	{
+		const struct tsf_region* region = &preset->regions[i];
+		if (key < region->lokey || key > region->hikey || velocity < region->lovel || velocity > region->hivel)
+		{
+			continue;
+		}
+		const float attack = tsf_timecents2Secs(region->ampenv.attack);
+		if (!found || attack < *shortest)
+		{
+			*shortest = attack;
+		}
+		if (!found || attack > *longest)
+		{
+			*longest = attack;
+		}
+		found = true;
+	}
+	return found;
+}

@@ -24,6 +24,9 @@
 #define TSF_NO_STDIO
 #include "../../Library/TinySoundFont/tsf.h"
 
+// (in SoundFontLibrary.cpp)
+bool SoundFontLibraryAttackSeconds(tsf* f, int channel, int key, int velocity, float* shortest, float* longest);
+
 void SoundFontSynth::ChannelState::Reset()
 {
 	program = 0;
@@ -494,6 +497,10 @@ void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const Chann
 		}
 		// then the parameter the channel had selected, or none
 		parameters[ch] = {};
+		if (channel.controllers[73] >= 0)
+		{
+			parameters[ch].attack = (uint8)channel.controllers[73]; // (the offset is set by the next note)
+		}
 		if (channel.selectedParameter >= 0)
 		{
 			parameters[ch].kind = ParameterSelection::kRegistered;
@@ -609,17 +616,57 @@ void SoundFontSynth::select(tsf* synth, const SoundFontMap* map, const XgMapper:
 // afterwards: the caller selects the one the channel had (selectParameter).
 void SoundFontSynth::setSoundController(tsf* synth, int ch, int number, int value)
 {
-	int generator, step; // (the step of the controller, in the units of the data entry)
+	value = jlimit(0, 127, value);
+	int generator, offset; // (the offset in the units of the data entry)
 	switch (number)
 	{
-		case 71: generator = 9; step = ResonanceCentibels; break;      // initialFilterQ (centibels)
-		case 72: generator = 38; step = ReleaseTimecents / 4; break;   // releaseVolEnv (timecents / 4)
-		case 73: generator = 34; step = AttackTimecents / 4; break;    // attackVolEnv
-		case 74: generator = 8; step = BrightnessCents / 2; break;     // initialFilterFc (cents / 2)
-		case 75: generator = 36; step = DecayTimecents / 4; break;     // decayVolEnv
+		case 71: generator = 9; offset = (value - 64) * ResonanceCentibels; break;     // initialFilterQ (centibels)
+		case 72: generator = 38; offset = releaseTimecents(value) / 4; break;          // releaseVolEnv (timecents / 4)
+		case 73: generator = 34; offset = 0; break;                                    // attackVolEnv: set when a note starts
+		case 74: generator = 8; offset = (value - 64) * BrightnessCents / 2; break;    // initialFilterFc (cents / 2)
+		case 75: generator = 36; offset = (value - 64) * DecayTimecents / 4; break;    // decayVolEnv
 		default: return;
 	}
-	const int data = jlimit(0, 16383, 8192 + (jlimit(0, 127, value) - 64) * step);
+	setGeneratorOffset(synth, ch, generator, jlimit(0, 16383, 8192 + offset));
+}
+
+// The change of the release time for a value of CC 72, in timecents (1200: twice as long),
+// by the curve of the piano: nothing between 64 and 88, about twice as long for every 8
+// steps above that, and steeply shorter below 64 (at 16 the sound is cut at once).
+int SoundFontSynth::releaseTimecents(int value)
+{
+	static const int points[][2] = {{0, -12000}, {16, -12000}, {32, -7080}, {48, -2746}, {56, -844}, {64, 0}, {88, 0},
+		{96, 1254}, {104, 2212}, {112, 3344}, {120, 4332}, {127, 4547}};
+	for (size_t i = 1; i < sizeof(points) / sizeof(points[0]); i++)
+	{
+		if (value <= points[i][0])
+		{
+			const int* low = points[i - 1];
+			return low[1] + (points[i][1] - low[1]) * (value - low[0]) / (points[i][0] - low[0]);
+		}
+	}
+	return 4547;
+}
+
+// The offset of the attack time (as a data entry) for a note of a channel whose CC 73 is
+// above 64: the piano adds time to the attack, the offset of the library multiplies it,
+// so it is worked out from the attack time of the zone the note sounds (the shortest one
+// if it has layers: those with a longer attack get slower than on the piano).
+int SoundFontSynth::attackOffset(tsf* synth, int ch, int key, int velocity, int value)
+{
+	float shortest = 0.0f, longest = 0.0f;
+	if (value <= 64 || !SoundFontLibraryAttackSeconds(synth, ch, key, velocity, &shortest, &longest))
+	{
+		return 8192;
+	}
+	const double base = jmax(0.001, (double)shortest);
+	const double extra = jmin(LongestAttackExtraSeconds, AttackExtraSeconds * std::pow((value - 64) / 16.0, AttackExtraPower));
+	return jlimit(0, 16383, 8192 + roundToInt(1200.0 * std::log2((base + extra) / base) / 4.0));
+}
+
+// An offset to a generator of the voices of a channel (see setSoundController).
+void SoundFontSynth::setGeneratorOffset(tsf* synth, int ch, int generator, int data)
+{
 	tsf_channel_midi_control(synth, ch, 99, 120);
 	tsf_channel_midi_control(synth, ch, 98, generator);
 	tsf_channel_midi_control(synth, ch, 38, data & 0x7f);
@@ -718,6 +765,8 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 					tsf_channel_midi_control(synth, channel, number, 64);
 					setSoundController(synth, channel, number, 64);
 				}
+				m_parameters[channel].attack = 64;
+				m_parameters[channel].attackData = 8192;
 				selectParameter(synth, channel, m_parameters[channel]);
 			}
 			setReverb(synth, DefaultEffectType);
@@ -751,6 +800,19 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		}
 		if (message.isNoteOn())
 		{
+			ParameterSelection& parameter = m_parameters[ch];
+			if (parameter.attack > 64)
+			{
+				// the attack time controller adds time: the offset depends on the note
+				const int velocity = jlimit(1, 127, roundToInt(message.getFloatVelocity() * gain * 127.0f));
+				const int data = attackOffset(synth, ch, key, velocity, parameter.attack);
+				if (data != parameter.attackData)
+				{
+					setGeneratorOffset(synth, ch, 34, data);
+					selectParameter(synth, ch, parameter);
+					parameter.attackData = data;
+				}
+			}
 			tsf_channel_note_on(synth, ch, key, message.getFloatVelocity() * gain);
 		}
 		else
@@ -766,6 +828,11 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		if (isSoundController(number))
 		{
 			setSoundController(synth, ch, number, message.getControllerValue());
+			if (number == 73)
+			{
+				parameter.attack = (uint8)message.getControllerValue();
+				parameter.attackData = 8192;
+			}
 			selectParameter(synth, ch, parameter);
 		}
 		else if (number >= 98 && number <= 101)

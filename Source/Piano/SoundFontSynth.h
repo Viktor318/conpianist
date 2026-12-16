@@ -54,11 +54,14 @@ struct tsf;
 // - the sound controllers of a channel: brightness and resonance (CC 74, 71) move the
 //   filter of its voices, attack, decay and release time (CC 73, 75, 72) their volume
 //   envelope, by the real-time generator offsets of SoundFont 2.01 (see setSoundController).
-//   XG gives no units for them. The step of the brightness was measured on a CSP-170
-//   (Tools/vezerlo_meres.py): 80 cents. Its resonance is stronger than here (+18 dB at
-//   127) and does not make the voice quieter, but the filter of the library lowers the
-//   level by half of the resonance, so a larger step would mostly turn the voice down.
-//   The steps of the times are approximations (the piano adds time, it does not multiply);
+//   XG gives no units for them: they were measured on a CSP-170 (Tools/vezerlo_meres.py).
+//   Brightness: 80 cents for a step. Attack: nothing below 64, above it the piano adds
+//   time (the same to an organ and to strings), so the offset is worked out for each note
+//   from the attack time of its zone (see attackOffset). Release: a curve (see
+//   releaseTimecents; measured on one voice). The resonance of the piano is stronger than
+//   here (+18 dB at 127) and does not make the voice quieter, but the filter of the
+//   library lowers the level by half of the resonance, so a larger step would mostly turn
+//   the voice down. Decay: not measured (the songs do not use it);
 // - the type of the reverb and of the chorus (XG messages): the kind of the type chooses
 //   the settings of the reverb and the chorus of the library (see setReverb, setChorus).
 // They are set back by a reset and by the song start message, and kept (as the rest of the
@@ -85,9 +88,14 @@ public:
 	// A step of a sound controller (64: no change, 0..127), see setSoundController
 	static const int BrightnessCents = 80;           // CC 74: the cutoff of the filter (measured; 0: 5120 cents lower)
 	static const int ResonanceCentibels = 2;         // CC 71: the resonance of the filter (see above)
-	static const int AttackTimecents = 100;          // CC 73: the attack time (1200: twice as long)
-	static const int DecayTimecents = 60;            // CC 75: the decay time
-	static const int ReleaseTimecents = 60;          // CC 72: the release time
+	static const int DecayTimecents = 60;            // CC 75: the decay time (1200: twice as long; not measured)
+	// CC 73 above 64 adds time to the attack: AttackExtraSeconds * ((value - 64) / 16) ^ AttackExtraPower
+	// (measured, as the time the sound takes to reach 70% of its level: 41 ms more at 72,
+	// 287 ms at 80, 1.8 s at 96, 3.4 s at 104, the same on two voices; the attack of a
+	// SoundFont is a straight line, which reaches 70% at 0.7 of its time: 0.287 / 0.7)
+	static constexpr double AttackExtraSeconds = 0.41;
+	static constexpr double AttackExtraPower = 2.7;
+	static constexpr double LongestAttackExtraSeconds = 6.0;
 	static const int DefaultEffectType = -1;         // no type was chosen: the settings of the library
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
@@ -180,11 +188,15 @@ private:
 	// The parameter the data entry of a channel sets in the library (the last of CC 98 to
 	// 101 it got): selected again after a sound controller, which is set by a
 	// non-registered parameter of its own.
+	// Also the attack time controller of the channel, which is turned into an offset when
+	// a note starts (see attackOffset).
 	struct ParameterSelection
 	{
 		enum Kind : uint8 { kNone, kRegistered, kNonRegistered };
 		Kind kind = kNone;
 		int8 numbers[4] = {-1, -1, -1, -1}; // the values of CC 98, 99, 100, 101; -1: not sent
+		uint8 attack = 64;                  // the value of CC 73
+		int attackData = 8192;              // the offset of the attack time the library has (as a data entry)
 	};
 
 	tsf* m_synth = nullptr;            // guarded by m_lock
@@ -230,6 +242,9 @@ private:
 		uint8* yamahaKits, ParameterSelection* parameters);
 	static bool isSoundController(int number) { return number >= 71 && number <= 75; }
 	static void setSoundController(tsf* synth, int ch, int number, int value);
+	static void setGeneratorOffset(tsf* synth, int ch, int generator, int data);
+	static int releaseTimecents(int value);
+	static int attackOffset(tsf* synth, int ch, int key, int velocity, int value);
 	static void selectParameter(tsf* synth, int ch, const ParameterSelection& parameter);
 	static void setReverb(tsf* synth, int type);
 	static void setChorus(tsf* synth, int type);
