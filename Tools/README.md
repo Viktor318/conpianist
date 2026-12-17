@@ -216,6 +216,7 @@ Smart Pianist Wi-Fin – ezekkel lehet közben a szólamokon változtatni.
 python szolam_felderito.py --list           a gép MIDI-portjai
 python szolam_felderito.py                  a válaszoló részek táblázata
 python szolam_felderito.py --figyel         mi változik, amikor változtatsz valamit
+python szolam_felderito.py --effekt         az effektek típusa (zengető, kórus, Variation, Insertion)
 python szolam_felderito.py --kuld NN PP V   az NN rész PP paramétere (hexa) legyen V
 python szolam_felderito.py --onteszt        a szkript saját próbája, zongora nélkül
 ```
@@ -226,6 +227,16 @@ python szolam_felderito.py --onteszt        a szkript saját próbája, zongora 
   Enter; a szkript kiírja, melyik részszámban mi változott. Így derül ki, melyik nn melyik szólam.
 - `--kuld`: beállít egy értéket (például a kórusküldést: `--kuld 20 12 100`), visszaolvassa, és
   megmondja, átvette-e a zongora; hogy a hangon is hallatszik-e, azt a billentyűkön lehet
-  kipróbálni. Az előző értéket kiírja, azzal vissza lehet állítani.
-- Az első két parancs csak kérdez (XG Dump Request és Parameter Request); csak a `--kuld`
-  változtat a zongorán, azt az egy értéket. A szkript fájlt nem ír.
+  kipróbálni. Az előző értéket a visszaállító paranccsal együtt kiírja (a megadott portokkal).
+- `--effekt`: kiírja, milyen típusra van állítva a zengető, a kórus és a Variation egység (a
+  Variation bekötésével), és az Insertion effektek típusát a szólamukkal. Ebből látszik, mire megy
+  egy szólam küldése: ha a kórus egységén éppen késleltetés van, a szólam kórusküldése
+  késleltetésként szól (a szkript ezt jelzi). A `--figyel` az effekteket is figyeli.
+- **A két port:** a zongorának két MIDI-kimenete és egy bemenete van; a `--port` azt adja meg,
+  hová megy a kérdés, az `--in-port` azt, honnan jön a válasz. Az első porton (alapérték) a dal 16
+  szólama válaszol, a billentyűs szólamok a másodikon:
+  `python szolam_felderito.py --port CSP-170-2 --in-port CSP-170-1` – ott a 01 a Fő, a 02 a Réteg,
+  a 03 a Bal szólam (hangszínváltással ellenőrizve), a 08–0F a tartalmukból ítélve a stílus
+  szólamai (CSP-170, 2026. december 17.).
+- A `--kuld` kivételével minden parancs csak kérdez (XG Dump Request és Parameter Request); csak a
+  `--kuld` változtat a zongorán, azt az egy értéket. A szkript fájlt nem ír.
