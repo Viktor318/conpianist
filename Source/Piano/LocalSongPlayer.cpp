@@ -501,6 +501,7 @@ bool LocalSongPlayer::Load(const File& file)
 	m_playing = false;
 	m_songSeconds = 0.0;
 	m_nextEvent = 0;
+	Rebase(); // (the timeline: not playing, at the beginning)
 	m_tempoFactor = 1.0;
 	m_loopBeginTick = NoValue;
 	m_loopEndTick = NoValue;
@@ -523,6 +524,7 @@ void LocalSongPlayer::Unload()
 	}
 	m_loaded = false;
 	m_playing = false;
+	PublishTimeline();
 	m_events.clear();
 	m_chords.clear();
 	m_reportedChord = NoChord;
@@ -585,6 +587,7 @@ void LocalSongPlayer::Pause()
 		{
 			m_playing = false;
 			SilenceAll();
+			PublishTimeline();
 			changed = true;
 		}
 	}
@@ -1139,6 +1142,36 @@ void LocalSongPlayer::Rebase()
 {
 	m_startMs = Time::getMillisecondCounterHiRes();
 	m_startSongSeconds = m_songSeconds;
+	PublishTimeline();
+}
+
+// (under m_lock) the playback has started, stopped or jumped
+void LocalSongPlayer::PublishTimeline()
+{
+	m_timelineSerial++;
+	m_timelinePlaying = m_playing && m_loaded;
+	m_timelineSongSeconds = m_startSongSeconds;
+	m_timelineMs = m_startMs;
+	m_timelineSerial++;
+}
+
+SongTimeline LocalSongPlayer::GetTimeline() const
+{
+	SongTimeline timeline;
+	for (int attempt = 0; attempt < 100; attempt++)
+	{
+		const int serial = m_timelineSerial.load();
+		timeline.playing = m_timelinePlaying.load();
+		timeline.songSeconds = m_timelineSongSeconds.load();
+		timeline.wallMs = m_timelineMs.load();
+		timeline.serial = serial;
+		if ((serial & 1) == 0 && serial == m_timelineSerial.load())
+		{
+			return timeline;
+		}
+	}
+	timeline.playing = false; // (being written again and again: not now)
+	return timeline;
 }
 
 void LocalSongPlayer::SeekToTick(int tick)

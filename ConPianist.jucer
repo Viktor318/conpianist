@@ -139,6 +139,10 @@
         <FILE id="Pl2LsH" name="Playlist.h" compile="0" resource="0" file="Source/Piano/Playlist.h"/>
         <FILE id="SgAu1C" name="SongAudio.cpp" compile="1" resource="0" file="Source/Piano/SongAudio.cpp"/>
         <FILE id="SgAu2H" name="SongAudio.h" compile="0" resource="0" file="Source/Piano/SongAudio.h"/>
+        <FILE id="SgAp5C" name="SongAudioPlayer.cpp" compile="1" resource="0"
+              file="Source/Piano/SongAudioPlayer.cpp"/>
+        <FILE id="SgAp6H" name="SongAudioPlayer.h" compile="0" resource="0"
+              file="Source/Piano/SongAudioPlayer.h"/>
         <FILE id="SgCv3C" name="SongConverter.cpp" compile="1" resource="0"
               file="Source/Piano/SongConverter.cpp"/>
         <FILE id="SgCv4H" name="SongConverter.h" compile="0" resource="0"

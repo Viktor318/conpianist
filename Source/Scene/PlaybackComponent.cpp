@@ -314,15 +314,22 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     liveMixerButton->setRadioGroupId (2);
     liveMixerButton->addListener (this);
 
-    // the fourth player (from audio file) is not there yet: its button is, greyed
-    // (made here, before the first resized)
+    // the fourth player: from audio file (made here, before the first resized)
     audioPlaybackButton.reset(new ToggleButton("Audio Playback Button"));
     addAndMakeVisible(audioPlaybackButton.get());
     audioPlaybackButton->setButtonText(TRANS("Audio"));
     audioPlaybackButton->setRadioGroupId(1);
     audioPlaybackButton->setTooltip(TRANS("Own player from audio file") + ": " +
-        TRANS("ConPianist's own player plays the recorded sound of the song. Not available yet: it comes with the recording of the songs."));
-    audioPlaybackButton->setEnabled(false); // (no such player yet)
+        TRANS("ConPianist's own player moves the score, and the recorded sound of the song is played (see Convert to FLAC in the Playlist). The speed and the transposition cannot be changed. A song without a recording is played on the MIDI Out."));
+    audioPlaybackButton->onClick = [this]()
+        {
+            if (audioPlaybackButton->getToggleState())
+            {
+                this->settings.playbackSource = "audio"; // used again at the next start
+                this->settings.Save();
+                GuiHelper::CallAsync(this, [this](){this->pianoController.SetPlaybackSource(PianoController::psAudioFile);});
+            }
+        };
 
     playbackGroup->setColour(GroupComponent::outlineColourId, Colours::transparentBlack);
     playbackGroup->setText("");
@@ -872,7 +879,8 @@ void PlaybackComponent::PianoStateChanged(PianoController::Aspect aspect, PianoC
 	}
 
 	if (aspect == PianoController::apConnection || aspect == PianoController::apLength ||
-		aspect == PianoController::apPlaybackSource || aspect == PianoController::apSongLoaded)
+		aspect == PianoController::apPlaybackSource || aspect == PianoController::apSongLoaded ||
+		aspect == PianoController::apSongAudio)
 	{
 		GuiHelper::CallAsync(this, [=](){updateEnabledControls();});
 	}
@@ -1000,6 +1008,25 @@ void PlaybackComponent::updateEnabledControls()
 	}
 	updateSpeedState();
 
+	// The recorded sound of the song: it has its own tempo and key (grey Tempo, Speed and
+	// Transpose); its parts can be switched only if they were recorded separately.
+	if (pianoController.IsSongAudioActive())
+	{
+		for (Component* component : {(Component*)tempoTitleLabel.get(), (Component*)tempoSlider.get(), (Component*)tempoLabel.get(),
+			(Component*)&speedTitleLabel, (Component*)&speedSlider, (Component*)&speedLabel,
+			(Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
+		{
+			component->setEnabled(false);
+		}
+		if (!pianoController.HasSongAudioParts())
+		{
+			for (Button* button : {backingPartButton.get(), leftPartButton.get(), rightPartButton.get()})
+			{
+				button->setEnabled(false);
+			}
+		}
+	}
+
 	// the player can be chosen also without a loaded song
 	updatePlaybackSourceState();
 }
@@ -1023,7 +1050,11 @@ void PlaybackComponent::updatePlaybackSourceState()
 	midiDevicePlaybackButton->setToggleState(source == PianoController::psMidiDevice, NotificationType::dontSendNotification);
 	networkPlaybackButton->setEnabled(pianoController.IsNetworkPlaybackAvailable());
 	usbPlaybackButton->setEnabled(pianoController.IsLocalPlaybackAvailable());
-	midiDevicePlaybackButton->setEnabled(pianoController.IsMidiDevicePlaybackAvailable());
+	// from audio file: only if the loaded song has a recording. If it is the chosen player and
+	// the song has none, the button is grey and stays chosen: that song is played on the MIDI
+	// Out, the next one with a recording from its file again.
+	audioPlaybackButton->setToggleState(source == PianoController::psAudioFile, NotificationType::dontSendNotification);
+	audioPlaybackButton->setEnabled(pianoController.SongHasAudio());
 	playSourceLabel->setEnabled(pianoController.IsNetworkPlaybackAvailable() ||
 		pianoController.IsLocalPlaybackAvailable() || pianoController.IsMidiDevicePlaybackAvailable());
 

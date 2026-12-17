@@ -92,13 +92,16 @@ void PianoController::CreateLocalPlayer()
 	// notes are sent directly (not through the message queue) for exact timing
 	m_localPlayer->sendMidi = [this](const MidiMessage& message)
 		{
-			SendToOutput(message);
+			if (!m_audioActive) // (the recorded sound of the song is played instead of its notes)
+			{
+				SendToOutput(message);
+			}
 			OnLocalMessage(message);
 		};
 	// the XG setup of a song: for the built-in synthesizer, never for the piano
 	m_localPlayer->sendSetupSysEx = [this](const MidiMessage& message)
 		{
-			if (m_genericDevice && sendToBuiltInSynth)
+			if (m_genericDevice && !m_audioActive && sendToBuiltInSynth)
 			{
 				sendToBuiltInSynth(message);
 			}
@@ -776,6 +779,7 @@ void PianoController::SetVolume(Channel ch, int volume)
 		else if (m_localPlayer && ch == chMidiMaster)
 		{
 			m_localPlayer->SetMasterVolumeScale(volume / double(DefaultVolume));
+			UpdateSongAudio();
 		}
 		else if (m_localPlayer && IsSongChannel(ch))
 		{
@@ -1306,6 +1310,16 @@ void PianoController::ApplyLocalSpeed(int tempo)
 {
 	if (m_localPlayer)
 	{
+		if (m_audioActive)
+		{
+			// the recorded sound has the speed of the song as it was recorded (kept for the notes)
+			if (std::abs(m_speedFactor - 1.0) > 0.001)
+			{
+				m_audioKeptSpeed = m_speedFactor;
+			}
+			m_speedFactor = 1.0;
+			tempo = 0;
+		}
 		m_localPlayer->SetSpeed(m_speedFactor);
 		m_tempo = tempo > 0 ? tempo :
 			jlimit((int)MinTempo, (int)MaxTempo, roundToInt(m_localPlayer->GetFileTempo() * m_speedFactor));
@@ -1391,6 +1405,12 @@ void PianoController::SetTranspose(int transpose)
 {
 	if (m_localPlayback)
 	{
+		if (m_audioActive)
+		{
+			// the recorded sound cannot be transposed: kept for the notes
+			m_audioKeptTranspose = transpose != 0 ? transpose : m_audioKeptTranspose;
+			transpose = 0;
+		}
 		if (m_localPlayer) m_localPlayer->SetTranspose(transpose);
 		m_transpose = transpose;
 		NotifyChanged(apTranspose);
@@ -1411,9 +1431,95 @@ void PianoController::SetPart(Part part, bool enable)
 		m_parts[part] = enable;
 		NotifyChanged(apPart);
 		UpdateLocalMutes();
+		UpdateSongAudio();
 		return;
 	}
 	m_pianoConnector->SendPianoMessage(PianoMessage(Action::Set, Property::Part, part, enable ? 1 : 0));
+}
+
+//==============================================================================
+// The recorded sound of the song (psAudioFile)
+
+void PianoController::SetSongAudioPlayer(SongAudioPlayer* player)
+{
+	if (m_songAudio != nullptr)
+	{
+		m_songAudio->SetEnabled(false);
+		m_songAudio->SetClock(nullptr);
+		m_songAudio->onLoaded = nullptr;
+	}
+	m_songAudio = player;
+	if (m_songAudio == nullptr)
+	{
+		m_audioActive = false;
+		return;
+	}
+	m_songAudio->SetClock(m_localPlayer.get());
+	std::weak_ptr<bool> alive = m_alive;
+	m_songAudio->onLoaded = [this, alive](bool ok)
+		{
+			if (!alive.lock() || !m_audioActive)
+			{
+				return;
+			}
+			if (ok)
+			{
+				UpdateSongAudio();
+				NotifyChanged(apSongAudio);
+				return;
+			}
+			// The recording could not be read: the song is loaded again, to be played on the
+			// MIDI device (its setup was not sent there).
+			const String song = GetSongName();
+			Logger::writeToLog("Audio playback: " + song + ": the recording cannot be read: played on the MIDI device");
+			m_audioFailedSong = song;
+			if (File::isAbsolutePath(song) && File(song).existsAsFile())
+			{
+				LoadSongInternal(File(song));
+			}
+		};
+}
+
+void PianoController::UpdateSongAudio()
+{
+	if (m_songAudio == nullptr || !m_audioActive)
+	{
+		return;
+	}
+	m_songAudio->SetPartOn(SongAudio::ptRight, m_parts[paRight]);
+	m_songAudio->SetPartOn(SongAudio::ptLeft, m_parts[paLeft]);
+	m_songAudio->SetPartOn(SongAudio::ptBacking, m_parts[paBacking]);
+	// (the Volume of the left panel: the master of the song; not above the level of the recording)
+	m_songAudio->SetVolume(jlimit(0.0f, 1.0f, m_channels[chMidiMaster].volume / (float)DefaultVolume));
+}
+
+void PianoController::SongAudioChanged()
+{
+	m_audioCheckedSong = String();
+	m_audioFailedSong = String();
+	NotifyChanged(apSongAudio);
+}
+
+bool PianoController::HasSongAudioParts() const
+{
+	return m_audioActive && m_songAudio != nullptr && m_songAudio->HasParts();
+}
+
+bool PianoController::SongHasAudio()
+{
+	const String song = IsSongLoaded() ? GetSongName() : String();
+	if (song != m_audioCheckedSong)
+	{
+		m_audioCheckedSong = song;
+		File file;
+		if (song.isNotEmpty())
+		{
+			file = File::isAbsolutePath(song) ? File(song) : findSongFile ? findSongFile(song) : File();
+		}
+		const SongAudio::Available available = file.existsAsFile() ? SongAudio::GetAvailable(file) : SongAudio::Available();
+		m_audioCheckedResult = available.single || available.parts;
+	}
+	return m_audioCheckedResult;
 }
 
 bool PianoController::HasPartNotes(Part part) const
@@ -2626,11 +2732,12 @@ void PianoController::ApplyPlaybackSource(PlaybackSource source)
 		SuspendLive();
 		m_playbackSource = source;
 		m_localPlayback = source != psPiano;
-		m_genericDevice = source == psMidiDevice;
+		m_genericDevice = IsDeviceSource(source);
 		UpdateLiveTarget(); // MIDI device playback: Live Play on the Mixer channels (MIDI Out)
 	}
 	const bool enabled = m_localPlayback;
-	Logger::writeToLog("Playback: " + String(source == psPiano ? "piano" : source == psLocal ? "own player (USB)" : "own player (MIDI device)"));
+	Logger::writeToLog("Playback: " + String(source == psPiano ? "piano" : source == psLocal ? "own player (USB)" :
+		source == psAudioFile ? "own player (audio file)" : "own player (MIDI device)"));
 
 	ClearSongState();
 
@@ -4180,8 +4287,9 @@ void PianoController::SetPlaybackSource(PlaybackSource source, bool automatic)
 		m_switchRequest++;
 	}
 
+	// (the recorded sound needs nothing but the song: a song without it goes to the MIDI device)
 	const bool available = source == psPiano ? m_networkPlaybackAvailable :
-		source == psLocal ? m_localPlaybackAvailable : m_midiDevicePlaybackAvailable;
+		source == psLocal ? m_localPlaybackAvailable : source == psAudioFile ? true : m_midiDevicePlaybackAvailable;
 	if (source == m_playbackSource || !available)
 	{
 		if (source == m_playbackSource)
@@ -4253,6 +4361,23 @@ void PianoController::SetPlaybackSource(PlaybackSource source, bool automatic)
 			// the tempo was not set on the piano's player: the song keeps its own tempo
 			m_pendingSnapshot.speedFactor = 1.0;
 		}
+		if (m_audioActive)
+		{
+			// from the recorded sound: the speed and the transposition set before it
+			if (m_audioKeptSpeed > 0.0 && songFile.getFullPathName() == m_audioKeptSong)
+			{
+				m_pendingSnapshot.speedFactor = m_audioKeptSpeed;
+			}
+			if (m_audioKeptTranspose != 0)
+			{
+				m_pendingSnapshot.transpose = m_audioKeptTranspose;
+			}
+		}
+	}
+	if (source != psAudioFile)
+	{
+		m_audioKeptSpeed = 0.0;
+		m_audioKeptTranspose = 0;
 	}
 
 	m_playbackSourceAutomatic = automatic;
@@ -4272,7 +4397,8 @@ void PianoController::SetPlaybackSource(PlaybackSource source, bool automatic)
 		}
 	}
 
-	if (m_connected && (!m_localPlayback || previousSource == psMidiDevice))
+	// (between the MIDI device and the recorded sound: the Mixer stays the device's)
+	if (m_connected && (!m_localPlayback || (IsDeviceSource(previousSource) && !IsDeviceSource(source))))
 	{
 		// the piano's own player (or its mixer) is used again: read its song, parts
 		// and channels.
@@ -4518,8 +4644,8 @@ PianoController::MixSnapshot PianoController::TakeSnapshot()
 // between the piano and a MIDI device.
 void PianoController::ApplySnapshot(const MixSnapshot& snapshot)
 {
-	const bool toDevice = m_playbackSource == psMidiDevice;
-	const bool fromDevice = snapshot.source == psMidiDevice;
+	const bool toDevice = IsDeviceSource(m_playbackSource);
+	const bool fromDevice = IsDeviceSource(snapshot.source);
 
 	for (Channel ch : MidiChannels)
 	{
@@ -4678,8 +4804,48 @@ bool PianoController::LoadLocalSong(const File& file)
 
 	m_scoreEndMeasure = 0; // the score of the new song sets it again (Load resets the player's)
 	m_scoreEndBeat = 0;
+	// The recorded sound of the song, if that is to be played and the song has it (loaded in
+	// the background). Known before the song is loaded into the player: its setup is not
+	// sent to the MIDI device either.
+	if (file.getFullPathName() != m_audioFailedSong)
+	{
+		m_audioFailedSong = String();
+	}
+	if (m_songAudio)
+	{
+		m_songAudio->SetEnabled(false);
+		m_audioActive = m_playbackSource == psAudioFile && file.getFullPathName() != m_audioFailedSong &&
+			m_songAudio->Load(file);
+		if (!m_audioActive)
+		{
+			m_songAudio->Unload();
+		}
+		if (m_playbackSource == psAudioFile)
+		{
+			Logger::writeToLog("Audio playback: " + file.getFileName() + ": " + (m_audioActive ?
+				String(m_songAudio->HasParts() ? "the parts in a file each" : "the whole song in one file") :
+				String("no recording: played on the MIDI device")));
+		}
+	}
+	if (file.getFullPathName() != m_audioKeptSong)
+	{
+		m_audioKeptSong = file.getFullPathName();
+		m_audioKeptSpeed = 0.0; // (a new song starts at its own tempo)
+	}
+	if (!m_audioActive && m_audioKeptTranspose != 0)
+	{
+		// the notes are played again: transposed as before the recorded sound
+		m_transpose = m_audioKeptTranspose;
+		m_audioKeptTranspose = 0;
+		NotifyChanged(apTranspose);
+	}
 	if (!m_localPlayer || !m_localPlayer->Load(file))
 	{
+		if (m_songAudio)
+		{
+			m_songAudio->Unload();
+		}
+		m_audioActive = false;
 		return false;
 	}
 
@@ -4714,6 +4880,20 @@ bool PianoController::LoadLocalSong(const File& file)
 		InitGenericMixer();
 	}
 	InitLocalSongChorus();
+	if (m_audioActive)
+	{
+		// the recorded sound cannot be transposed (its speed is the song's own: see ApplyLocalSpeed)
+		if (m_transpose != 0)
+		{
+			m_audioKeptTranspose = m_transpose;
+			m_transpose = 0;
+			m_localPlayer->SetTranspose(0);
+			NotifyChanged(apTranspose);
+		}
+		UpdateSongAudio();
+		m_songAudio->SetEnabled(true);
+	}
+	NotifyChanged(apSongAudio);
 
 	// the Live Play channels not used in the song keep their own settings
 	RestoreLiveChannels();
@@ -4777,6 +4957,13 @@ void PianoController::ClearSongState()
 	m_channels[chMidiMaster].active = false;
 	NotifyChanged(apEnable, chMidiMaster);
 	ForgetSongChorus();
+	if (m_songAudio)
+	{
+		m_songAudio->SetEnabled(false);
+		m_songAudio->Unload();
+	}
+	m_audioActive = false;
+	NotifyChanged(apSongAudio);
 
 	NotifyChanged(apSongName);
 	NotifyChanged(apLength);

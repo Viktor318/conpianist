@@ -706,6 +706,7 @@ SceneComponent::SceneComponent (Settings& settings)
 	songConverter->onFinished = [this](const SongConverter::Report& report)
 		{
 			converterHost->Close();
+			pianoController.SongAudioChanged(); // (the Audio button of the left panel)
 			AlertWindow::showAsync(MessageBoxOptions()
 					.withIconType(MessageBoxIconType::InfoIcon)
 					.withTitle(TRANS("Convert to FLAC"))
@@ -800,6 +801,7 @@ SceneComponent::SceneComponent (Settings& settings)
     pianoController.SetPianoConnector(&pianoConnector);
     pianoController.AddListener(this);
     midiDevice.SetSynth(&soundFontSynth);
+    pianoController.SetSongAudioPlayer(&songAudioPlayer);
     pianoController.sendToMidiDevice = [this](const MidiMessage& message) { midiDevice.Send(message); };
     pianoController.sendToBuiltInSynth = [this](const MidiMessage& message) { midiDevice.SendToSynth(message); };
     pianoController.sendToPianoKeyboard = [this](const MidiMessage& message)
@@ -884,6 +886,7 @@ SceneComponent::~SceneComponent()
     playlist = nullptr;       // (after its window, before its player)
     playlistPlayer = nullptr;
     audioInputWindow = nullptr;
+    pianoController.SetSongAudioPlayer(nullptr);
     audioRecorder = nullptr; // (after its windows: closes the audio devices; the built-in synthesizer plays no more)
     if (iconPanel)
     {
@@ -1160,7 +1163,11 @@ void SceneComponent::PianoStateChanged(PianoController::Aspect aspect, PianoCont
 	}
 	else if (aspect == PianoController::apPlaybackSource)
 	{
-		GuiHelper::CallAsync(this, [=](){updateSettingsState();});
+		GuiHelper::CallAsync(this, [=]()
+			{
+				updateBuiltInSynth(); // (the audio output: open for the recorded sound of the songs)
+				updateSettingsState();
+			});
 	}
 	else if (aspect == PianoController::apPlayback)
 	{
@@ -1725,9 +1732,13 @@ void SceneComponent::updateBuiltInSynth()
 	{
 		soundFontSynth.LoadInBackground(settings.GetSoundFontFile(), settings.GetBuiltInSoundFont());
 	}
-	if (output || audioRecorder)
+	// The recorded sound of the songs needs the audio output too; the synthesizer sounds
+	// with it (the Live Play on the Mixer channels, a song without a recording).
+	const bool audioFile = pianoController.GetPlaybackSource() == PianoController::psAudioFile;
+	if (output || audioFile || audioRecorder)
 	{
-		getAudioRecorder().SetOutputPlayer(output ? &soundFontSynth : nullptr);
+		songAudioPlayer.SetNext(audioFile && output ? &soundFontSynth : nullptr);
+		getAudioRecorder().SetOutputPlayer(audioFile ? (AudioIODeviceCallback*)&songAudioPlayer : output ? &soundFontSynth : nullptr);
 		// the audio recording takes the sound of the synthesizer if that was chosen in the
 		// Audio tab of the MIDI and Audio Settings (only while the synthesizer is the MIDI Out)
 		getAudioRecorder().SetSynthSource(settings.SynthIsAudioSource() ? &soundFontSynth : nullptr);
@@ -1758,8 +1769,14 @@ void SceneComponent::updateBuiltInSynth()
 
 // The status of the playback on the MIDI device. iPad: the name of the device is not
 // shown (it is seen in the MIDI and Audio Settings).
-String SceneComponent::midiDeviceStatus() const
+String SceneComponent::midiDeviceStatus()
 {
+	if (pianoController.GetPlaybackSource() == PianoController::psAudioFile)
+	{
+		// the recorded sound of the song; a song without it is played on the MIDI Out
+		return pianoController.IsSongAudioActive() ? TRANS("Output: audio file") :
+			pianoController.IsSongLoaded() ? TRANS("No recording of this song: MIDI Out") : TRANS("Output: audio file");
+	}
 	return GuiHelper::TouchUi() ? TRANS("Output: MIDI Out") :
 		TRANS("MIDI device: NAME").replace("NAME", MidiDeviceConnector::GetDisplayName(midiDevice.GetOutputName()));
 }
@@ -1786,6 +1803,7 @@ PianoController::PlaybackSource SceneComponent::getPreferredPlaybackSource() con
 {
 	return settings.playbackSource == "usb" ? PianoController::psLocal :
 		settings.playbackSource == "device" ? PianoController::psMidiDevice :
+		settings.playbackSource == "audio" ? PianoController::psAudioFile :
 		PianoController::psPiano;
 }
 
@@ -1804,6 +1822,10 @@ void SceneComponent::chooseDefaultPlaybackSource()
 	if (preferred == PianoController::psMidiDevice && pianoController.IsMidiDevicePlaybackAvailable())
 	{
 		source = PianoController::psMidiDevice;
+	}
+	else if (preferred == PianoController::psAudioFile)
+	{
+		source = PianoController::psAudioFile; // (needs neither the piano nor a MIDI device)
 	}
 	else if (!pianoController.IsConnected())
 	{
@@ -1828,7 +1850,8 @@ void SceneComponent::chooseDefaultPlaybackSource()
 
 	const PianoController::PlaybackSource current = pianoController.GetPlaybackSource();
 	const bool currentAvailable = current == PianoController::psPiano ? network :
-		current == PianoController::psLocal ? usb : pianoController.IsMidiDevicePlaybackAvailable();
+		current == PianoController::psLocal ? usb :
+		current == PianoController::psAudioFile ? true : pianoController.IsMidiDevicePlaybackAvailable();
 	if (source != current && currentAvailable && pianoController.GetPlaying())
 	{
 		// the player works: it is not switched during playback, only when it stops

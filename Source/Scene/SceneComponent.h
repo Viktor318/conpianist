@@ -41,6 +41,7 @@
 #include "PlaylistComponent.h"
 #include "MidiAudioSettings.h"
 #include "AudioRecorder.h"
+#include "SongAudioPlayer.h"
 #include "FactoryOts.h"
 //[/Headers]
 
@@ -254,6 +255,10 @@ private:
 	// The built-in synthesizer: the MIDI Out of the MIDI device when it is chosen there
 	// (see MidiDeviceConnector::BuiltInSynthOutput, updateBuiltInSynth).
 	SoundFontSynth soundFontSynth;
+	// The player of the recorded sound of the songs ("Audio" of the left panel): the
+	// callback of the audio output while that player is chosen, with the synthesizer
+	// behind it if that is in use too (see updateBuiltInSynth).
+	SongAudioPlayer songAudioPlayer;
 	String currentSoundFont;
 	String currentAudioSource;
 	MidiDeviceConnector midiDevice;
@@ -291,7 +296,7 @@ private:
 #endif
 	bool builtInSynthStartScheduled = false;
 	static const int BuiltInSynthStartDelayMs = 250; // after the first paint of the main window
-	String midiDeviceStatus() const;
+	String midiDeviceStatus();
 	const static int PianoUnavailableNoPortMs = 3000;
 	const static int PianoUnavailableMs = 8000;
 	bool searchPortThere = false; // the piano's port was there at the last look

@@ -20,6 +20,7 @@
 #pragma once
 
 #include "../JuceLibraryCode/JuceHeader.h"
+#include "SongAudioPlayer.h"
 
 #include <functional>
 #include <vector>
@@ -39,7 +40,7 @@
 // are sent once when the song is loaded and never again. This way voices chosen by the
 // user in the Mixer are kept until the MIDI file is loaded again - the same behaviour
 // as with the piano's own player.
-class LocalSongPlayer : private HighResolutionTimer
+class LocalSongPlayer : private HighResolutionTimer, public SongClock
 {
 public:
 	struct Position
@@ -170,6 +171,10 @@ public:
 	// (For a recording of the sound that is to begin where the song begins.)
 	double GetSongStartMs() const;
 
+	// SongClock: where the playback is, for the recorded sound of the song that is played in
+	// time with it (see SongAudioPlayer). Does not block: for the audio thread.
+	SongTimeline GetTimeline() const override;
+
 	// MIDI channels (1..16) that contain notes
 	std::vector<int> GetUsedChannels() const;
 
@@ -263,6 +268,13 @@ private:
 	void SilenceAll();
 	void Chase(int tick);
 	void Rebase();
+	// what GetTimeline gives: written under m_lock, read without it (the serial is odd while
+	// it is written)
+	std::atomic<int> m_timelineSerial{0};
+	std::atomic<bool> m_timelinePlaying{false};
+	std::atomic<double> m_timelineSongSeconds{0.0};
+	std::atomic<double> m_timelineMs{0.0};
+	void PublishTimeline();
 	void SeekToTick(int tick);
 	bool UpdateReportedPosition();
 	void Notify(bool positionChanged, bool playingChanged);

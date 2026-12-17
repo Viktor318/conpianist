@@ -751,6 +751,9 @@ void SongSelectorComponent::UpdateInfo()
 			case PianoController::psMidiDevice:
 				text = TRANS("Own player on MIDI device: the grey songs have no MIDI file in their folder.");
 				break;
+			case PianoController::psAudioFile:
+				text = TRANS("Own player from audio file: the grey songs have no MIDI file in their folder.");
+				break;
 		}
 		text += "  " + GuiHelper::TouchText(TRANS("Double click = load"), TRANS("Double touch = load"));
 	}

@@ -155,7 +155,8 @@ public:
 		apMetronome,
 		apPlaybackSource,
 		apStyle,
-		apChorus // the chorus of a keyboard part, a part of the accompaniment or a channel of the song: see GetChorus
+		apChorus, // the chorus of a keyboard part, a part of the accompaniment or a channel of the song: see GetChorus
+		apSongAudio // the recorded sound of the song: see IsSongAudioActive, SongHasAudio
 	};
 
 	static const int MinVolume = 0;
@@ -249,7 +250,13 @@ public:
 	//   e.g. loopMIDI to a software instrument); the mixer settings are sent as standard
 	//   MIDI controllers and the voices are General MIDI voices.
 	// The availability is decided by the caller (connections, network check).
-	enum PlaybackSource { psPiano, psLocal, psMidiDevice };
+	// - psAudioFile: ConPianist's own player moves the score, and the recorded sound of the
+	//   song is played on the audio output instead of its notes (see SongAudioPlayer). In
+	//   everything else it is the playback on a MIDI device (the Mixer, the Live Play);
+	//   a song without a recording is played on the MIDI device.
+	enum PlaybackSource { psPiano, psLocal, psMidiDevice, psAudioFile };
+	// the own player sending to the MIDI device (or the recorded sound in its place)
+	static bool IsDeviceSource(PlaybackSource source) { return source == psMidiDevice || source == psAudioFile; }
 	void SetPlaybackAvailability(bool network, bool local, bool midiDevice);
 	bool IsNetworkPlaybackAvailable() const { return m_networkPlaybackAvailable; }
 	bool IsLocalPlaybackAvailable() const { return m_localPlaybackAvailable; }
@@ -260,7 +267,19 @@ public:
 	void SetPlaybackSource(PlaybackSource source, bool automatic = false);
 	PlaybackSource GetPlaybackSource() const { return m_playbackSource; }
 	bool IsPlaybackSourceAutomatic() const { return m_playbackSourceAutomatic; }
-	bool IsMidiDevicePlayback() const { return m_playbackSource == psMidiDevice; }
+	bool IsMidiDevicePlayback() const { return IsDeviceSource(m_playbackSource); }
+	// The recorded sound of the songs. The player of it belongs to the main window (it is
+	// the callback of the audio output); nullptr before the main window is destroyed.
+	void SetSongAudioPlayer(SongAudioPlayer* player);
+	// The recorded sound is played for the loaded song (psAudioFile, and the song has a
+	// recording): its speed and transposition cannot be changed, its volume and (if the
+	// parts were recorded separately) its parts can.
+	bool IsSongAudioActive() const { return m_audioActive; }
+	bool HasSongAudioParts() const;
+	// The loaded song has a recording that can be played (whatever the player is now).
+	bool SongHasAudio();
+	// The recordings of the songs have changed (Convert to FLAC): looked up again.
+	void SongAudioChanged();
 	// Loads a song into the current player. If the upload to the piano fails and
 	// the own player is available, playback continues with the own player.
 	bool LoadSong(const File& file);
@@ -814,7 +833,18 @@ private:
 	bool m_switchAtMeasureStart = false;
 	bool m_shownNotes[16][128] = {}; // notes of the local player shown on the virtual keyboard
 	PlaybackSource m_playbackSource = psPiano;
-	std::atomic<bool> m_genericDevice{false}; // playback to a MIDI device (psMidiDevice)
+	std::atomic<bool> m_genericDevice{false}; // playback to a MIDI device (psMidiDevice, psAudioFile)
+	SongAudioPlayer* m_songAudio = nullptr;
+	std::atomic<bool> m_audioActive{false};  // see IsSongAudioActive: the notes of the song are not sent
+	void UpdateSongAudio();                  // the parts and the volume of the recorded sound
+	String m_audioCheckedSong;               // SongHasAudio: the song it was looked up for ...
+	bool m_audioCheckedResult = false;       // ... and the answer
+	// The speed and the transposition set before the recorded sound took over (it has its
+	// own): they come back with the notes (another player, a song without a recording).
+	double m_audioKeptSpeed = 0.0;           // (0: none; of the song m_audioKeptSong)
+	int m_audioKeptTranspose = 0;
+	String m_audioKeptSong;
+	String m_audioFailedSong;                // its recording could not be loaded: played on the MIDI device
 	CriticalSection m_liveLock;
 	int m_liveChannels = 1;       // the channels used now (bit 16: the piano's keyboard)
 	int m_liveMixerChannels = 1;  // the Mixer channels chosen for Live Play
