@@ -252,8 +252,10 @@ public:
 	// The availability is decided by the caller (connections, network check).
 	// - psAudioFile: ConPianist's own player moves the score, and the recorded sound of the
 	//   song is played on the audio output instead of its notes (see SongAudioPlayer). In
-	//   everything else it is the playback on a MIDI device (the Mixer, the Live Play);
-	//   a song without a recording is played on the MIDI device.
+	//   everything else it is the playback on a MIDI device (the Mixer, the Live Play).
+	//   Only for a song that has a recording: when a song without one is loaded, another
+	//   player is chosen for it (GetAudioFallbackSource), and this one again for the next
+	//   song with a recording, as long as it is the choice of the user (IsAudioWanted).
 	enum PlaybackSource { psPiano, psLocal, psMidiDevice, psAudioFile };
 	// the own player sending to the MIDI device (or the recorded sound in its place)
 	static bool IsDeviceSource(PlaybackSource source) { return source == psMidiDevice || source == psAudioFile; }
@@ -280,6 +282,20 @@ public:
 	bool SongHasAudio();
 	// The recordings of the songs have changed (Convert to FLAC): looked up again.
 	void SongAudioChanged();
+	// The recorded sound is the choice of the user (psAudioFile was chosen, not by the
+	// program, and no other player since).
+	bool IsAudioWanted() const { return m_audioWanted; }
+	// The player for a song without a recording: the piano's own player, the own player on
+	// the piano, the MIDI device - the first one available (psAudioFile: none is).
+	PlaybackSource GetAudioFallbackSource() const;
+	// While held, the player is not changed for the song being loaded (Convert to FLAC).
+	void SetSourceHeld(bool held) { m_sourceHeld = held; }
+	bool IsSourceHeld() const { return m_sourceHeld; }
+	// The level of a part of the recorded sound, 0..100 percent (100: as recorded). Every
+	// new song starts at 100. Only a recording with parts has them (HasSongAudioPart).
+	void SetSongAudioLevel(Part part, int percent);
+	int GetSongAudioLevel(Part part) const { return m_audioLevels[part]; }
+	bool HasSongAudioPart(Part part) const;
 	// Loads a song into the current player. If the upload to the piano fails and
 	// the own player is available, playback continues with the own player.
 	bool LoadSong(const File& file);
@@ -844,7 +860,14 @@ private:
 	double m_audioKeptSpeed = 0.0;           // (0: none; of the song m_audioKeptSong)
 	int m_audioKeptTranspose = 0;
 	String m_audioKeptSong;
-	String m_audioFailedSong;                // its recording could not be loaded: played on the MIDI device
+	String m_audioFailedSong;
+	bool m_audioWanted = false;              // see IsAudioWanted
+	bool m_sourceHeld = false;               // see SetSourceHeld
+	bool m_switchForNewSong = false;         // SetPlaybackSource: the loaded song is not loaded again (another one follows)
+	int m_audioLevels[3] = {100, 100, 100};  // see SetSongAudioLevel
+	String m_audioLevelSong;                 // the song the levels belong to
+	// Before a song is loaded: the player for it, if the recorded sound is wanted. True: changed.
+	bool ChooseSourceForSong(const File& file);                // its recording could not be loaded: played on the MIDI device
 	CriticalSection m_liveLock;
 	int m_liveChannels = 1;       // the channels used now (bit 16: the piano's keyboard)
 	int m_liveMixerChannels = 1;  // the Mixer channels chosen for Live Play

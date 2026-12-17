@@ -106,6 +106,13 @@ private:
     SpeedSlider speedSlider;
     Label speedLabel;
     void updateSpeedState();
+    // The levels of the parts of the recorded sound (Right hand, Left hand, Backing): shown
+    // in the place of Tempo, Speed and Transpose while the recorded sound is played.
+    static const int NumPartLevels = 3;
+    Label partLevelTitleLabel[NumPartLevels];
+    Slider partLevelSlider[NumPartLevels];
+    Label partLevelLabel[NumPartLevels];
+    void updatePartLevelState();
     // holding the rewind/forward button jumps to the beginning/end of the song
     const static int LongPressMs = 1000;
     int longPressId = 0;       // identifies the current press; older timers are ignored

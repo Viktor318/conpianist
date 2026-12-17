@@ -707,6 +707,7 @@ SceneComponent::SceneComponent (Settings& settings)
 		{
 			converterHost->Close();
 			pianoController.SongAudioChanged(); // (the Audio button of the left panel)
+			chooseDefaultPlaybackSource();      // (not asked during the conversion)
 			AlertWindow::showAsync(MessageBoxOptions()
 					.withIconType(MessageBoxIconType::InfoIcon)
 					.withTitle(TRANS("Convert to FLAC"))
@@ -1773,9 +1774,7 @@ String SceneComponent::midiDeviceStatus()
 {
 	if (pianoController.GetPlaybackSource() == PianoController::psAudioFile)
 	{
-		// the recorded sound of the song; a song without it is played on the MIDI Out
-		return pianoController.IsSongAudioActive() ? TRANS("Output: audio file") :
-			pianoController.IsSongLoaded() ? TRANS("No recording of this song: MIDI Out") : TRANS("Output: audio file");
+		return TRANS("Audio file instead of MIDI"); // the recorded sound of the song
 	}
 	return GuiHelper::TouchUi() ? TRANS("Output: MIDI Out") :
 		TRANS("MIDI device: NAME").replace("NAME", MidiDeviceConnector::GetDisplayName(midiDevice.GetOutputName()));
@@ -1818,14 +1817,31 @@ void SceneComponent::chooseDefaultPlaybackSource()
 	const bool network = pianoController.IsNetworkPlaybackAvailable();
 	const bool usb = pianoController.IsLocalPlaybackAvailable();
 
+	if (pianoController.IsSourceHeld())
+	{
+		return; // Convert to FLAC has chosen the player: asked again when it has ended
+	}
+
 	PianoController::PlaybackSource source;
 	if (preferred == PianoController::psMidiDevice && pianoController.IsMidiDevicePlaybackAvailable())
 	{
 		source = PianoController::psMidiDevice;
 	}
+	else if (preferred == PianoController::psAudioFile && (!pianoController.IsSongLoaded() || pianoController.SongHasAudio()))
+	{
+		// (needs neither the piano nor a MIDI device; without a song: the song of the last
+		// state is loaded, and the player is chosen for it, see PianoController::LoadSong)
+		source = PianoController::psAudioFile;
+	}
 	else if (preferred == PianoController::psAudioFile)
 	{
-		source = PianoController::psAudioFile; // (needs neither the piano nor a MIDI device)
+		// the loaded song has no recording: the best player available for it, until a song
+		// with a recording is loaded
+		source = pianoController.GetAudioFallbackSource();
+		if (source == PianoController::psAudioFile)
+		{
+			return;
+		}
 	}
 	else if (!pianoController.IsConnected())
 	{

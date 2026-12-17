@@ -580,6 +580,18 @@ bool PianoController::UploadSongNetwork(const MemoryBlock& data, const String& n
 // piano loads it, it reports the new song name (apSongName, apSongLoaded).
 bool PianoController::LoadPresetSong(const String& path)
 {
+	if (m_audioWanted && !m_sourceHeld && findSongFile && path.isNotEmpty())
+	{
+		// The recorded sound is the choice of the user: the song is loaded from its MIDI file
+		// if the recorded sound is the player now (LoadSong chooses another one if the song
+		// has no recording), or if this song has a recording (see ChooseSourceForSong).
+		const File file = findSongFile(path);
+		if (file.existsAsFile() &&
+			(m_playbackSource == psAudioFile || (ChooseSourceForSong(file) && m_playbackSource == psAudioFile)))
+		{
+			return LoadSong(file);
+		}
+	}
 	if (!m_connected || path.isEmpty())
 	{
 		return false;
@@ -1468,14 +1480,15 @@ void PianoController::SetSongAudioPlayer(SongAudioPlayer* player)
 				NotifyChanged(apSongAudio);
 				return;
 			}
-			// The recording could not be read: the song is loaded again, to be played on the
-			// MIDI device (its setup was not sent there).
+			// The recording could not be read: the song is loaded again, as a song without a
+			// recording (another player is chosen for it, see ChooseSourceForSong).
 			const String song = GetSongName();
-			Logger::writeToLog("Audio playback: " + song + ": the recording cannot be read: played on the MIDI device");
+			Logger::writeToLog("Audio playback: " + song + ": the recording cannot be read");
 			m_audioFailedSong = song;
+			m_audioCheckedSong = String();
 			if (File::isAbsolutePath(song) && File(song).existsAsFile())
 			{
-				LoadSongInternal(File(song));
+				LoadSong(File(song));
 			}
 		};
 }
@@ -1489,6 +1502,9 @@ void PianoController::UpdateSongAudio()
 	m_songAudio->SetPartOn(SongAudio::ptRight, m_parts[paRight]);
 	m_songAudio->SetPartOn(SongAudio::ptLeft, m_parts[paLeft]);
 	m_songAudio->SetPartOn(SongAudio::ptBacking, m_parts[paBacking]);
+	m_songAudio->SetPartLevel(SongAudio::ptRight, m_audioLevels[paRight] / 100.0f);
+	m_songAudio->SetPartLevel(SongAudio::ptLeft, m_audioLevels[paLeft] / 100.0f);
+	m_songAudio->SetPartLevel(SongAudio::ptBacking, m_audioLevels[paBacking] / 100.0f);
 	// (the Volume of the left panel: the master of the song; not above the level of the recording)
 	m_songAudio->SetVolume(jlimit(0.0f, 1.0f, m_channels[chMidiMaster].volume / (float)DefaultVolume));
 }
@@ -1498,6 +1514,22 @@ void PianoController::SongAudioChanged()
 	m_audioCheckedSong = String();
 	m_audioFailedSong = String();
 	NotifyChanged(apSongAudio);
+}
+
+void PianoController::SetSongAudioLevel(Part part, int percent)
+{
+	percent = jlimit(0, 100, percent);
+	if (percent != m_audioLevels[part])
+	{
+		m_audioLevels[part] = percent;
+		UpdateSongAudio();
+		NotifyChanged(apSongAudio);
+	}
+}
+
+bool PianoController::HasSongAudioPart(Part part) const
+{
+	return m_audioActive && m_songAudio != nullptr && m_songAudio->HasParts() && m_songAudio->HasPart(part);
 }
 
 bool PianoController::HasSongAudioParts() const
@@ -1517,7 +1549,7 @@ bool PianoController::SongHasAudio()
 			file = File::isAbsolutePath(song) ? File(song) : findSongFile ? findSongFile(song) : File();
 		}
 		const SongAudio::Available available = file.existsAsFile() ? SongAudio::GetAvailable(file) : SongAudio::Available();
-		m_audioCheckedResult = available.single || available.parts;
+		m_audioCheckedResult = (available.single || available.parts) && file.getFullPathName() != m_audioFailedSong;
 	}
 	return m_audioCheckedResult;
 }
@@ -4287,7 +4319,12 @@ void PianoController::SetPlaybackSource(PlaybackSource source, bool automatic)
 		m_switchRequest++;
 	}
 
-	// (the recorded sound needs nothing but the song: a song without it goes to the MIDI device)
+	if (!automatic)
+	{
+		m_audioWanted = source == psAudioFile; // the choice of the user
+	}
+
+	// (the recorded sound needs nothing but the song)
 	const bool available = source == psPiano ? m_networkPlaybackAvailable :
 		source == psLocal ? m_localPlaybackAvailable : source == psAudioFile ? true : m_midiDevicePlaybackAvailable;
 	if (source == m_playbackSource || !available)
@@ -4303,7 +4340,8 @@ void PianoController::SetPlaybackSource(PlaybackSource source, bool automatic)
 
 	// the loaded song is loaded again into the other player, at the beginning of the same
 	// measure
-	const String songName = IsSongLoaded() ? GetSongName() : String();
+	// (not if another song is about to be loaded: see ChooseSourceForSong)
+	const String songName = !m_switchForNewSong && IsSongLoaded() ? GetSongName() : String();
 	const int measure = GetPosition().measure;
 
 	if (!m_localPlayback && source != psPiano && m_networkTempoSet && m_connected &&
@@ -4542,8 +4580,52 @@ void PianoController::ReloadSong()
 	}
 }
 
+PianoController::PlaybackSource PianoController::GetAudioFallbackSource() const
+{
+	return m_networkPlaybackAvailable ? psPiano : m_localPlaybackAvailable ? psLocal :
+		m_midiDevicePlaybackAvailable ? psMidiDevice : psAudioFile;
+}
+
+// The recorded sound is played only for a song that has a recording. If it is the choice
+// of the user: a song without a recording gets another player, the next one with a
+// recording the recorded sound again.
+bool PianoController::ChooseSourceForSong(const File& file)
+{
+	if (!m_audioWanted || m_sourceHeld || m_switchPending || m_switchForNewSong)
+	{
+		return false;
+	}
+	const SongAudio::Available available = SongAudio::GetAvailable(file);
+	const bool hasAudio = (available.single || available.parts) && file.getFullPathName() != m_audioFailedSong;
+	const PlaybackSource target = hasAudio ? psAudioFile :
+		m_playbackSource == psAudioFile ? GetAudioFallbackSource() : m_playbackSource;
+	if (target == m_playbackSource)
+	{
+		return false;
+	}
+	Logger::writeToLog("Audio playback: " + file.getFileName() + (hasAudio ?
+		String(": has a recording, the recorded sound is chosen again") : String(": no recording, another player is chosen")));
+	m_switchForNewSong = true;
+	SetPlaybackSource(target, target != psAudioFile);
+	m_switchForNewSong = false;
+	return m_playbackSource == target;
+}
+
 bool PianoController::LoadSong(const File& file)
 {
+	// (asked before the player may be changed for this song: that stops the playback)
+	const bool wasPlaying = GetPlaying();
+	const bool wasLocal = m_localPlayback;
+	const bool switched = ChooseSourceForSong(file);
+	if (switched && m_playbackSource == psPiano && findPianoSong)
+	{
+		// to the piano's own player: the MIDI file of one of its own songs loads that song
+		const String pianoSong = findPianoSong(file);
+		if (pianoSong.isNotEmpty())
+		{
+			return LoadPresetSong(pianoSong);
+		}
+	}
 	// a song loaded by the user starts with its own settings (and registration memory)
 	m_pendingMeasure = 0;
 	m_pendingSnapshot.valid = false;
@@ -4552,8 +4634,6 @@ bool PianoController::LoadSong(const File& file)
 	// loaded while a song plays: the new song starts at once, as on the piano (the piano's
 	// player does it by itself). A little later, when its registration memory has set its
 	// voices and mixer; not if another song was loaded or it was started meanwhile.
-	const bool wasPlaying = GetPlaying();
-	const bool wasLocal = m_localPlayback;
 	m_autoPlaySong.clear();
 	const bool ok = LoadSongInternal(file);
 	if (ok && wasPlaying && !m_localPlayback)
@@ -4563,7 +4643,7 @@ bool PianoController::LoadSong(const File& file)
 		m_autoPlaySong = file.getFullPathName();
 		m_autoPlayAskedMs = Time::getMillisecondCounter();
 	}
-	else if (ok && wasPlaying && wasLocal)
+	else if (ok && wasPlaying && (wasLocal || switched))
 	{
 		std::weak_ptr<bool> alive = m_alive;
 		const String song = file.getFullPathName();
@@ -4825,6 +4905,15 @@ bool PianoController::LoadLocalSong(const File& file)
 			Logger::writeToLog("Audio playback: " + file.getFileName() + ": " + (m_audioActive ?
 				String(m_songAudio->HasParts() ? "the parts in a file each" : "the whole song in one file") :
 				String("no recording: played on the MIDI device")));
+		}
+	}
+	if (file.getFullPathName() != m_audioLevelSong)
+	{
+		// every new song starts with its parts as they were recorded
+		m_audioLevelSong = file.getFullPathName();
+		for (int& level : m_audioLevels)
+		{
+			level = 100;
 		}
 	}
 	if (file.getFullPathName() != m_audioKeptSong)

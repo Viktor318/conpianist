@@ -320,7 +320,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     audioPlaybackButton->setButtonText(TRANS("Audio"));
     audioPlaybackButton->setRadioGroupId(1);
     audioPlaybackButton->setTooltip(TRANS("Own player from audio file") + ": " +
-        TRANS("ConPianist's own player moves the score, and the recorded sound of the song is played (see Convert to FLAC in the Playlist). The speed and the transposition cannot be changed. A song without a recording is played on the MIDI Out."));
+        TRANS("ConPianist's own player moves the score, and the recorded sound of the song is played (see Convert to FLAC in the Playlist). The speed and the transposition cannot be changed; the levels of the right hand, the left hand and the backing can, if they were recorded separately. Only for a song that has a recording: for another song the program chooses another player, and this one again for the next song with a recording."));
     audioPlaybackButton->onClick = [this]()
         {
             if (audioPlaybackButton->getToggleState())
@@ -398,6 +398,35 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     speedTitleLabel.setTooltip(speedTip);
     speedLabel.setTooltip(speedTip);
     speedSlider.setTooltip(speedTip);
+    // the levels of the parts of the recorded sound (in the order of PianoController::Part)
+    const String partLevelTitles[NumPartLevels] = {TRANS("Right hand"), TRANS("Left hand"), TRANS("Backing")};
+    const String partLevelTip = TRANS("The level of this part in the recorded sound (100%: as recorded). Only if the parts of the song were recorded separately. Double click: 100%.");
+    for (int part = 0; part < NumPartLevels; part++)
+    {
+        partLevelTitleLabel[part].setText(partLevelTitles[part], NotificationType::dontSendNotification);
+        partLevelTitleLabel[part].setFont(Font(15.00f, Font::plain));
+        partLevelTitleLabel[part].setJustificationType(Justification::centredLeft);
+        partLevelLabel[part].setFont(Font(15.00f, Font::plain));
+        partLevelLabel[part].setJustificationType(Justification::centredRight);
+        partLevelSlider[part].setRange(0, 100, 1);
+        partLevelSlider[part].setSliderStyle(Slider::LinearHorizontal);
+        partLevelSlider[part].setTextBoxStyle(Slider::NoTextBox, true, 80, 20);
+        partLevelSlider[part].onValueChange = [this, part]()
+            {
+                const int level = roundToInt(partLevelSlider[part].getValue());
+                partLevelLabel[part].setText(String(level) + "%", NotificationType::dontSendNotification);
+                this->pianoController.SetSongAudioLevel((PianoController::Part)part, level);
+            };
+        for (Component* component : {(Component*)&partLevelTitleLabel[part], (Component*)&partLevelSlider[part], (Component*)&partLevelLabel[part]})
+        {
+            component->setHelpText(partLevelTip);
+            addChildComponent(component); // (shown only while the recorded sound is played)
+            component->addMouseListener(this, false);
+        }
+        partLevelTitleLabel[part].setTooltip(partLevelTip);
+        partLevelLabel[part].setTooltip(partLevelTip);
+        partLevelSlider[part].setTooltip(partLevelTip);
+    }
     updateEnabledControls();
     updateChannelState();
     updatePlaybackState(PianoController::apPosition);
@@ -607,6 +636,17 @@ void PlaybackComponent::resized()
         (Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
     {
         component->setTopLeftPosition (component->getX(), component->getY() + shift);
+    }
+    // the levels of the parts of the recorded sound: in the rows of Tempo, Speed and Transpose
+    Component* const rows[NumPartLevels][3] = {
+        {tempoTitleLabel.get(), tempoSlider.get(), tempoLabel.get()},
+        {&speedTitleLabel, &speedSlider, &speedLabel},
+        {transposeTitleLabel.get(), transposeSlider.get(), transposeLabel.get()}};
+    for (int part = 0; part < NumPartLevels; part++)
+    {
+        partLevelTitleLabel[part].setBounds (rows[part][0]->getBounds());
+        partLevelSlider[part].setBounds (rows[part][1]->getBounds());
+        partLevelLabel[part].setBounds (rows[part][2]->getBounds());
     }
     playbackGroup->setBounds (0, playbackTop, getWidth(), 506 + shift);
     const int liveTop = transposeSlider->getBottom() + 8;
@@ -1008,27 +1048,48 @@ void PlaybackComponent::updateEnabledControls()
 	}
 	updateSpeedState();
 
-	// The recorded sound of the song: it has its own tempo and key (grey Tempo, Speed and
-	// Transpose); its parts can be switched only if they were recorded separately.
-	if (pianoController.IsSongAudioActive())
+	// The recorded sound of the song: it has its own tempo and key, so the levels of its
+	// parts stand in the rows of Tempo, Speed and Transpose. A part can be switched and set
+	// only if the parts were recorded separately and the song has that part.
+	const bool audio = pianoController.IsSongAudioActive();
+	for (Component* component : {(Component*)tempoTitleLabel.get(), (Component*)tempoSlider.get(), (Component*)tempoLabel.get(),
+		(Component*)&speedTitleLabel, (Component*)&speedSlider, (Component*)&speedLabel,
+		(Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
 	{
-		for (Component* component : {(Component*)tempoTitleLabel.get(), (Component*)tempoSlider.get(), (Component*)tempoLabel.get(),
-			(Component*)&speedTitleLabel, (Component*)&speedSlider, (Component*)&speedLabel,
-			(Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
+		component->setVisible(!audio);
+	}
+	Button* const partButtons[NumPartLevels] = {rightPartButton.get(), leftPartButton.get(), backingPartButton.get()};
+	for (int part = 0; part < NumPartLevels; part++)
+	{
+		const bool has = audio && pianoController.HasSongAudioPart((PianoController::Part)part);
+		for (Component* component : {(Component*)&partLevelTitleLabel[part], (Component*)&partLevelSlider[part], (Component*)&partLevelLabel[part]})
 		{
-			component->setEnabled(false);
+			component->setVisible(audio);
+			component->setEnabled(has);
 		}
-		if (!pianoController.HasSongAudioParts())
+		if (audio && !has)
 		{
-			for (Button* button : {backingPartButton.get(), leftPartButton.get(), rightPartButton.get()})
-			{
-				button->setEnabled(false);
-			}
+			partButtons[part]->setEnabled(false);
 		}
 	}
+	updatePartLevelState();
 
 	// the player can be chosen also without a loaded song
 	updatePlaybackSourceState();
+}
+
+void PlaybackComponent::updatePartLevelState()
+{
+	for (int part = 0; part < NumPartLevels; part++)
+	{
+		if (partLevelSlider[part].isMouseButtonDown())
+		{
+			continue; // being dragged: the value set is shown
+		}
+		const int level = pianoController.GetSongAudioLevel((PianoController::Part)part);
+		partLevelSlider[part].setValue(level, NotificationType::dontSendNotification);
+		partLevelLabel[part].setText(String(level) + "%", NotificationType::dontSendNotification);
+	}
 }
 
 void PlaybackComponent::updateSpeedState()
@@ -1050,9 +1111,8 @@ void PlaybackComponent::updatePlaybackSourceState()
 	midiDevicePlaybackButton->setToggleState(source == PianoController::psMidiDevice, NotificationType::dontSendNotification);
 	networkPlaybackButton->setEnabled(pianoController.IsNetworkPlaybackAvailable());
 	usbPlaybackButton->setEnabled(pianoController.IsLocalPlaybackAvailable());
-	// from audio file: only if the loaded song has a recording. If it is the chosen player and
-	// the song has none, the button is grey and stays chosen: that song is played on the MIDI
-	// Out, the next one with a recording from its file again.
+	// from audio file: only if the loaded song has a recording (for a song without one the
+	// program chooses another player, see PianoController::LoadSong)
 	audioPlaybackButton->setToggleState(source == PianoController::psAudioFile, NotificationType::dontSendNotification);
 	audioPlaybackButton->setEnabled(pianoController.SongHasAudio());
 	playSourceLabel->setEnabled(pianoController.IsNetworkPlaybackAvailable() ||
@@ -1198,6 +1258,19 @@ void PlaybackComponent::mouseDoubleClick(const MouseEvent& event)
 		event.eventComponent == transposeLabel.get())
 	{
 		pianoController.SetTranspose(PianoController::DefaultTranspose);
+	}
+	else
+	{
+		// the level of a part of the recorded sound: as recorded
+		for (int part = 0; part < NumPartLevels; part++)
+		{
+			if ((event.eventComponent == &partLevelSlider[part] || event.eventComponent == &partLevelTitleLabel[part] ||
+				event.eventComponent == &partLevelLabel[part]) && partLevelSlider[part].isEnabled())
+			{
+				pianoController.SetSongAudioLevel((PianoController::Part)part, 100);
+				return;
+			}
+		}
 	}
 }
 

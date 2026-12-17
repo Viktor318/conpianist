@@ -86,6 +86,8 @@ public:
 	// It sounds only while enabled.
 	void SetEnabled(bool enabled) { m_enabled = enabled; }
 	void SetPartOn(int part, bool on);
+	// The level of a part, 0..1 (1: as recorded); only a recording with parts has them.
+	void SetPartLevel(int part, float level);
 	void SetVolume(float gain) { m_volume = jlimit(0.0f, 1.0f, gain); }
 
 	// AudioIODeviceCallback
@@ -123,6 +125,7 @@ private:
 	std::atomic<bool> m_enabled{false};
 	std::atomic<float> m_volume{1.0f};
 	std::atomic<bool> m_partOn[SongAudio::NumParts];
+	std::atomic<float> m_partLevel[SongAudio::NumParts];
 
 	// the state of the audio thread (under m_lock)
 	struct Voice

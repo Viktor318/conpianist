@@ -27,6 +27,7 @@ SongAudioPlayer::SongAudioPlayer()
 	for (int part = 0; part < SongAudio::NumParts; part++)
 	{
 		m_partOn[part] = true;
+		m_partLevel[part] = 1.0f;
 		m_partPresent[part] = false;
 	}
 }
@@ -51,6 +52,14 @@ void SongAudioPlayer::SetPartOn(int part, bool on)
 	if (part >= 0 && part < SongAudio::NumParts)
 	{
 		m_partOn[part] = on;
+	}
+}
+
+void SongAudioPlayer::SetPartLevel(int part, float level)
+{
+	if (part >= 0 && part < SongAudio::NumParts)
+	{
+		m_partLevel[part] = jlimit(0.0f, 1.0f, level);
 	}
 }
 
@@ -247,7 +256,7 @@ void SongAudioPlayer::renderVoice(Voice& voice, bool fadeIn, float* const* outpu
 	float targets[SongAudio::NumParts];
 	for (int part = 0; part < SongAudio::NumParts; part++)
 	{
-		targets[part] = !data.separate ? 1.0f : m_partOn[part].load() ? 1.0f : 0.0f;
+		targets[part] = !data.separate ? 1.0f : m_partOn[part].load() ? m_partLevel[part].load() : 0.0f;
 	}
 	// (the gains of the parts and the volume are moved by the voice that fades in or sounds)
 	for (int i = 0; i < numSamples; i++)

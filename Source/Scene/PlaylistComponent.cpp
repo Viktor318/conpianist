@@ -143,7 +143,9 @@ void PlaylistConverterHost::BeginSession()
 	{
 		pianoController.Stop(); // (a playing song would delay the switch of the player)
 	}
-	// chosen by the program: the left panel shows it, the settings keep the choice of the user
+	// chosen by the program: the left panel shows it, the settings keep the choice of the user;
+	// held until the session ends (no other player is chosen for a song meanwhile)
+	pianoController.SetSourceHeld(true);
 	pianoController.SetPlaybackSource(PianoController::psLocal, true);
 }
 
@@ -154,6 +156,7 @@ void PlaylistConverterHost::EndSession()
 		return;
 	}
 	session = false;
+	pianoController.SetSourceHeld(false);
 	SelectPart(-1); // every part sounds again
 	if (pianoController.GetTranspose() != oldTranspose)
 	{
