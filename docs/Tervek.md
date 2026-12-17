@@ -307,6 +307,7 @@ Felvéve: december 12. (Viktor két kérése a Dalválasztóhoz; a skiccek: Clau
 - **Formátum: FLAC,** dalonkénti normalizálással (a dalok egyformán hangosak; a dalok közti eredeti arány nem marad meg).
 - **Ha a dalnak nincs hangfájlja:** az „Audio fájlból” annál a dalnál szürke; ha éppen az volt kiválasztva (például Lejátszási listában), az a dal a MIDI-eszközön szól, az állapotsor kiírja, és a következő felvételes dalnál magától visszaáll.
 - **Felvétel a Lejátszási listából:** az ablakban „Konvertálás FLAC-ba” gomb – elindítja a listában lévő dalok lejátszását a zongorán, és létrehozza dalonként a három FLAC fájlt (vagy amennyi kell); ugyanezzel a gombbal le is állítható.
+- **Hangfájl oszlop a Dalválasztóban:** a Kotta oszlop előtt új oszlop mutatja, megvan-e a dalhoz a MIDI és a FLAC: két szöveges jelvény, **MID** és **FLAC**. A FLAC-nak három állapota van: nincs fájl (üres hely), hiányos (halvány jelvény – a három szólamból nem mind van meg), teljes (rendes jelvény).
 
 **Amit a megbeszélésből ehhez veszünk (Claude javaslatai, Viktor nem kifogásolta; a megvalósítás előtt a változáslistában újra szerepelnek):**
 - A felvétel pontosan a dal elejénél kezdődik (a késés levonásával), nem az első hangnál – így a kezdőpontot nem kell külön tárolni, a kotta és a kurzor a MIDI-ből megy, a hang a fájlból.
@@ -315,6 +316,7 @@ Felvéve: december 12. (Viktor két kérése a Dalválasztóhoz; a skiccek: Clau
 - Váltáskor az Audio fájl mellett a tempó és a transzponálás kijelzése az eredeti értéket mutatja; visszaváltáskor a korábbi beállítás visszajön. A Keverő dalcsatornái audio fájl mellett szürkék; a három szólam hangereje külön állítható lehet.
 - Ahol a dalban nincs külön jobb és bal kéz, kevesebb fájl készül, a hiányzó kapcsoló szürke.
 - Működik: ugrás a dalban, A–B ismétlés, Lejátszási lista.
+- A Hangfájl oszlopban a FLAC jelvény súgóbuboréka kiírja, melyik szólam van meg; az oszlop sorba rendezhető lehet (a még fel nem vett dalok egymás mellé kerülnek). A MID jelvény szinte minden sorban ott lesz – ott hasznos, ahol nincs helyi MIDI, vagy ha később csak hangfájlból álló dal is lehet a listában.
 
 **Korlátok:**
 - **A felvétel csak valós időben készülhet** (Viktor kérdése): a zongora a hangot a saját tempójában állítja elő, az USB-hang valós idejű. Gyorsított lejátszás utólagos lassítással nem jó: a lecsengés, a zengetés és a kórus nem gyorsul a tempóval. A három menet miatt egy háromperces dal bő tíz perc; ötven ilyen dal becslés szerint 8–9 óra (felügyelet nélkül, több részletben is). Egy menetben két szólam csak a tér szétválasztásával (jobb kéz balra, bal kéz jobbra) lenne felvehető – elvetve, mert a zongorahang sztereó képe elveszne.
@@ -322,7 +324,7 @@ Felvéve: december 12. (Viktor két kérése a Dalválasztóhoz; a skiccek: Clau
 - A felvételek Yamaha-hangot tartalmaznak: az adatmappában maradnak, a repóba nem kerülnek.
 - Tempókövetés és transzponálás hangfájllal csak időnyújtó könyvtárral lenne (külön, nagyobb munka, licenckérdéssel) – nincs tervben.
 
-**Nyitva (a megvalósítás előtt):** a felület skicce (a három kimenet választója Windowson és iPaden; a „Konvertálás FLAC-ba” gomb helye a Lejátszási lista ablakában, a legkisebb ablakszélesség mellett; a folyamat kijelzése az információs sorban); a fájlnevek pontos alakja; mérés egy dalon, hogy a három rész összege egyezik-e az egyben felvett dallal (ha a zongora a kimenetén közös hangerő-szabályozást vagy tömörítést alkalmaz, eltérhet); a hangfelvétel igazításának (késés) mérése – eddig is nyitott tétel, itt fontossá válik, mert ettől függ, hogy a kurzor együtt megy-e a hanggal; a gomb mikor szürke (nincs zongora, nincs hangbemenet); iPad-változtatás a Windows-változatot csak megbeszélés után érintheti – itt mindkettő érintett.
+**Nyitva (a megvalósítás előtt):** a felület skicce (a három kimenet választója Windowson és iPaden; a „Konvertálás FLAC-ba” gomb helye a Lejátszási lista ablakában, a legkisebb ablakszélesség mellett; a folyamat kijelzése az információs sorban; a Dalválasztó Hangfájl oszlopa – a jelvények mérete, az oszlop szélessége, a Kotta oszlophoz igazítva); a fájlnevek pontos alakja; mérés egy dalon, hogy a három rész összege egyezik-e az egyben felvett dallal (ha a zongora a kimenetén közös hangerő-szabályozást vagy tömörítést alkalmaz, eltérhet); a hangfelvétel igazításának (késés) mérése – eddig is nyitott tétel, itt fontossá válik, mert ettől függ, hogy a kurzor együtt megy-e a hanggal; a gomb mikor szürke (nincs zongora, nincs hangbemenet); iPad-változtatás a Windows-változatot csak megbeszélés után érintheti – itt mindkettő érintett.
 
 ### 5.4 – Akkordmenet-lejátszó
 
