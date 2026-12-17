@@ -517,12 +517,12 @@ void ChannelComponent::layoutChorusRow()
 	const int rowHeight = shown ? ChorusRowHeight : 0;
 	if (chorusLabel != nullptr)
 	{
-		chorusLabel->setBounds(5, 304 - delta, 65, 24);
+		chorusLabel->setBounds(5, 305 - delta, 65, 24); // centred on the values of the knobs
 		chorusLabel->setVisible(shown);
 	}
 	if (chorusSlider != nullptr)
 	{
-		chorusSlider->setBounds(0, 336 - delta, 70, 76);
+		chorusSlider->setBounds(0, 307 - delta, 70, 76); // 3 below the Reverb knob
 		chorusSlider->setVisible(shown);
 	}
 	volumeLabel->setTopLeftPosition(volumeLabel->getX(), 304 - delta + rowHeight);

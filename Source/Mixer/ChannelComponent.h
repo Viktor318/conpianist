@@ -58,7 +58,10 @@ public:
 	// in a lower strip everything is where it was without the row.
 	enum ChorusRow { crNone, crSpace, crKnob };
 	void setChorusRow(ChorusRow row, bool onlyIfItFits = false);
-	static const int ChorusRowHeight = 108; // as from the Reverb knob to the Volume slider
+	// The knob only: its value is in the line of the "Chorus" label, which stands in the
+	// strip of the labels (the row has no line of its own for the label, unlike Pan and Reverb,
+	// where that line holds the menu buttons and the reverb type).
+	static const int ChorusRowHeight = 76;
 	static const int MinVolumeWithChorus = 80;
     String voiceTitle();
     void changeListenerCallback(ChangeBroadcaster* source) override { if (source == &settings) applySettings(); }
