@@ -62,11 +62,14 @@ struct tsf;
 //   here (+18 dB at 127) and does not make the voice quieter, but the filter of the
 //   library lowers the level by half of the resonance, so a larger step would mostly turn
 //   the voice down. Decay: not measured (the songs do not use it);
-// - the type of the reverb (XG messages): the settings of the reverb of the library that
-//   give the decay time and the level measured on the piano for the type (see setReverb;
-//   for this the reverb of the library was given a wider range of decay times, see
-//   "ConPianist" in tsf.h). The type of the chorus: its kind chooses the settings of the
-//   chorus of the library (see setChorus; not measured);
+// - the type of the reverb and of the chorus (XG messages): the settings of the reverb and
+//   of the chorus of the library that give what was measured on the piano for the type:
+//   the decay time and the level of the reverb, the rate, the depth and the strength of
+//   the chorus (see reverbSetting, chorusSetting; for this the reverb of the library was
+//   given a wider range of decay times, see "ConPianist" in tsf.h). A SoundFont takes less
+//   than half of the send of a channel at its highest; the chorus of the piano is much
+//   stronger, and so are two of its rooms: the sends of the channels are raised for those
+//   by an offset to the send of their voices (see setSends);
 // - the Variation effect of XG, where the song makes it a reverb (a hall, room, stage or
 //   plate type) and a system effect: what a part sends to it (CC 94) is added to what it
 //   sends to the reverb (see reverbSend). It is not a second room: it sounds in the reverb
@@ -117,6 +120,13 @@ public:
 	// reverb. Measured on the piano: the same hall as the Variation effect is 2.6 dB
 	// below the reverb at the same send (and follows the send the same way).
 	static constexpr double VariationReverbWeight = 0.75;
+	// The send of a voice of the library (in 0.1%) at the highest value of the send of its
+	// channel, as measured (JJazzLab SoundFont: raising it by 200 raised the reverb by 3.3 dB).
+	static constexpr double SendUnitsAtFull = 470.0;
+	// The offset to the send to the chorus at the highest value of CC 93: with it the send
+	// is full (measured: a larger offset changes nothing). It grows with the square of the
+	// value (the chorus of the piano is that much narrower at the low values).
+	static constexpr double ChorusExtraUnits = 330.0;
 
 	// Loads the SoundFont (it may take seconds, it can be called on a thread of its own),
 	// and plays with it from then on; the programs and the controllers of the channels
@@ -229,6 +239,9 @@ private:
 		int attackData = 8192;              // the offset of the attack time the library has (as a data entry)
 		uint8 reverbSend = DefaultReverbSend; // the value of CC 91
 		uint8 variationSend = 0;              // the value of CC 94
+		uint8 chorusSend = 0;                 // the value of CC 93
+		int reverbExtra = 0;                  // the offsets the library has for the sends of the channel (see setSends)
+		int chorusExtra = 0;
 		uint8 drumLevels[128];              // see ChannelState
 		ParameterSelection() { ResetDrumLevels(); }
 		void ResetDrumLevels() { std::fill(std::begin(drumLevels), std::end(drumLevels), (uint8)127); }
@@ -283,6 +296,11 @@ private:
 	static int releaseTimecents(int value);
 	static int attackOffset(tsf* synth, int ch, int key, int velocity, int value);
 	static int reverbSend(const EffectState& effects, const ParameterSelection& parameter);
+	struct ReverbSetting { int type; float roomSize, damping, wet, sendBoost; };
+	struct ChorusSetting { int type; float depth, rate, wet; };
+	static const ReverbSetting& reverbSetting(int type);
+	static const ChorusSetting& chorusSetting(int type);
+	static void setSends(tsf* synth, int ch, const EffectState& effects, ParameterSelection& parameter, bool force = false);
 	static void selectParameter(tsf* synth, int ch, const ParameterSelection& parameter);
 	static void setReverb(tsf* synth, int type);
 	static void setChorus(tsf* synth, int type);

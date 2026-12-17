@@ -554,7 +554,8 @@ void SoundFontSynth::applyState(tsf* synth, const SoundFontMap* map, const Chann
 		// the send to the reverb, with what goes to a Variation effect that is a reverb
 		parameters[ch].reverbSend = (uint8)(channel.controllers[91] >= 0 ? channel.controllers[91] : DefaultReverbSend);
 		parameters[ch].variationSend = (uint8)jmax(0, channel.controllers[94]);
-		tsf_channel_midi_control(synth, ch, 91, reverbSend(effects, parameters[ch]));
+		parameters[ch].chorusSend = (uint8)jmax(0, channel.controllers[93]);
+		setSends(synth, ch, effects, parameters[ch], true);
 		tsf_channel_set_pitchwheel(synth, ch, channel.pitchWheel);
 	}
 }
@@ -737,82 +738,155 @@ void SoundFontSynth::selectParameter(tsf* synth, int ch, const ParameterSelectio
 	}
 }
 
-// The reverb of the library by the type of the reverb of XG: the room size (which gives the
-// decay time), the damping and the level were chosen so that the decay time and the energy
-// of the reverb after a short note are those measured on a CSP-170 for the type
-// (Tools/vezerlo_meres.py; the library was measured the same way). The types that were
-// not measured get the settings of their kind (the first byte); no type chosen, or one
-// that is not known: Hall 1, the default of XG. The level cannot go above 1: the short
-// rooms with a loud reverb (0214, 0221) stay 4..5 dB below the piano. The reverb stays
-// switched on also for "no effect" (its memory would be freed, and allocated again by
-// the audio thread).
-void SoundFontSynth::setReverb(tsf* synth, int type)
+// The settings of the reverb of the library for a type of the reverb of XG: the room size
+// (which gives the decay time), the damping and the level were chosen so that the decay
+// time and the energy of the reverb after a short note are those measured on a CSP-170
+// for the type (Tools/vezerlo_meres.py; the library was measured the same way). The level
+// cannot go above 1: for the two short rooms with a loud reverb the sends of the channels
+// are raised too (sendBoost, see setSends). The types that were not measured get the
+// settings of their kind (the first byte); no type chosen, or one that is not known:
+// Hall 1, the default of XG.
+const SoundFontSynth::ReverbSetting& SoundFontSynth::reverbSetting(int type)
 {
-	struct Setting { int type; float roomSize, damping, wet; };
-	static const Setting settings[] =
+	static const ReverbSetting settings[] =
 	{
-		//                               on the piano: decay time, energy
-		{0x0100, 0.80f, 0.30f, 0.38f},  // Hall 1      1.8 s  -20 dB
-		{0x0101, 0.95f, 0.30f, 0.57f},  //             2.5 s  -14 dB
-		{0x0111, 0.955f, 0.30f, 0.44f}, //             2.6 s  -16 dB
-		{0x0120, 0.955f, 0.30f, 0.54f}, //             2.6 s  -14 dB
-		{0x0121, 0.88f, 0.30f, 0.45f},  //             2.1 s  -17 dB
-		{0x0200, 0.00f, 0.30f, 0.79f},  // Room 1      0.5 s  -25 dB
-		{0x0214, 0.02f, 0.30f, 1.00f},  //             0.6 s  -19 dB
-		{0x0220, 0.67f, 0.30f, 0.73f},  //             1.3 s  -17 dB
-		{0x0221, 0.31f, 0.30f, 1.00f},  //             0.8 s  -14 dB
-		{0x0300, 0.80f, 0.30f, 0.63f},  // Stage 1     1.8 s  -16 dB
-		{0x0400, 0.935f, 0.10f, 0.32f}, // Plate       2.4 s  -19 dB
+		//                                      on the piano: decay time, energy
+		{0x0100, 0.80f, 0.30f, 0.38f, 1.0f},   // Hall 1      1.8 s  -20 dB
+		{0x0101, 0.95f, 0.30f, 0.57f, 1.0f},   //             2.5 s  -14 dB
+		{0x0111, 0.955f, 0.30f, 0.44f, 1.0f},  //             2.6 s  -16 dB
+		{0x0120, 0.955f, 0.30f, 0.54f, 1.0f},  //             2.6 s  -14 dB
+		{0x0121, 0.88f, 0.30f, 0.45f, 1.0f},   //             2.1 s  -17 dB
+		{0x0200, 0.00f, 0.30f, 0.79f, 1.0f},   // Room 1      0.5 s  -25 dB
+		{0x0214, 0.02f, 0.30f, 1.00f, 1.68f},  //             0.6 s  -19 dB
+		{0x0220, 0.67f, 0.30f, 0.73f, 1.0f},   //             1.3 s  -17 dB
+		{0x0221, 0.31f, 0.30f, 1.00f, 2.0f},   //             0.8 s  -14 dB
+		{0x0300, 0.80f, 0.30f, 0.63f, 1.0f},   // Stage 1     1.8 s  -16 dB
+		{0x0400, 0.935f, 0.10f, 0.32f, 1.0f},  // Plate       2.4 s  -19 dB
 	};
-	static const Setting kinds[] =
+	static const ReverbSetting kinds[] =
 	{
-		{0x00, 0.80f, 0.30f, 0.00f},  // no effect
-		{0x01, 0.88f, 0.30f, 0.45f},  // hall (as 0121, the one the songs use most)
-		{0x02, 0.40f, 0.30f, 0.80f},  // room
-		{0x03, 0.80f, 0.30f, 0.63f},  // stage
-		{0x04, 0.935f, 0.10f, 0.32f}, // plate
-		{0x10, 0.50f, 0.15f, 0.50f},  // white room (the four below were not measured)
-		{0x11, 0.97f, 0.30f, 0.50f},  // tunnel
-		{0x12, 1.00f, 0.35f, 0.50f},  // canyon
-		{0x13, 0.30f, 0.50f, 0.50f},  // basement
+		{0x00, 0.80f, 0.30f, 0.00f, 1.0f},  // no effect
+		{0x01, 0.88f, 0.30f, 0.45f, 1.0f},  // hall (as 0121, the one the songs use most)
+		{0x02, 0.40f, 0.30f, 0.80f, 1.0f},  // room
+		{0x03, 0.80f, 0.30f, 0.63f, 1.0f},  // stage
+		{0x04, 0.935f, 0.10f, 0.32f, 1.0f}, // plate
+		{0x10, 0.50f, 0.15f, 0.50f, 1.0f},  // white room (the four below were not measured)
+		{0x11, 0.97f, 0.30f, 0.50f, 1.0f},  // tunnel
+		{0x12, 1.00f, 0.35f, 0.50f, 1.0f},  // canyon
+		{0x13, 0.30f, 0.50f, 0.50f, 1.0f},  // basement
 	};
-	const Setting* found = &settings[0];
-	bool exact = false;
-	for (const Setting& setting : settings)
+	for (const ReverbSetting& setting : settings)
 	{
 		if (setting.type == type)
 		{
-			found = &setting;
-			exact = true;
+			return setting;
 		}
 	}
-	if (!exact && type >= 0)
+	if (type >= 0)
 	{
-		for (const Setting& kind : kinds)
+		for (const ReverbSetting& kind : kinds)
 		{
 			if (kind.type == (type >> 8))
 			{
-				found = &kind;
+				return kind;
 			}
 		}
 	}
-	tsf_set_reverb(synth, 1, found->roomSize, found->damping, 1.0f, found->wet);
+	return settings[0];
 }
 
-// The chorus of the library by the type of the chorus of XG (as setReverb).
+// The reverb stays switched on also for "no effect" (its memory would be freed, and
+// allocated again by the audio thread).
+void SoundFontSynth::setReverb(tsf* synth, int type)
+{
+	const ReverbSetting& setting = reverbSetting(type);
+	tsf_set_reverb(synth, 1, setting.roomSize, setting.damping, 1.0f, setting.wet);
+}
+
+// The settings of the chorus of the library for a type of the chorus of XG (as
+// reverbSetting): the rate is the one measured on the piano (the rate of the beating of a
+// held note), the depth gives the spread of the pitch measured there. The level is the
+// highest one, and the sends of the channels are raised (see setSends): the chorus of the
+// piano makes a note 3..4 dB louder and its beating 6..10 dB deep, the library gets to
+// about 1..2 dB and 5 dB.
+const SoundFontSynth::ChorusSetting& SoundFontSynth::chorusSetting(int type)
+{
+	static const ChorusSetting settings[] =
+	{
+		//                               on the piano: rate, spread of the pitch
+		{0x4100, 0.74f, 0.25f, 1.0f},  // Chorus 1     0.25 Hz  7 cents
+		{0x4111, 0.29f, 0.28f, 1.0f},  //              0.28 Hz  3 cents
+		{0x4200, 1.00f, 0.25f, 1.0f},  // Celeste 1    0.25 Hz  10 cents
+		{0x4208, 0.46f, 0.34f, 1.0f},  //              0.34 Hz  6 cents
+		{0x4210, 0.53f, 0.42f, 1.0f},  //              0.42 Hz  8 cents
+		{0x4211, 0.13f, 0.38f, 1.0f},  //              0.38 Hz  2 cents (the one the songs use most)
+		{0x4300, 0.26f, 0.30f, 1.0f},  // Flanger 1    0.3 or 0.6 Hz  3 cents
+		{0x4410, 0.38f, 0.25f, 1.0f},  // Symphonic    0.25 Hz  4 cents
+		{0x5700, 0.18f, 0.68f, 1.0f},  // Ens. Detune  0.68 Hz  5 cents
+		{0x5710, 0.09f, 0.68f, 1.0f},  //              0.68 Hz  2 cents
+	};
+	static const ChorusSetting kinds[] =
+	{
+		{0x00, 0.50f, 0.40f, 0.0f},  // no effect
+		{0x41, 0.74f, 0.25f, 1.0f},  // chorus (as 4100)
+		{0x42, 0.13f, 0.38f, 1.0f},  // celeste (as 4211)
+		{0x43, 0.26f, 0.30f, 1.0f},  // flanger
+		{0x44, 0.38f, 0.25f, 1.0f},  // symphonic
+		{0x57, 0.18f, 0.68f, 1.0f},  // ensemble detune
+	};
+	for (const ChorusSetting& setting : settings)
+	{
+		if (setting.type == type)
+		{
+			return setting;
+		}
+	}
+	if (type >= 0)
+	{
+		for (const ChorusSetting& kind : kinds)
+		{
+			if (kind.type == (type >> 8))
+			{
+				return kind;
+			}
+		}
+	}
+	return settings[0]; // (Chorus 1, the default of XG)
+}
+
 void SoundFontSynth::setChorus(tsf* synth, int type)
 {
-	float depth = 0.5f, rate = 0.8f, wet = 0.4f; // the defaults of the library: a chorus
-	switch (type >> 8)
+	const ChorusSetting& setting = chorusSetting(type);
+	tsf_set_chorus(synth, 1, setting.depth, setting.rate, setting.wet);
+}
+
+// The sends of a channel to the reverb and to the chorus of the library: the send to the
+// reverb as a controller (with the Variation effect, see reverbSend), and what the types
+// of the effects need above what a SoundFont gives for a controller, as offsets to the
+// sends of the voices of the channel (the generators 16 and 15; in 0.1%, the library
+// keeps the whole at 100%). force: the offsets are sent even if they seem to be set.
+void SoundFontSynth::setSends(tsf* synth, int ch, const EffectState& effects, ParameterSelection& parameter, bool force)
+{
+	const int reverb = reverbSend(effects, parameter);
+	tsf_channel_midi_control(synth, ch, 91, reverb);
+	const int reverbExtra = jlimit(0, 1000, roundToInt((reverbSetting(effects.reverbType).sendBoost - 1.0) * SendUnitsAtFull * reverb / 127.0));
+	const double chorus = parameter.chorusSend / 127.0;
+	const int chorusExtra = chorusSetting(effects.chorusType).wet > 0.0f ? roundToInt(ChorusExtraUnits * chorus * chorus) : 0;
+	if (!force && reverbExtra == parameter.reverbExtra && chorusExtra == parameter.chorusExtra)
 	{
-		case 0x00: wet = 0.0f; break;                  // no effect
-		case 0x42: depth = 0.60f; rate = 0.50f; break; // celeste: slower and deeper
-		case 0x43: depth = 0.25f; rate = 0.30f; break; // flanger
-		case 0x44: depth = 0.70f; rate = 0.60f; break; // symphonic
-		case 0x57: depth = 0.30f; rate = 0.40f; break; // ensemble detune
-		default: break;                                // chorus, not chosen, not known
+		return;
 	}
-	tsf_set_chorus(synth, 1, depth, rate, wet);
+	if (force || reverbExtra != parameter.reverbExtra)
+	{
+		setGeneratorOffset(synth, ch, 16, 8192 + reverbExtra);
+		parameter.reverbExtra = reverbExtra;
+	}
+	if (force || chorusExtra != parameter.chorusExtra)
+	{
+		setGeneratorOffset(synth, ch, 15, 8192 + chorusExtra);
+		parameter.chorusExtra = chorusExtra;
+	}
+	selectParameter(synth, ch, parameter);
 }
 
 void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
@@ -845,7 +919,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 			}
 			for (int channel = 0; channel < NumChannels; channel++)
 			{
-				tsf_channel_midi_control(synth, channel, 91, reverbSend(m_playedEffects, m_parameters[channel]));
+				setSends(synth, channel, m_playedEffects, m_parameters[channel]);
 			}
 		}
 		else if (XgMapper::GetEffectType(message, chorus, type))
@@ -853,10 +927,16 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 			if (chorus)
 			{
 				setChorus(synth, type);
+				m_playedEffects.chorusType = type;
 			}
 			else
 			{
 				setReverb(synth, type);
+				m_playedEffects.reverbType = type;
+			}
+			for (int channel = 0; channel < NumChannels; channel++)
+			{
+				setSends(synth, channel, m_playedEffects, m_parameters[channel]);
 			}
 		}
 		else if (XgMapper::IsSongStart(message))
@@ -881,7 +961,7 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 			m_playedEffects = EffectState();
 			for (int channel = 0; channel < NumChannels; channel++)
 			{
-				tsf_channel_midi_control(synth, channel, 91, reverbSend(m_playedEffects, m_parameters[channel]));
+				setSends(synth, channel, m_playedEffects, m_parameters[channel]);
 			}
 		}
 		else if (XgMapper::IsReset(message))
@@ -941,10 +1021,10 @@ void SoundFontSynth::apply(tsf* synth, const MidiMessage& message)
 		const int number = message.getControllerNumber();
 		tsf_channel_midi_control(synth, ch, number, message.getControllerValue());
 		ParameterSelection& parameter = m_parameters[ch];
-		if (number == 91 || number == 94)
+		if (number == 91 || number == 93 || number == 94)
 		{
-			(number == 91 ? parameter.reverbSend : parameter.variationSend) = (uint8)message.getControllerValue();
-			tsf_channel_midi_control(synth, ch, 91, reverbSend(m_playedEffects, parameter));
+			(number == 91 ? parameter.reverbSend : number == 93 ? parameter.chorusSend : parameter.variationSend) = (uint8)message.getControllerValue();
+			setSends(synth, ch, m_playedEffects, parameter);
 		}
 		else if (isSoundController(number))
 		{
