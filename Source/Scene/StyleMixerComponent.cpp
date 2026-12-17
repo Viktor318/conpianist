@@ -92,6 +92,20 @@ StyleMixerComponent::StyleMixerComponent(Settings& settings, PianoController& pi
 				}
 			};
 
+		if (!master)
+		{
+			// the chorus of the part: set on the second MIDI port of the piano
+			initSlider(strip.chorusSlider, Slider::RotaryHorizontalVerticalDrag, PianoController::MinChorus, PianoController::MaxChorus);
+			strip.chorusSlider.onValueChange = [this, ch, slider = &strip.chorusSlider]()
+				{
+					const int value = roundToInt(slider->getValue());
+					if (value != this->pianoController.GetChorus(ch))
+					{
+						this->pianoController.SetChorus(ch, value);
+					}
+				};
+		}
+
 		initSlider(strip.volumeSlider, Slider::LinearVertical, PianoController::MinVolume, PianoController::MaxVolume);
 		strip.volumeSlider.onValueChange = [this, ch, slider = &strip.volumeSlider]()
 			{
@@ -106,6 +120,7 @@ StyleMixerComponent::StyleMixerComponent(Settings& settings, PianoController& pi
 	// the size of the labels of the Balance window
 	initLabel(panCaption, TRANS("Pan"), 15.4f, Justification::centredLeft);
 	initLabel(reverbCaption, TRANS("Reverb"), 15.4f, Justification::centredLeft);
+	initLabel(chorusCaption, TRANS("Chorus"), 15.4f, Justification::centredLeft);
 	initLabel(volumeCaption, TRANS("Volume"), 15.4f, Justification::centredLeft);
 
 	for (ReverbEffect& effect : Presets::ReverbEffects())
@@ -127,7 +142,9 @@ StyleMixerComponent::StyleMixerComponent(Settings& settings, PianoController& pi
 	initLabel(hintLabel, "", 15.0f, Justification::centredLeft);
 	hintLabel.setColour(Label::textColourId, Colours::orange);
 
-	setSize(798, 560);
+	// higher by the row of the chorus, so the Volume sliders are as long as they were; where
+	// such a window does not fit (a low screen, the iPad), they are shorter
+	setSize(798, ToolWindow::FitContentHeight(560 + ChorusRowHeight, 560));
 
 	pianoController.AddListener(this);
 	update();
@@ -165,7 +182,9 @@ void StyleMixerComponent::resized()
 		strip.voiceLabel.setBounds(x, 52, width, 22);
 		strip.panSlider.setBounds(sliderX, 116, 70, 76);
 		strip.reverbSlider.setBounds(sliderX, 228, 70, 76);
-		strip.volumeSlider.setBounds(sliderX, 340, 70, getHeight() - 340 - 12);
+		strip.chorusSlider.setBounds(sliderX, 228 + ChorusRowHeight, 70, 76);
+		const int volumeY = 340 + ChorusRowHeight;
+		strip.volumeSlider.setBounds(sliderX, volumeY, 70, jmax(40, getHeight() - volumeY - 12));
 	}
 	// The labels as in the Balance window: their text starts where the value boxes of
 	// the first strip do, 32 pixels above the boxes; the list of the reverb types is in
@@ -175,7 +194,8 @@ void StyleMixerComponent::resized()
 	panCaption.setBounds(labelX, 84, StripWidth - 10, 24);
 	reverbCaption.setBounds(labelX, 196, StripWidth - 10, 24);
 	reverbEffectCombo.setBounds(firstSliderX + StripWidth + 10, 196, 176, 24);
-	volumeCaption.setBounds(labelX, 308, StripWidth - 10, 24);
+	chorusCaption.setBounds(labelX, 196 + ChorusRowHeight, StripWidth - 10, 24);
+	volumeCaption.setBounds(labelX, 308 + ChorusRowHeight, StripWidth - 10, 24);
 	hintLabel.setBounds(firstSliderX + StripWidth + 10 + 176 + 12, 196, 260, 24); // after the list
 }
 
@@ -201,6 +221,10 @@ void StyleMixerComponent::mouseDoubleClick(const MouseEvent& event)
 		{
 			pianoController.ResetStyleValue(strip.channel, PianoController::apVolume);
 		}
+		else if (event.eventComponent == &strip.chorusSlider)
+		{
+			pianoController.ResetChorus(strip.channel); // the chorus the style came with
+		}
 	}
 }
 
@@ -215,9 +239,10 @@ void StyleMixerComponent::PianoStateChanged(PianoController::Aspect aspect, Pian
 {
 	const bool mixerValue = aspect == PianoController::apVolume || aspect == PianoController::apPan ||
 		aspect == PianoController::apReverb || aspect == PianoController::apActive ||
-		aspect == PianoController::apVoice;
+		aspect == PianoController::apVoice || aspect == PianoController::apChorus;
+	// (apPlaybackSource: the second port of the piano was opened or closed - the chorus)
 	if ((mixerValue && isStripChannel(channel)) || aspect == PianoController::apReverbEffect ||
-		aspect == PianoController::apConnection)
+		aspect == PianoController::apConnection || aspect == PianoController::apPlaybackSource)
 	{
 		GuiHelper::CallAsync(this, [this]() { update(); });
 	}
@@ -270,6 +295,21 @@ void StyleMixerComponent::update()
 		for (Slider* slider : {&strip.panSlider, &strip.reverbSlider, &strip.volumeSlider})
 		{
 			slider->setEnabled(connected && active); // a part that is off cannot be set
+		}
+		if (!master)
+		{
+			// the chorus can be set while the piano can be asked for it (over USB), and it is known
+			const int chorus = pianoController.GetChorus(ch);
+			const bool available = pianoController.IsChorusAvailable(ch);
+			if (!strip.chorusSlider.isMouseButtonDown(true))
+			{
+				strip.chorusSlider.setValue(jmax(0, chorus), dontSendNotification);
+			}
+			strip.chorusSlider.setEnabled(connected && active && available && chorus >= 0);
+			strip.chorusSlider.setTooltip(available || !connected ?
+				GuiHelper::TouchText(TRANS("The chorus of the part (double click: the value of the style)"),
+					TRANS("The chorus of the part (double touch: the value of the style)")) :
+				TRANS("The chorus can be set while the piano is connected over USB"));
 		}
 	}
 

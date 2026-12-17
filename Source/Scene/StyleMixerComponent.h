@@ -27,7 +27,9 @@
 
 // The content of the Accompaniment mixer window: the eight parts of the accompaniment
 // (style) of the piano, each with on/off, voice name, pan, reverb and volume, and a
-// master strip (the volume, pan and reverb of the whole accompaniment). The controls look
+// master strip (the volume, pan and reverb of the whole accompaniment). The parts have a
+// chorus knob too, between the reverb and the volume (see PianoController::GetChorus; the
+// master strip has none). The controls look
 // and work like those of the Balance window: a double click sets a value back to what
 // the style came with, a part that is off is greyed out and cannot be set. The type of
 // the reverb is the same setting as in the Balance window and in Piano Room.
@@ -57,15 +59,18 @@ private:
 		Label voiceLabel;
 		Slider panSlider;
 		Slider reverbSlider;
+		Slider chorusSlider; // not on the master strip
 		Slider volumeSlider;
 	};
 	Strip strips[NumParts + 1];
 	Label panCaption;
 	Label reverbCaption;
+	Label chorusCaption;
 	Label volumeCaption;
 	ComboBox reverbEffectCombo; // item id: number of the effect + ReverbEffectIdBase
 	Label hintLabel;            // a message, e.g. that the piano is not connected
 	static const int ReverbEffectIdBase = 1000000;
+	static const int ChorusRowHeight = 112; // as from the Pan knob to the Reverb knob
 
 	void update();
 	static bool isStripChannel(PianoController::Channel channel);

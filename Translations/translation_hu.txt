@@ -696,3 +696,5 @@ countries: hu
 "The chorus of the part (double click: the value of the active OTS)" = "A rész kórusa (dupla kattintás: az aktív OTS értéke)"
 "The chorus of the part (double touch: the value of the active OTS)" = "A rész kórusa (dupla érintés: az aktív OTS értéke)"
 "The chorus can be set while the piano is connected over USB" = "A kórus akkor állítható, ha a zongora USB-n csatlakozik"
+"The chorus of the part (double click: the value of the style)" = "A rész kórusa (dupla kattintás: a stílus értéke)"
+"The chorus of the part (double touch: the value of the style)" = "A rész kórusa (dupla érintés: a stílus értéke)"

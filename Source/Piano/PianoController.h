@@ -579,23 +579,32 @@ public:
 	// Layer 02, Left 03 - as the CSP-170 answers on its second port); for another channel an
 	// empty message (F0 F7).
 	static MidiMessage KeyboardPartChorusMessage(Channel ch, int chorus);
+	// The same for any part that has a chorus here: a keyboard part or a part of the
+	// accompaniment (on the second port of the piano the parts 08..0F: Rhythm 1 .. Phrase 2).
+	// The piano sets the chorus of the parts of the accompaniment itself when a style is
+	// loaded and may set it when the section changes: what the style has is in force.
+	bool SetChorus(Channel ch, int chorus);
+	// The message for a part of the second port (F0 43 10 4C 08 nn 12 vv F7).
+	static MidiMessage PartChorusMessage(int part, int chorus);
 	static const int MinChorus = 0;
 	static const int MaxChorus = 127;
-	// The chorus send of a keyboard part as the piano has it; -1: not known (not a keyboard
-	// part, not asked yet, or the piano did not answer). The piano does not report it over
-	// the control connection: it is asked with an XG Dump Request on its second MIDI port,
-	// and the answer comes on the first one - so only while the piano is controlled over
-	// USB. It is asked when the piano is connected, when its second port is opened and
-	// after the voice of the part has changed (the piano then sets the chorus the voice
-	// comes with).
+	// The chorus send of a keyboard part or of a part of the accompaniment as the piano has
+	// it; -1: not known (another channel, not asked yet, or the piano did not answer). The
+	// piano does not report it over the control connection: it is asked with an XG Dump
+	// Request on its second MIDI port, and the answer comes on the first one - so only
+	// while the piano is controlled over USB. It is asked when the piano is connected, when
+	// its second port is opened, after the voice of a keyboard part has changed (the piano
+	// then sets the chorus the voice comes with), and for the parts of the accompaniment
+	// after a style was loaded and after its section has changed.
 	int GetChorus(Channel ch) const;
-	// The chorus the voice of the part came with: what the piano had after the last change
-	// of the voice (or at connecting), if the program has not set the chorus since; -1: not
-	// known. ResetChorus sets it again (a double click on the knob).
+	// The chorus the voice of the keyboard part (the style, for a part of the
+	// accompaniment) came with: what the piano had after the last change of the voice (the
+	// style), or at connecting, if the program has not set the chorus since; -1: not known.
+	// ResetChorus sets it again (a double click on the knob).
 	int GetVoiceChorus(Channel ch) const;
 	void ResetChorus(Channel ch);
-	// The chorus of the part can be set and read: a keyboard part, the piano is controlled
-	// over USB and its second MIDI port is open.
+	// The chorus of the part can be set and read: a keyboard part or a part of the
+	// accompaniment, the piano is controlled over USB and its second MIDI port is open.
 	bool IsChorusAvailable(Channel ch) const;
 	// A whole part of the piano as it answers an XG Dump Request (F0 43 0n 4C, byte count,
 	// address 08 nn 00, the values, checksum): the number of the part and its chorus send.
@@ -953,27 +962,33 @@ private:
 	void ClearConvertedVoices();
 	std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // for delayed callbacks
 
-	// The chorus of the keyboard parts (see GetChorus). The parts are asked one at a time:
+	// The chorus of the keyboard parts and of the parts of the accompaniment (see
+	// GetChorus); in the arrays the keyboard parts come first. The parts are asked one at a time:
 	// the answer does not tell on which port of the piano the part was asked for (part 1 is
 	// the Main part on the second port and channel 2 of the song on the first), so the
 	// program remembers which answer it waits for. An answer waited for is not a message of
 	// the accompaniment: it is not recorded.
 	static const int NumKeyboardParts = 3; // Main, Layer, Left
+	static const int NumChorusParts = NumKeyboardParts + 8; // and the parts of the accompaniment (NumStyleParts)
+	static const int KeyboardChorusBits = (1 << NumKeyboardParts) - 1;
+	static const int AllChorusBits = (1 << NumChorusParts) - 1;
+	static const int StyleChorusBits = AllChorusBits & ~KeyboardChorusBits;
 	static const int ChorusAnswerMs = 500; // the piano answers in a few milliseconds
 	static int KeyboardPartIndex(Channel ch); // 0..2; -1: not a keyboard part
-	static int KeyboardPartNumber(int index); // the XG part on the second port of the piano
-	static Channel KeyboardPartChannel(int index);
-	std::atomic<int> m_keyboardChorus[NumKeyboardParts];
-	std::atomic<int> m_keyboardVoiceChorus[NumKeyboardParts];
-	std::atomic<bool> m_chorusSetSinceVoice[NumKeyboardParts]; // the program has set it since the voice changed
+	static int ChorusPartIndex(Channel ch);   // 0..NumChorusParts-1; -1: a channel without chorus here
+	static int ChorusPartNumber(int index);   // the XG part on the second port of the piano
+	static Channel ChorusPartChannel(int index);
+	std::atomic<int> m_partChorus[NumChorusParts];
+	std::atomic<int> m_partChorusDefault[NumChorusParts];
+	std::atomic<bool> m_chorusSetSinceDefault[NumChorusParts]; // the program has set it since the voice (style) changed
 	std::atomic<int> m_chorusToAsk{0};   // bits: the parts to ask yet
 	std::atomic<int> m_chorusAsking{-1}; // the index of the part whose answer is waited for
 	int m_chorusAskSerial = 0;           // (message thread) tells the requests apart for their timeouts
 	bool IsChorusReadable() const;
 	// Asks the parts ("bits") after "delayMs"; from any thread.
-	void RequestKeyboardChorus(int bits, int delayMs);
-	void AskNextKeyboardChorus(); // message thread
-	bool TakeKeyboardChorusAnswer(const MidiMessage& message); // the thread of the connection
+	void RequestChorus(int bits, int delayMs);
+	void AskNextChorus(); // message thread
+	bool TakeChorusAnswer(const MidiMessage& message); // the thread of the connection
 
 	void NotifyChanged(Aspect aspect, Channel channel = chNone);
 	void NotifyNoteMessage(const MidiMessage& message);
