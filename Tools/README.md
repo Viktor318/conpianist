@@ -199,3 +199,33 @@ python vezerlo_meres.py --onteszt   a szkript saját próbája, zongora nélkül
 - Az eredmény: `%APPDATA%\ConPianist\Meres` – futásonként egy `eredmeny_<dátum>_<idő>.txt` és a
   felvételek WAV-ban (az azonos nevű felvételt az újabb futás felülírja). A
   felvételek a zongora hangjai, nem kerülnek a repóba.
+
+## szolam_felderito.py – elérhetők-e a billentyűs szólamok az XG szólamüzeneteivel
+
+Az OTS a Fő, a Réteg és a Bal szólamnak ma hat dolgát állítja be (hangszín, be/ki, hangerő,
+oktáv, tér, zengetés). A kórust, a hangszínszabályzót, a fényességet és társaikat az XG
+szólamüzeneteivel lehetne (`F0 43 10 4C 08 nn pp vv F7`), ha a zongora ezeket a billentyűs
+szólamokra elfogadja. A szkript ezt deríti ki: melyik részszám (nn) válaszol, mit tartalmaz,
+és melyik tartozik a Fő, a Réteg és a Bal szólamhoz.
+
+Kell hozzá: a `mido` és a `python-rtmidi` csomag, a zongora USB-n, szabad MIDI-porttal. A
+ConPianist közben csak hálózati módban futhat (Kapcsolat beállításai: „Csak hálózat”), vagy a
+Smart Pianist Wi-Fin – ezekkel lehet közben a szólamokon változtatni.
+
+```
+python szolam_felderito.py --list           a gép MIDI-portjai
+python szolam_felderito.py                  a válaszoló részek táblázata
+python szolam_felderito.py --figyel         mi változik, amikor változtatsz valamit
+python szolam_felderito.py --kuld NN PP V   az NN rész PP paramétere (hexa) legyen V
+python szolam_felderito.py --onteszt        a szkript saját próbája, zongora nélkül
+```
+
+- A táblázat részenként: hangszín (a neve a program `Presets.cpp` fájljából), csatorna, mód,
+  hangerő, tér, kórus-, zengetés- és Variation-küldés, fényesség, rezonancia, felfutás, elhalás.
+- `--figyel`: változtass meg egy dolgot egy billentyűs szólamon (például a Fő hangszínét), majd
+  Enter; a szkript kiírja, melyik részszámban mi változott. Így derül ki, melyik nn melyik szólam.
+- `--kuld`: beállít egy értéket (például a kórusküldést: `--kuld 20 12 100`), visszaolvassa, és
+  megmondja, átvette-e a zongora; hogy a hangon is hallatszik-e, azt a billentyűkön lehet
+  kipróbálni. Az előző értéket kiírja, azzal vissza lehet állítani.
+- Az első két parancs csak kérdez (XG Dump Request és Parameter Request); csak a `--kuld`
+  változtat a zongorán, azt az egy értéket. A szkript fájlt nem ír.
