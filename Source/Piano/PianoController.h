@@ -583,11 +583,10 @@ public:
 	// accompaniment (on the second port of the piano the parts 08..0F: Rhythm 1 .. Phrase 2).
 	// The piano sets the chorus of the parts of the accompaniment itself when a style is
 	// loaded and when a section with its own chorus plays for the first time: what the style
-	// has is in force. A chorus set by hand lasts until the section changes or the style is
-	// started: the piano would leave it there (it does not send again what it thinks the
-	// part has), so the program then sets the last value of the style again - unless the
-	// piano has set the chorus of the new section itself (see ChorusAfterSectionChange).
-	// Where a section has no chorus of its own, the piano keeps the last one: so does this.
+	// has is in force. A chorus set by hand stays until the piano sets one itself (it does
+	// not send again what it thinks the part has, so that may be as late as the next
+	// loading of the style); the program only asks the piano again when the section changes
+	// or the style is started, and shows what it has.
 	// The channels of the song (chMidi1..chMidi16) have a chorus too. While the piano's own
 	// player plays the song, it is set with the same message on the first port of the piano
 	// (parts 00..0F), where the control connection runs; what the song sets itself during
@@ -596,14 +595,6 @@ public:
 	// song's own from then on (see LocalSongPlayer::SetControllerOverride). A channel used
 	// only by Live Play has no chorus here.
 	bool SetChorus(Channel ch, int chorus);
-	// What becomes of a chorus set by hand ("handSet") when the section has changed and the
-	// piano answers "answered"; "styleValue": the last chorus the piano set itself (-1: not
-	// known). casKeep: it stays as it is, set by hand (the value of the style is not known);
-	// casRestore: the piano left it, the value of the style is set again; casSettled: it is
-	// the value of the style now (the piano has set the one of the new section, or the hand
-	// set value was the same as the style's): nothing to send.
-	enum ChorusAfterSection { casKeep, casRestore, casSettled };
-	static ChorusAfterSection ChorusAfterSectionChange(int handSet, int answered, int styleValue);
 	// The message for a part of the second port (F0 43 10 4C 08 nn 12 vv F7).
 	static MidiMessage PartChorusMessage(int part, int chorus);
 	static const int MinChorus = 0;
@@ -1014,9 +1005,6 @@ private:
 	std::atomic<int> m_partChorusDefault[NumChorusParts];
 	std::atomic<bool> m_chorusSetSinceDefault[NumChorusParts]; // the program has set it since the voice (style) changed
 	std::atomic<int> m_chorusToAsk{0};   // bits: the parts to ask yet
-	// bits: the parts of the accompaniment whose chorus was set by hand when the section
-	// changed (or the style was started): decided when the piano answers (see SetChorus)
-	std::atomic<int> m_chorusRestore{0};
 	void StyleSectionChangedForChorus(); // the thread of the connection
 	std::atomic<int> m_chorusAsking{-1}; // the index of the part whose answer is waited for
 	int m_chorusAskSerial = 0;           // (message thread) tells the requests apart for their timeouts

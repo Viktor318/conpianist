@@ -941,38 +941,15 @@ bool PianoController::SetChorus(Channel ch, int chorus)
 	}
 	m_partChorus[index] = jlimit((int)MinChorus, (int)MaxChorus, chorus);
 	m_chorusSetSinceDefault[index] = true;
-	m_chorusRestore.fetch_and(~(1 << index)); // set by hand in the new section: it stays
 	NotifyChanged(apChorus, ch);
 	return true;
 }
 
-PianoController::ChorusAfterSection PianoController::ChorusAfterSectionChange(int handSet, int answered, int styleValue)
-{
-	if (answered != handSet)
-	{
-		return casSettled; // the piano has set the chorus of the new section
-	}
-	if (styleValue < 0)
-	{
-		return casKeep;
-	}
-	return styleValue != answered ? casRestore : casSettled;
-}
-
 // The section of the accompaniment has changed or the accompaniment was started: the
-// chorus of its parts is asked for (another section may set its own), and what was set by
-// hand is given back to the style then (see SetChorus).
+// chorus of its parts is asked for (the piano may have set the one of the section). What
+// was set by hand is not touched by the program.
 void PianoController::StyleSectionChangedForChorus()
 {
-	int restore = 0;
-	for (int index = NumKeyboardParts; index < FirstSongChorusPart; index++)
-	{
-		if (m_chorusSetSinceDefault[index])
-		{
-			restore |= 1 << index;
-		}
-	}
-	m_chorusRestore.fetch_or(restore);
 	RequestChorus(StyleChorusBits, 300);
 	RequestChorus(StyleChorusBits, 1200); // once more: what the piano has when it has surely finished
 }
@@ -1232,39 +1209,17 @@ bool PianoController::TakeChorusAnswer(const MidiMessage& message)
 	{
 		return false; // its time was just over
 	}
-	const int bit = 1 << index;
-	const bool afterSection = (m_chorusRestore.fetch_and(~bit) & bit) != 0 && m_chorusSetSinceDefault[index];
-	const int handSet = m_partChorus[index].exchange(chorus);
+	m_partChorus[index] = chorus;
 	if (!m_chorusSetSinceDefault[index])
 	{
 		m_partChorusDefault[index] = chorus;
 	}
 	std::weak_ptr<bool> alive = m_alive;
-	MessageManager::callAsync([this, alive, index, afterSection, handSet, chorus]()
+	MessageManager::callAsync([this, alive, index]()
 		{
 			if (!alive.lock())
 			{
 				return;
-			}
-			if (afterSection && m_chorusSetSinceDefault[index])
-			{
-				// the chorus of a part of the accompaniment was set by hand, and the section
-				// has changed since
-				const int styleValue = m_partChorusDefault[index];
-				const ChorusAfterSection what = ChorusAfterSectionChange(handSet, chorus, styleValue);
-				if (what == casRestore && sendToPianoKeyboard && IsLivePianoKeyboardAvailable())
-				{
-					sendToPianoKeyboard(PartChorusMessage(ChorusPartNumber(index), styleValue));
-					m_partChorus[index] = styleValue;
-				}
-				if (what != casKeep)
-				{
-					m_chorusSetSinceDefault[index] = false;
-					if (what == casSettled)
-					{
-						m_partChorusDefault[index] = chorus;
-					}
-				}
 			}
 			NotifyChanged(apChorus, ChorusPartChannel(index));
 			AskNextChorus();
@@ -2185,7 +2140,6 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 				m_chorusSetSinceDefault[i] = false;
 				m_partChorusDefault[i] = -1;
 			}
-			m_chorusRestore.fetch_and(~StyleChorusBits); // nothing of the old style is given back
 			RequestChorus(StyleChorusBits, 400);
 			RequestChorus(StyleChorusBits, 1600);
 			std::weak_ptr<bool> alive = m_alive;
@@ -2226,7 +2180,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		NotifyChanged(apStyle);
 		if (playChanged && boolValue)
 		{
-			StyleSectionChangedForChorus(); // started: a chorus set by hand ends, as at a new section
+			StyleSectionChangedForChorus(); // started: the piano may set the chorus of the section
 		}
 		if (playChanged)
 		{
@@ -2292,8 +2246,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		const int previous = m_styleSection;
 		(index == 1 ? m_styleNextSection : m_styleSection) = intValue;
 		NotifyChanged(apStyle);
-		// another section may have its own chorus for the parts: what the piano has is shown,
-		// and a chorus set by hand ends here (see SetChorus)
+		// another section may have its own chorus for the parts: what the piano has is shown
 		if (index == 0 && intValue != previous)
 		{
 			StyleSectionChangedForChorus();
