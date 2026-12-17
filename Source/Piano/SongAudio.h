@@ -66,6 +66,9 @@ namespace SongAudio
 		double sampleRate = 0.0;
 		double lengthSeconds = 0.0;
 		double gain = 1.0;        // applied when the recording was normalized (the same for all its files)
+		// (the kind with parts) the loudest sample of its files played together; 0: not known
+		// (a recording made before this was measured: its files together may go over full scale)
+		double mixPeak = 0.0;
 		int latencySamples = 0;   // the latency of the input taken off
 		String piano;             // the model of the piano it was recorded from
 	};

@@ -65,6 +65,10 @@ static void WriteRecording(XmlElement& element, const Recording& recording)
 	element.setAttribute("sampleRate", recording.sampleRate);
 	element.setAttribute("length", String(recording.lengthSeconds, 3));
 	element.setAttribute("gain", String(recording.gain, 4));
+	if (recording.mixPeak > 0.0)
+	{
+		element.setAttribute("mixPeak", String(recording.mixPeak, 4));
+	}
 	element.setAttribute("latencySamples", recording.latencySamples);
 	element.setAttribute("piano", recording.piano);
 }
@@ -76,6 +80,7 @@ static void ReadRecording(const XmlElement& element, Recording& recording)
 	recording.sampleRate = element.getDoubleAttribute("sampleRate");
 	recording.lengthSeconds = element.getDoubleAttribute("length");
 	recording.gain = element.getDoubleAttribute("gain", 1.0);
+	recording.mixPeak = element.getDoubleAttribute("mixPeak", 0.0);
 	recording.latencySamples = element.getIntAttribute("latencySamples");
 	recording.piano = element.getStringAttribute("piano");
 }

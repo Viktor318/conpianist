@@ -80,6 +80,9 @@ public:
 	void EndAt(double midiEndMs, bool untilSilence);
 	void StopNow();          // ends the audio that goes on after the MIDI recording, at once
 	void Poll();             // to be called regularly: ends the audio when the sound has ended
+	// The loudest sample that arrived since the last call of this (for a caller that
+	// watches how the sound fades).
+	float TakeRecentPeak() { return m_recentPeak.exchange(0.0f); }
 	void Clear();            // drops the recording (and its temporary file)
 
 	State GetState() const { return m_state.load(); }
@@ -141,6 +144,7 @@ private:
 	std::atomic<bool> m_capturing{false};
 	std::atomic<int64> m_total{0};      // the number of samples fed
 	std::atomic<int64> m_lastLoud{0};   // the end of the last block that was not silent
+	std::atomic<float> m_recentPeak{0.0f}; // see TakeRecentPeak
 	// arrival time of sample n = m_clockOffsetMs + n * 1000 / sample rate (the earliest
 	// arrivals count: a block may come late, never early)
 	std::atomic<double> m_clockOffsetMs{0.0};

@@ -443,6 +443,10 @@ void SongConverter::Tick()
 				}
 				// the song has ended: the audio goes on until the sound has faded
 				capture.EndAt(now, true);
+				capture.TakeRecentPeak();
+				m_tailSeconds.clear();
+				m_tailPeak = 0.0f;
+				m_tailSecondMs = now;
 				setState(stTail);
 			}
 			break;
@@ -458,13 +462,39 @@ void SongConverter::Tick()
 				}
 				beginSave();
 			}
+			else if (capture.GetState() == AudioCapture::stIdle)
+			{
+				abort("the audio input has stopped");
+			}
 			else if (inState > TailTimeoutMs)
 			{
 				capture.StopNow();
 			}
-			else if (capture.GetState() == AudioCapture::stIdle)
+			else
 			{
-				abort("the audio input has stopped");
+				// a sound that does not fade any more is not waited for
+				m_tailPeak = jmax(m_tailPeak, capture.TakeRecentPeak());
+				if (now - m_tailSecondMs >= 1000.0)
+				{
+					m_tailSeconds.push_back(m_tailPeak);
+					m_tailPeak = 0.0f;
+					m_tailSecondMs = now;
+					const int count = (int)m_tailSeconds.size();
+					if (count >= SteadySeconds)
+					{
+						bool steady = true;
+						for (int i = count - SteadySeconds; i < count; i++)
+						{
+							steady = steady && m_tailSeconds[(size_t)i] < SteadyLevel;
+						}
+						if (steady && m_tailSeconds[(size_t)(count - 1)] >= 0.67f * m_tailSeconds[(size_t)(count - SteadySeconds)])
+						{
+							Logger::writeToLog("Convert to FLAC: " + GetCurrentTitle() + ": the sound does not fade (" +
+								String(Decibels::gainToDecibels(m_tailSeconds.back()), 1) + " dBFS): cut");
+							capture.StopNow();
+						}
+					}
+				}
 			}
 			break;
 
@@ -657,26 +687,79 @@ void SongConverter::endPass()
 	beginFinalize();
 }
 
+// The loudest sample of the files played together (they begin at the same moment; the
+// shorter ones are silent after their end). Negative: a file cannot be read.
+static float PeakOfSum(const std::vector<File>& files, const std::atomic<bool>& cancel)
+{
+	FlacAudioFormat flac;
+	std::vector<std::unique_ptr<AudioFormatReader>> readers;
+	int64 length = 0;
+	for (const File& file : files)
+	{
+		std::unique_ptr<FileInputStream> in(file.createInputStream());
+		std::unique_ptr<AudioFormatReader> reader(in != nullptr ? flac.createReaderFor(in.release(), true) : nullptr);
+		if (reader == nullptr)
+		{
+			return -1.0f;
+		}
+		length = jmax(length, reader->lengthInSamples);
+		readers.push_back(std::move(reader));
+	}
+	const int BlockFrames = 32768;
+	AudioBuffer<float> sum(2, BlockFrames);
+	AudioBuffer<float> buffer(2, BlockFrames);
+	float peak = 0.0f;
+	for (int64 position = 0; position < length; position += BlockFrames)
+	{
+		const int count = (int)jmin((int64)BlockFrames, length - position);
+		sum.clear();
+		for (auto& reader : readers)
+		{
+			// (past the end of a file the reader gives silence)
+			if (cancel || !reader->read(&buffer, 0, count, position, true, true))
+			{
+				return -1.0f;
+			}
+			for (int ch = 0; ch < 2; ch++)
+			{
+				sum.addFrom(ch, 0, buffer, ch, 0, count);
+			}
+		}
+		peak = jmax(peak, sum.getMagnitude(0, count));
+	}
+	return peak;
+}
+
 // Every pass of the song is done: the files of the parts are written beside the song, all
-// by the same gain (the loudest of them is normalized).
+// by the same gain. The gain normalizes the files played together (or the loudest of them,
+// if that is louder alone), so that the parts keep their proportions and do not go over
+// full scale together.
 void SongConverter::beginFinalize()
 {
-	float peak = 0.0f;
+	float partPeak = 0.0f;
 	for (const PassResult& result : m_results)
 	{
-		peak = jmax(peak, result.peak);
+		partPeak = jmax(partPeak, result.peak);
 	}
-	m_commonGain = AudioCapture::NormalizeLevel / peak;
 	m_finalizing = true;
 	m_saveDone = false;
 	m_saveOk = false;
 	const File midiFile = m_songs[(size_t)m_current].file;
 	const std::vector<PassResult> results = m_results;
-	const float gain = m_commonGain;
 	setState(stSaving);
-	m_saveThread = std::thread([this, midiFile, results, gain]()
+	m_saveThread = std::thread([this, midiFile, results, partPeak]()
 		{
-			bool ok = true;
+			std::vector<File> files;
+			for (const PassResult& result : results)
+			{
+				files.push_back(result.file);
+			}
+			const float sumPeak = PeakOfSum(files, m_saveCancel);
+			bool ok = sumPeak >= 0.0f;
+			const float peak = jmax(sumPeak, partPeak);
+			const float gain = AudioCapture::NormalizeLevel / jmax(peak, AudioCapture::SilenceLevel);
+			m_commonGain = gain;
+			m_mixPeak = sumPeak * gain;
 			for (const PassResult& result : results)
 			{
 				ok = ok && WriteWithGain(result.file, SongAudio::GetPartFile(midiFile, (SongAudio::Part)result.part), gain, m_saveCancel);
@@ -693,6 +776,7 @@ void SongConverter::endFinalize()
 	const File midiFile = m_songs[(size_t)m_current].file;
 	SongAudio::Recording recording;
 	recording.gain = m_commonGain;
+	recording.mixPeak = m_mixPeak;
 	for (const PassResult& result : m_results)
 	{
 		recording.parts[result.part] = true;

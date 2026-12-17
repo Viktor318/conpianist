@@ -93,6 +93,10 @@ void AudioCapture::Feed(const float* const* input, int numChannels, int numSampl
 	{
 		m_lastLoud = total;
 	}
+	if (peak > m_recentPeak.load())
+	{
+		m_recentPeak = peak; // (a call of TakeRecentPeak just now may lose a block: it does not matter)
+	}
 	m_total = total;
 
 	// when the last sample of the block arrived; a block may come late, never early: the

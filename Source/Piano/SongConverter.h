@@ -42,8 +42,8 @@
 //   - the whole song in one file: the song is played once;
 //   - its parts in a file each: the song is played once for each of its parts (right
 //     hand, left hand, backing) that has notes, with the other parts switched off. The
-//     files of a song get the same gain (the loudest of them is normalized), so that
-//     together they sound as the song does. A part that turns out silent gets no file.
+//     files of a song get the same gain, by which the files played together are
+//     normalized: together they sound as the song does, and do not go over full scale. A part that turns out silent gets no file.
 //     The files are put beside the song only when every pass of the song has succeeded.
 //
 // Used on the message thread only (the file is written on a thread of its own). What it
@@ -161,6 +161,11 @@ public:
 	static const int SettleMs = 800;       // after the song is loaded and prepared, before it is started
 	static const int StartTimeoutMs = 5000;
 	static const int TailTimeoutMs = 60000; // the sound has to fade by then (it is cut off then)
+	// A sound that stays after the song without fading (a hum on the input) is not waited
+	// for: if it is below SteadyLevel and has not got quieter by a third in the last
+	// SteadySeconds, the recording is cut there.
+	static const int SteadySeconds = 4;
+	static constexpr float SteadyLevel = 0.01f; // -40 dBFS
 	static const int GapMs = 1500;
 	static const int EndMeasures = 2;      // a stop in the last ... measures is the end of the song
 
@@ -194,6 +199,11 @@ private:
 	std::vector<PassResult> m_results;
 	bool m_finalizing = false; // the files of the parts are being written beside the song
 	float m_commonGain = 1.0f;
+	float m_mixPeak = 0.0f;   // the loudest sample of the files of the parts played together (as written)
+	// the fading of the sound after the song: the loudest sample of each second so far
+	std::vector<float> m_tailSeconds;
+	float m_tailPeak = 0.0f;
+	double m_tailSecondMs = 0.0;
 
 	// the writing of the file
 	std::thread m_saveThread;
