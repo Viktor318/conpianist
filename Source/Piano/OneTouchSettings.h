@@ -74,11 +74,13 @@ public:
 		int pan = PianoController::DefaultPan;       // -64..+63
 		int reverb = PianoController::DefaultReverb; // 0..127
 		bool effectsSet = true; // false: the pan and the reverb are not changed
-		// the chorus of the style files (and of the factory settings read from them): kept,
-		// but not used - the CSP-170 takes the chorus of its keyboard parts only for all
-		// three together (Control Change 93 on its second port), and does not report it
+		// the chorus of the style files (and of the factory settings read from them): set
+		// at a recall when the second MIDI port of the piano is open (see
+		// PianoController::SetKeyboardPartChorus). The piano does not report it: it is not
+		// captured, not compared, and the versions of a factory setting are not told apart
+		// by it.
 		int chorus = 0;         // 0..127
-		bool chorusSet = false;
+		bool chorusSet = false; // false: the chorus is not changed (it is as the voice sets it)
 		bool operator==(const Part& other) const;
 	};
 
@@ -160,7 +162,7 @@ public:
 	// piano.
 	void SelectFactoryVariant(int index, int variant);
 	// Two settings are the same version: every value the settings set is the same (the
-	// chorus does not count: it is not used).
+	// chorus does not count: the piano does not report it, see Part).
 	static bool SameVariant(const Setting& a, const Setting& b);
 
 	// The factory settings were read again (FactoryOts): they are loaded anew.
@@ -242,6 +244,22 @@ private:
 	void UpdateFactoryModified();
 	bool Matches(const Setting& setting) const;
 	void Apply(const Setting& setting);
+	// The chorus of the parts goes to the piano after their voices: the piano sets the
+	// chorus of a part itself when it takes a new voice, and the voice goes over another
+	// connection (its order with the chorus is not kept). A part whose voice does not
+	// change gets its chorus at once; the others this long after the voices were sent.
+	static const int ChorusAfterVoiceMs = 400;
+	struct DelayedCall : private Timer
+	{
+		std::function<void()> call;
+		void Start(int milliseconds) { startTimer(milliseconds); }
+		void Stop() { stopTimer(); }
+		void timerCallback() override { stopTimer(); if (call) call(); }
+	};
+	DelayedCall m_chorusTimer;
+	int m_chorusPending[NumParts] = {-1, -1, -1}; // the chorus to send (-1: none)
+	void SendChorus(int partIndex, int chorus);
+	void SendPendingChorus();
 	void Load();
 	void Save();
 	void ScanFolder();

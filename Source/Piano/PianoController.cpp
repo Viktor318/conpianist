@@ -875,6 +875,31 @@ void PianoController::SilenceKeyboardParts()
 	}
 }
 
+MidiMessage PianoController::KeyboardPartChorusMessage(Channel ch, int chorus)
+{
+	// the parts of the keyboard on the second port of the piano: Main 1, Layer 2, Left 3
+	// (part 0 is not one of them)
+	const int part = ch == chMain ? 0x01 : ch == chLayer ? 0x02 : ch == chLeft ? 0x03 : -1;
+	if (part < 0)
+	{
+		return MidiMessage();
+	}
+	// XG Parameter Change, Multi Part, address 08 nn 12: Chorus Send
+	const uint8 data[] = {0x43, 0x10, 0x4C, 0x08, (uint8)part, 0x12, (uint8)jlimit(0, 127, chorus)};
+	return MidiMessage::createSysExMessage(data, (int)sizeof(data));
+}
+
+bool PianoController::SetKeyboardPartChorus(Channel ch, int chorus)
+{
+	const bool keyboardPart = ch == chMain || ch == chLayer || ch == chLeft;
+	if (!keyboardPart || !sendToPianoKeyboard || !IsLivePianoKeyboardAvailable())
+	{
+		return false;
+	}
+	sendToPianoKeyboard(KeyboardPartChorusMessage(ch, chorus));
+	return true;
+}
+
 void PianoController::ResetReverb(Channel ch)
 {
 	if (IsDeviceChannel(ch))

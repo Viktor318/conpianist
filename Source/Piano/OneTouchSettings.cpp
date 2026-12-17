@@ -33,7 +33,7 @@ bool OneTouchSettings::Part::operator==(const Part& other) const
 {
 	return voice == other.voice && active == other.active &&
 		volume == other.volume && octave == other.octave &&
-		pan == other.pan && reverb == other.reverb; // (the chorus is not used)
+		pan == other.pan && reverb == other.reverb; // (the chorus does not count: see Part)
 }
 
 OneTouchSettings::OneTouchSettings(const File& folder, PianoController& pianoController) :
@@ -43,11 +43,13 @@ OneTouchSettings::OneTouchSettings(const File& folder, PianoController& pianoCon
 	ScanFolder();
 	ScanFactoryFolder();
 	LoadVariantChoices();
+	m_chorusTimer.call = [this]() { SendPendingChorus(); };
 }
 
 OneTouchSettings::~OneTouchSettings()
 {
 	stopTimer();
+	m_chorusTimer.Stop();
 }
 
 // A name as Windows allows it in a file name (as the files of the songs are looked
@@ -547,13 +549,32 @@ void OneTouchSettings::Apply(const Setting& setting)
 		Thread::sleep(10); // the piano silences them before the new voice comes
 	}
 
+	// the chorus of an earlier recall still waiting is dropped: this setting is the newer
+	m_chorusTimer.Stop();
+	bool chorusWaits = false;
+
 	for (int i = 0; i < NumParts; i++)
 	{
 		const PianoController::Channel ch = PartChannels[i];
 		const Part& part = setting.parts[i];
-		if (part.voice.isNotEmpty() && part.voice != VoicePath(m_pianoController.GetTargetVoice(ch)))
+		const bool voiceChanges = part.voice.isNotEmpty() && part.voice != VoicePath(m_pianoController.GetTargetVoice(ch));
+		m_chorusPending[i] = -1;
+		if (voiceChanges)
 		{
 			m_pianoController.SetVoice(ch, part.voice);
+		}
+		if (part.chorusSet)
+		{
+			const int chorus = jlimit(0, 127, part.chorus);
+			if (voiceChanges)
+			{
+				m_chorusPending[i] = chorus; // after the voice: see ChorusAfterVoiceMs
+				chorusWaits = true;
+			}
+			else
+			{
+				SendChorus(i, chorus);
+			}
 		}
 		if (part.valuesSet)
 		{
@@ -568,6 +589,29 @@ void OneTouchSettings::Apply(const Setting& setting)
 		if (part.activeSet)
 		{
 			m_pianoController.SetActive(ch, part.active);
+		}
+	}
+	if (chorusWaits)
+	{
+		m_chorusTimer.Start(ChorusAfterVoiceMs);
+	}
+}
+
+void OneTouchSettings::SendChorus(int partIndex, int chorus)
+{
+	const bool sent = m_pianoController.SetKeyboardPartChorus(PartChannels[partIndex], chorus);
+	Logger::writeToLog(String("OTS chorus: ") + PartNames[partIndex] + " " + String(chorus) +
+		(sent ? "" : " not sent (the second MIDI port of the piano is not open)"));
+}
+
+void OneTouchSettings::SendPendingChorus()
+{
+	for (int i = 0; i < NumParts; i++)
+	{
+		if (m_chorusPending[i] >= 0)
+		{
+			SendChorus(i, m_chorusPending[i]);
+			m_chorusPending[i] = -1;
 		}
 	}
 }

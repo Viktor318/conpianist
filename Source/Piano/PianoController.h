@@ -565,6 +565,18 @@ public:
 	// All Sound Off on its second MIDI port (also the notes played on its own keys and
 	// held by the pedal; the accompaniment goes on).
 	void SilenceKeyboardParts();
+	// The chorus send (0..127) of a keyboard part of the piano (Main, Layer, Left), set
+	// with the part message of XG on the piano's second MIDI port: the piano takes it there
+	// for one part (Control Change 93 goes to the three parts together), and the chorus
+	// cannot be set over the control connection. The piano sets the chorus of a part itself
+	// when the voice of the part changes (to the value of the voice): this is to be sent
+	// after the voice. False: not sent (not a keyboard part, or the second port of the
+	// piano is not open: the piano is not connected over USB).
+	bool SetKeyboardPartChorus(Channel ch, int chorus);
+	// The message of SetKeyboardPartChorus (F0 43 10 4C 08 nn 12 vv F7; nn: Main 01,
+	// Layer 02, Left 03 - as the CSP-170 answers on its second port); for another channel an
+	// empty message (F0 F7).
+	static MidiMessage KeyboardPartChorusMessage(Channel ch, int chorus);
 	int GetTempo() { return m_tempo; }
 	void SetTempo(int tempo);
 	void ResetTempo();
