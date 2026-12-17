@@ -454,7 +454,7 @@ bool AudioCapture::Save(const File& file, double startMs, const SaveOptions& opt
 
 	// normalizing: the loudest sample is looked for first
 	float gain = 1.0f;
-	if (options.normalize)
+	if (options.normalize || options.peak != nullptr)
 	{
 		setStage(stageNormalizing);
 		float peak = 0.0f;
@@ -468,7 +468,7 @@ bool AudioCapture::Save(const File& file, double startMs, const SaveOptions& opt
 			const Range<float> range = FloatVectorOperations::findMinAndMax(frames.getData(), count * NumChannels);
 			peak = jmax(peak, std::abs(range.getStart()), std::abs(range.getEnd()));
 		}
-		if (peak >= SilenceLevel)
+		if (options.normalize && peak >= SilenceLevel)
 		{
 			gain = NormalizeLevel / peak;
 		}

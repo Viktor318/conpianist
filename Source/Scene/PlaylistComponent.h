@@ -92,6 +92,8 @@ public:
 	bool IsFileLoaded(const File& file) override;
 	int GetLoadCount() override { return player.GetLoadCount(); }
 	void PrepareSong() override;
+	void GetPartsPresent(bool present[SongAudio::NumParts]) override;
+	void SelectPart(int part) override;
 	void Play() override { pianoController.Play(); }
 	void Stop() override { pianoController.Stop(); }
 	bool IsPlaying() override { return pianoController.GetPlaying(); }
@@ -124,9 +126,9 @@ private:
 // now is grey. A double click plays a song at once.
 // Between the list and its buttons: "Convert to FLAC", which records the sound of the
 // songs of the list (see SongConverter; the run belongs to the main window, it goes on
-// while this window is closed), and the choice of recording the parts separately (not
-// there yet: greyed). While it runs the button stops it, the other buttons are greyed,
-// and the info line tells what it is doing.
+// while this window is closed), and the choice of recording the parts (backing, right
+// and left hand) in a file each. While it runs the button stops it, the other buttons
+// are greyed, and the info line tells what it is doing.
 class PlaylistComponent : public Component,
 	public Playlist::Listener,
 	public SongConverter::Listener,
@@ -198,7 +200,7 @@ private:
 	TextButton clearButton;
 	TextButton closeButton;
 	TextButton convertButton;
-	ToggleButton separateButton; // the parts in a file each (not there yet)
+	ToggleButton separateButton; // the parts in a file each
 	Label infoLabel;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistComponent)

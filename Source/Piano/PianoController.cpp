@@ -1416,6 +1416,25 @@ void PianoController::SetPart(Part part, bool enable)
 	m_pianoConnector->SendPianoMessage(PianoMessage(Action::Set, Property::Part, part, enable ? 1 : 0));
 }
 
+bool PianoController::HasPartNotes(Part part) const
+{
+	const Channel right = m_partChannels[paRight];
+	const Channel left = m_partChannels[paLeft];
+	if (part == paRight || part == paLeft)
+	{
+		const Channel ch = part == paRight ? right : left;
+		return IsSongChannel(ch) && m_channels[ch].enabled;
+	}
+	for (Channel ch : MidiChannels)
+	{
+		if (ch != right && ch != left && m_channels[ch].enabled)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void PianoController::SetPartChannel(Part part, Channel channel)
 {
 	if (m_localPlayback)

@@ -108,8 +108,9 @@ public:
 		File lameApp;                        // the LAME encoder (for fmtMp3)
 		std::atomic<int>* stage = nullptr;   // set to the Stage as Save goes on
 		std::atomic<bool>* cancel = nullptr; // set by the caller: Save gives up (returns false)
-		// With normalize: the loudest sample found (before the gain) and the gain applied
-		// (1: a silent recording, not changed) are stored here.
+		// The loudest sample found (before the gain) and the gain applied (1: not normalized,
+		// or a silent recording) are stored here. With "peak" the loudest sample is looked
+		// for without normalize too.
 		float* peak = nullptr;
 		float* gain = nullptr;
 	};

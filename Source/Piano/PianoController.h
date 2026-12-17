@@ -654,6 +654,9 @@ public:
 	bool GetPart(Part part) { return m_parts[part]; }
 	void SetPart(Part part, bool enable);
 	Channel GetPartChannel(Part part) { return m_partChannels[part]; }
+	// The loaded song has notes in the part: on the channel of the right or the left hand,
+	// or (the backing) on any other channel.
+	bool HasPartNotes(Part part) const;
 	void SetPartChannel(Part part, Channel channel);
 	int GetPartAuto() { return m_partAuto; }
 	void SetPartAuto(bool enable);

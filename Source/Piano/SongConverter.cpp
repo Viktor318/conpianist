@@ -53,12 +53,72 @@ void SongConverter::changed()
 	m_listeners.call([](Listener& listener) { listener.ConverterChanged(); });
 }
 
-void SongConverter::Start(const std::vector<Song>& songs)
+int SongConverter::GetPassPart() const
+{
+	return m_pass >= 0 && m_pass < (int)m_passes.size() ? m_passes[(size_t)m_pass] : -1;
+}
+
+// Writes an audio file again as FLAC with a gain (the files of the parts of a song, which
+// get their common gain only when all of them are recorded).
+static bool WriteWithGain(const File& source, const File& target, float gain, const std::atomic<bool>& cancel)
+{
+	FlacAudioFormat flac;
+	std::unique_ptr<FileInputStream> in(source.createInputStream());
+	if (in == nullptr)
+	{
+		return false;
+	}
+	std::unique_ptr<AudioFormatReader> reader(flac.createReaderFor(in.release(), true));
+	if (reader == nullptr)
+	{
+		return false;
+	}
+	TemporaryFile temporary(target);
+	{
+		std::unique_ptr<OutputStream> out(temporary.getFile().createOutputStream());
+		if (out == nullptr)
+		{
+			return false;
+		}
+		std::unique_ptr<AudioFormatWriter> writer = flac.createWriterFor(out, AudioFormatWriterOptions()
+			.withSampleRate(reader->sampleRate).withNumChannels((int)reader->numChannels).withBitsPerSample(24));
+		if (writer == nullptr)
+		{
+			return false;
+		}
+		const int BlockFrames = 32768;
+		AudioBuffer<float> buffer((int)reader->numChannels, BlockFrames);
+		for (int64 position = 0; position < reader->lengthInSamples; position += BlockFrames)
+		{
+			const int count = (int)jmin((int64)BlockFrames, reader->lengthInSamples - position);
+			if (cancel || !reader->read(&buffer, 0, count, position, true, true))
+			{
+				return false;
+			}
+			for (int ch = 0; ch < buffer.getNumChannels(); ch++)
+			{
+				float* samples = buffer.getWritePointer(ch);
+				for (int i = 0; i < count; i++)
+				{
+					samples[i] = jlimit(-1.0f, 1.0f, samples[i] * gain);
+				}
+			}
+			if (!writer->writeFromAudioSampleBuffer(buffer, 0, count))
+			{
+				return false;
+			}
+		}
+	}
+	return temporary.overwriteTargetFileWithTemporary();
+}
+
+void SongConverter::Start(const std::vector<Song>& songs, bool separate)
 {
 	if (IsRunning())
 	{
 		return;
 	}
+	m_separate = separate;
 	m_songs = songs;
 	m_wanted.assign(songs.size(), false);
 	m_report = Report();
@@ -71,7 +131,7 @@ void SongConverter::Start(const std::vector<Song>& songs)
 		{
 			m_report.skippedNoFile.add(song.title);
 		}
-		else if (SongAudio::GetAvailable(song.file).single)
+		else if (separate ? SongAudio::GetAvailable(song.file).parts : SongAudio::GetAvailable(song.file).single)
 		{
 			m_report.skippedExisting.add(song.title);
 		}
@@ -131,15 +191,48 @@ void SongConverter::beginSong(int index)
 	// A file of the name of the recording that the info file of the song does not know
 	// was not made here: it is not written over.
 	SongAudio::Info info;
-	const bool known = SongAudio::ReadInfo(file, info) && info.single.exists;
-	if (!known && SongAudio::GetSingleFile(file).existsAsFile())
+	const bool read = SongAudio::ReadInfo(file, info);
+	bool foreign = false;
+	if (m_separate)
+	{
+		for (int part = 0; part < SongAudio::NumParts; part++)
+		{
+			foreign = foreign || (!(read && info.parts.exists && info.parts.parts[part]) &&
+				SongAudio::GetPartFile(file, (SongAudio::Part)part).existsAsFile());
+		}
+	}
+	else
+	{
+		foreign = !(read && info.single.exists) && SongAudio::GetSingleFile(file).existsAsFile();
+	}
+	if (foreign)
 	{
 		failSong("a file of this name exists already");
 		return;
 	}
+	m_passes.clear();
+	m_pass = -1;
+	deleteResults();
+	beginPass();
+}
+
+// The song is loaded for each of its passes: every pass begins from the same state.
+void SongConverter::beginPass()
+{
+	m_startMs = 0.0;
+	m_measure = 0;
 	m_loadCount = m_host.GetLoadCount();
-	m_host.LoadFile(file);
+	m_host.LoadFile(m_songs[(size_t)m_current].file);
 	setState(stLoading);
+}
+
+void SongConverter::deleteResults()
+{
+	for (const PassResult& result : m_results)
+	{
+		result.file.deleteFile();
+	}
+	m_results.clear();
 }
 
 void SongConverter::failSong(const String& reason)
@@ -171,6 +264,8 @@ void SongConverter::dropSong()
 		}
 		m_host.GetCapture().Clear();
 	}
+	deleteResults();
+	m_finalizing = false;
 }
 
 void SongConverter::finish()
@@ -222,7 +317,7 @@ void SongConverter::Tick()
 	const File file = m_songs[(size_t)m_current].file;
 	AudioCapture& capture = m_host.GetCapture();
 
-	if (m_state != stGap && m_state != stSaving && !m_host.IsSessionIntact())
+	if (m_state != stGap && m_state != stPassGap && m_state != stSaving && !m_host.IsSessionIntact())
 	{
 		abort("another player was chosen");
 		return;
@@ -237,7 +332,34 @@ void SongConverter::Tick()
 		case stLoading:
 			if (m_host.GetLoadCount() != m_loadCount && m_host.IsFileLoaded(file))
 			{
+				if (m_passes.empty())
+				{
+					// the passes of the song: known now that it is loaded
+					if (m_separate)
+					{
+						bool present[SongAudio::NumParts] = {false, false, false};
+						m_host.GetPartsPresent(present);
+						for (int part = 0; part < SongAudio::NumParts; part++)
+						{
+							if (present[part])
+							{
+								m_passes.push_back(part);
+							}
+						}
+						if (m_passes.empty())
+						{
+							failSong("the song has no notes");
+							return;
+						}
+					}
+					else
+					{
+						m_passes.push_back(-1);
+					}
+					m_pass = 0;
+				}
 				m_host.PrepareSong();
+				m_host.SelectPart(GetPassPart());
 				capture.Clear();
 				if (!capture.Arm())
 				{
@@ -263,6 +385,7 @@ void SongConverter::Tick()
 				// loaded once more meanwhile (e.g. when the player was switched): prepared again
 				m_loadCount = m_host.GetLoadCount();
 				m_host.PrepareSong();
+				m_host.SelectPart(GetPassPart());
 				setState(stSettling);
 			}
 			else if (inState >= SettleMs)
@@ -348,7 +471,25 @@ void SongConverter::Tick()
 		case stSaving:
 			if (m_saveDone)
 			{
-				endSave();
+				if (m_finalizing)
+				{
+					endFinalize();
+				}
+				else if (m_separate)
+				{
+					endPass();
+				}
+				else
+				{
+					endSave();
+				}
+			}
+			break;
+
+		case stPassGap:
+			if (inState >= GapMs)
+			{
+				beginPass();
 			}
 			break;
 
@@ -369,15 +510,26 @@ void SongConverter::beginSave()
 	m_savePeak = 0.0f;
 	m_saveGain = 1.0f;
 	m_saveError.clear();
-	const File target = SongAudio::GetSingleFile(m_songs[(size_t)m_current].file);
+	// the whole song: beside the song at once, normalized; a part: a temporary file as it
+	// was recorded (its gain is known only when every part is recorded)
+	const bool separate = m_separate;
+	File target = SongAudio::GetSingleFile(m_songs[(size_t)m_current].file);
+	if (separate)
+	{
+		PassResult result;
+		result.part = GetPassPart();
+		result.file = File::createTempFile(".flac");
+		m_results.push_back(result);
+		target = result.file;
+	}
 	const double startMs = m_startMs;
 	AudioCapture* capture = &m_host.GetCapture();
 	setState(stSaving);
-	m_saveThread = std::thread([this, capture, target, startMs]()
+	m_saveThread = std::thread([this, capture, target, startMs, separate]()
 		{
 			AudioCapture::SaveOptions options;
 			options.format = AudioCapture::fmtFlac;
-			options.normalize = true;
+			options.normalize = !separate;
 			options.cancel = &m_saveCancel;
 			options.peak = &m_savePeak;
 			options.gain = &m_saveGain;
@@ -422,22 +574,10 @@ void SongConverter::endSave()
 		return;
 	}
 
-	// the info file: the recording of the parts is kept if it belongs to this MIDI file
-	SongAudio::Info info;
-	if (!SongAudio::ReadInfo(midiFile, info) || info.midi != m_fingerprint)
-	{
-		info = SongAudio::Info();
-	}
-	info.midi = m_fingerprint;
-	info.single = SongAudio::Recording();
-	info.single.exists = true;
-	info.single.date = Time::getCurrentTime().toISO8601(true);
-	info.single.sampleRate = capture.GetSampleRate();
-	info.single.lengthSeconds = capture.GetLengthSeconds(m_startMs);
-	info.single.gain = m_saveGain;
-	info.single.latencySamples = m_host.GetLatencySamples();
-	info.single.piano = m_host.GetPianoModel();
-	if (!SongAudio::WriteInfo(midiFile, info))
+	SongAudio::Recording recording;
+	recording.lengthSeconds = capture.GetLengthSeconds(m_startMs);
+	recording.gain = m_saveGain;
+	if (!writeInfo(midiFile, recording))
 	{
 		target.deleteFile();
 		failSong("the info file could not be written");
@@ -445,7 +585,146 @@ void SongConverter::endSave()
 	}
 	capture.Clear();
 	m_report.converted.add(GetCurrentTitle());
-	Logger::writeToLog("Convert to FLAC: " + target.getFullPathName() + ": " + String(info.single.lengthSeconds, 1) +
-		" s, gain " + String(info.single.gain, 2));
+	Logger::writeToLog("Convert to FLAC: " + target.getFullPathName() + ": " + String(recording.lengthSeconds, 1) +
+		" s, gain " + String(recording.gain, 2));
+	setState(stGap);
+}
+
+// The info file of the song gets the recording made now (of the kind of the run); the
+// recording of the other kind is kept if it belongs to this MIDI file.
+bool SongConverter::writeInfo(const File& midiFile, const SongAudio::Recording& made)
+{
+	SongAudio::Info info;
+	if (!SongAudio::ReadInfo(midiFile, info) || info.midi != m_fingerprint)
+	{
+		info = SongAudio::Info();
+	}
+	info.midi = m_fingerprint;
+	SongAudio::Recording recording = made;
+	recording.exists = true;
+	recording.date = Time::getCurrentTime().toISO8601(true);
+	recording.sampleRate = m_host.GetCapture().GetSampleRate();
+	recording.latencySamples = m_host.GetLatencySamples();
+	recording.piano = m_host.GetPianoModel();
+	(m_separate ? info.parts : info.single) = recording;
+	return SongAudio::WriteInfo(midiFile, info);
+}
+
+// A pass of a part has been written into its temporary file.
+void SongConverter::endPass()
+{
+	joinSave();
+	AudioCapture& capture = m_host.GetCapture();
+	PassResult& result = m_results.back();
+	if (!m_saveOk)
+	{
+		Logger::writeToLog("Convert to FLAC: " + result.file.getFullPathName() + ": " + m_saveError);
+		failSong("the file could not be written");
+		return;
+	}
+	result.peak = m_savePeak;
+	result.lengthSeconds = capture.GetLengthSeconds(m_startMs);
+	const String partId = SongAudio::GetPartId((SongAudio::Part)result.part);
+	if (result.peak < AudioCapture::SilenceLevel)
+	{
+		// nothing sounded in this part: it gets no file
+		Logger::writeToLog("Convert to FLAC: " + GetCurrentTitle() + ": " + partId + ": silent, no file");
+		result.file.deleteFile();
+		m_results.pop_back();
+	}
+	else
+	{
+		Logger::writeToLog("Convert to FLAC: " + GetCurrentTitle() + ": " + partId + ": " +
+			String(result.lengthSeconds, 1) + " s, peak " + String(result.peak, 3));
+	}
+	capture.Clear();
+	if (m_pass + 1 < (int)m_passes.size())
+	{
+		m_pass++;
+		setState(stPassGap);
+		return;
+	}
+	if (m_results.empty())
+	{
+		failSong("no sound arrived on the audio input");
+		return;
+	}
+	if (SongAudio::GetFingerprint(m_songs[(size_t)m_current].file) != m_fingerprint)
+	{
+		failSong("the MIDI file has changed meanwhile");
+		return;
+	}
+	beginFinalize();
+}
+
+// Every pass of the song is done: the files of the parts are written beside the song, all
+// by the same gain (the loudest of them is normalized).
+void SongConverter::beginFinalize()
+{
+	float peak = 0.0f;
+	for (const PassResult& result : m_results)
+	{
+		peak = jmax(peak, result.peak);
+	}
+	m_commonGain = AudioCapture::NormalizeLevel / peak;
+	m_finalizing = true;
+	m_saveDone = false;
+	m_saveOk = false;
+	const File midiFile = m_songs[(size_t)m_current].file;
+	const std::vector<PassResult> results = m_results;
+	const float gain = m_commonGain;
+	setState(stSaving);
+	m_saveThread = std::thread([this, midiFile, results, gain]()
+		{
+			bool ok = true;
+			for (const PassResult& result : results)
+			{
+				ok = ok && WriteWithGain(result.file, SongAudio::GetPartFile(midiFile, (SongAudio::Part)result.part), gain, m_saveCancel);
+			}
+			m_saveOk = ok;
+			m_saveDone = true;
+		});
+}
+
+void SongConverter::endFinalize()
+{
+	joinSave();
+	m_finalizing = false;
+	const File midiFile = m_songs[(size_t)m_current].file;
+	SongAudio::Recording recording;
+	recording.gain = m_commonGain;
+	for (const PassResult& result : m_results)
+	{
+		recording.parts[result.part] = true;
+		recording.lengthSeconds = jmax(recording.lengthSeconds, result.lengthSeconds);
+	}
+	// the files of the parts the song does not have (any more) do not stay from an earlier recording
+	auto removeFiles = [&](bool all)
+		{
+			for (int part = 0; part < SongAudio::NumParts; part++)
+			{
+				if (all || !recording.parts[part])
+				{
+					SongAudio::GetPartFile(midiFile, (SongAudio::Part)part).deleteFile();
+				}
+			}
+		};
+	if (!m_saveOk)
+	{
+		removeFiles(true);
+		failSong("the file could not be written");
+		return;
+	}
+	removeFiles(false);
+	if (!writeInfo(midiFile, recording))
+	{
+		removeFiles(true);
+		failSong("the info file could not be written");
+		return;
+	}
+	deleteResults();
+	m_report.converted.add(GetCurrentTitle());
+	Logger::writeToLog("Convert to FLAC: " + midiFile.getFullPathName() + ": " + String((int)m_passes.size()) + " passes, " +
+		String(recording.lengthSeconds, 1) + " s, gain " + String(recording.gain, 2));
 	setState(stGap);
 }

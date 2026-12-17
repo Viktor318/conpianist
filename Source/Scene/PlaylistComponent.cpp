@@ -154,6 +154,7 @@ void PlaylistConverterHost::EndSession()
 		return;
 	}
 	session = false;
+	SelectPart(-1); // every part sounds again
 	if (pianoController.GetTranspose() != oldTranspose)
 	{
 		pianoController.SetTranspose(oldTranspose);
@@ -180,6 +181,32 @@ bool PlaylistConverterHost::IsFileLoaded(const File& file)
 {
 	return pianoController.IsLocalPlayback() && pianoController.IsSongLoaded() &&
 		pianoController.GetSongName() == file.getFullPathName();
+}
+
+static PianoController::Part ControllerPart(int part)
+{
+	return part == SongAudio::ptRight ? PianoController::paRight :
+		part == SongAudio::ptLeft ? PianoController::paLeft : PianoController::paBacking;
+}
+
+void PlaylistConverterHost::GetPartsPresent(bool present[SongAudio::NumParts])
+{
+	for (int part = 0; part < SongAudio::NumParts; part++)
+	{
+		present[part] = pianoController.HasPartNotes(ControllerPart(part));
+	}
+}
+
+void PlaylistConverterHost::SelectPart(int selected)
+{
+	for (int part = 0; part < SongAudio::NumParts; part++)
+	{
+		const bool on = selected < 0 || part == selected;
+		if (pianoController.GetPart(ControllerPart(part)) != on)
+		{
+			pianoController.SetPart(ControllerPart(part), on);
+		}
+	}
 }
 
 void PlaylistConverterHost::PrepareSong()
@@ -363,8 +390,7 @@ PlaylistComponent::PlaylistComponent(Playlist& playlist, SongConverter& converte
 	addAndMakeVisible(convertButton);
 
 	separateButton.setButtonText(TRANS("Backing and right/left hand separately"));
-	separateButton.setTooltip(TRANS("The backing, the right and the left hand in a file each, so that they can be switched during playback (not available yet)"));
-	separateButton.setEnabled(false);
+	separateButton.setTooltip(TRANS("The backing, the right and the left hand are recorded in a file each, so that they can be switched during playback: the song is played once for each of them. Without it the whole song is recorded in one file. A song may have both recordings."));
 	addAndMakeVisible(separateButton);
 
 	infoLabel.setFont(Font(13.0f));
@@ -457,6 +483,11 @@ void PlaylistComponent::UpdateButtons()
 	convertButton.setButtonText(converting ? TRANS("Stop converting") : TRANS("Convert to FLAC"));
 	convertButton.setToggleState(converting, dontSendNotification);
 	convertButton.setEnabled(converting || (count > 0 && converterHost.CanBegin()));
+	separateButton.setEnabled(!converting);
+	if (converting)
+	{
+		separateButton.setToggleState(converter.IsSeparate(), dontSendNotification); // (the kind of the run going on)
+	}
 }
 
 void PlaylistComponent::UpdateInfo()
@@ -469,28 +500,42 @@ void PlaylistComponent::UpdateInfo()
 		const int index = converter.GetCurrentIndex();
 		counterLabel.setText((index >= 0 ? String(index + 1) : String("-")) + " / " + String(converter.GetNumSongs()), dontSendNotification);
 		const SongConverter::State state = converter.GetState();
+		// the song, and the part and the pass when the parts are recorded separately
+		String song = converter.GetCurrentTitle();
+		const int part = converter.GetPassPart();
+		if (part >= 0)
+		{
+			const String partName = part == SongAudio::ptRight ? TRANS("right hand") :
+				part == SongAudio::ptLeft ? TRANS("left hand") : TRANS("backing");
+			song << " - " << TRANS("PARTNAME, pass NUMBER of COUNT").replace("PARTNAME", partName)
+				.replace("NUMBER", String(converter.GetPassNumber())).replace("COUNT", String(converter.GetNumPasses()));
+		}
 		String text;
 		if (state == SongConverter::stPlaying)
 		{
 			const int seconds = (int)converter.GetElapsedSeconds();
-			text = TRANS("Recording: SONGNAME - TIME").replace("SONGNAME", converter.GetCurrentTitle())
+			text = TRANS("Recording: SONGNAME - TIME").replace("SONGNAME", song)
 				.replace("TIME", String(seconds / 60) + ":" + String(seconds % 60).paddedLeft('0', 2));
 		}
 		else if (state == SongConverter::stTail)
 		{
-			text = TRANS("Recording: SONGNAME - until the sound fades").replace("SONGNAME", converter.GetCurrentTitle());
+			text = TRANS("Recording: SONGNAME - until the sound fades").replace("SONGNAME", song);
 		}
 		else if (state == SongConverter::stSaving)
 		{
-			text = TRANS("Writing the file: SONGNAME").replace("SONGNAME", converter.GetCurrentTitle());
+			text = TRANS("Writing the file: SONGNAME").replace("SONGNAME", song);
 		}
 		else if (state == SongConverter::stGap && index >= 0)
 		{
 			text = TRANS("Converting: the next song follows");
 		}
+		else if (state == SongConverter::stPassGap)
+		{
+			text = TRANS("Converting: the next part follows");
+		}
 		else if (index >= 0)
 		{
-			text = TRANS("Loading: SONGNAME").replace("SONGNAME", converter.GetCurrentTitle());
+			text = TRANS("Loading: SONGNAME").replace("SONGNAME", song);
 		}
 		else
 		{
@@ -584,7 +629,9 @@ void PlaylistComponent::ConvertClicked()
 	AlertWindow::showAsync(MessageBoxOptions()
 			.withIconType(MessageBoxIconType::WarningIcon)
 			.withTitle(TRANS("Convert to FLAC"))
-			.withMessage(TRANS("The songs of the playlist are played on the piano one after the other, once each, without repeating, and their sound is recorded. It takes as long as the songs last.") + "\n\n" +
+			.withMessage((separateButton.getToggleState() ?
+					TRANS("The songs of the playlist are played on the piano one after the other, without repeating, and their sound is recorded: each song once for each of its parts (right hand, left hand, backing). It takes about three times as long as the songs last.") :
+					TRANS("The songs of the playlist are played on the piano one after the other, once each, without repeating, and their sound is recorded. It takes as long as the songs last.")) + "\n\n" +
 				TRANS("Do not play the piano meanwhile, and keep the microphone and the Aux In silent: everything that sounds gets into the recording.") + "\n\n" +
 				TRANS("Can the conversion begin?"))
 			.withButton(TRANS("OK"), 1)
@@ -614,7 +661,7 @@ void PlaylistComponent::StartConverting()
 		const Playlist::Item& item = playlist.GetItem(i);
 		songs.push_back({item.file, item.title});
 	}
-	converter.Start(songs); // (when it has ended, the main window closes the host and shows the report)
+	converter.Start(songs, separateButton.getToggleState()); // (when it has ended, the main window closes the host and shows the report)
 }
 
 String PlaylistComponent::ReportText(const SongConverter::Report& report)

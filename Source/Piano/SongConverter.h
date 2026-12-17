@@ -38,7 +38,13 @@
 // when the playback is stopped by hand, when another song or player is chosen, or when
 // the audio input stops.
 //
-// Only the whole song in one file is made here for now (not its parts in a file each).
+// There are two kinds of recording (see SongAudio), chosen when the run is started:
+//   - the whole song in one file: the song is played once;
+//   - its parts in a file each: the song is played once for each of its parts (right
+//     hand, left hand, backing) that has notes, with the other parts switched off. The
+//     files of a song get the same gain (the loudest of them is normalized), so that
+//     together they sound as the song does. A part that turns out silent gets no file.
+//     The files are put beside the song only when every pass of the song has succeeded.
 //
 // Used on the message thread only (the file is written on a thread of its own). What it
 // needs of the program is behind Host, so it can be tested without the piano.
@@ -69,6 +75,10 @@ public:
 		// The loaded song is to sound as it is written: its own speed, no transposition,
 		// every part on.
 		virtual void PrepareSong() = 0;
+		// The parts (SongAudio::Part) of the loaded song that have notes.
+		virtual void GetPartsPresent(bool present[SongAudio::NumParts]) = 0;
+		// Only this part is to sound (SongAudio::Part); -1: every part.
+		virtual void SelectPart(int part) = 0;
 		virtual void Play() = 0;
 		virtual void Stop() = 0;
 		virtual bool IsPlaying() = 0;
@@ -98,6 +108,7 @@ public:
 		stPlaying,
 		stTail,      // the song has ended; until the sound fades
 		stSaving,    // the file is written
+		stPassGap,   // before the next pass of the same song
 		stGap        // before the next song
 	};
 
@@ -119,8 +130,15 @@ public:
 	void AddListener(Listener* listener) { m_listeners.add(listener); }
 	void RemoveListener(Listener* listener) { m_listeners.remove(listener); }
 
-	// Starts a run over the songs (in this order). Does nothing while one is running.
-	void Start(const std::vector<Song>& songs);
+	// Starts a run over the songs (in this order); "separate": the parts in a file each.
+	// Does nothing while one is running.
+	void Start(const std::vector<Song>& songs, bool separate);
+	bool IsSeparate() const { return m_separate; }
+	// The pass of the song going on: the part it records (SongAudio::Part; -1: the whole
+	// song), its number (from 1) and the number of passes of the song (0: not known yet).
+	int GetPassPart() const;
+	int GetPassNumber() const { return m_pass + 1; }
+	int GetNumPasses() const { return (int)m_passes.size(); }
 	void Cancel();
 	bool IsRunning() const { return m_state != stIdle; }
 	State GetState() const { return m_state; }
@@ -160,6 +178,22 @@ private:
 	SongAudio::Fingerprint m_fingerprint; // of the MIDI file, taken before it is loaded
 	Report m_report;
 	bool m_session = false;
+	bool m_separate = false;
+	// the passes of the song: the parts to record (-1: the whole song); empty until the song
+	// is loaded the first time
+	std::vector<int> m_passes;
+	int m_pass = -1;
+	// (the parts in a file each) what the passes done have given: a temporary file each
+	struct PassResult
+	{
+		int part = -1;
+		File file;
+		float peak = 0.0f;
+		double lengthSeconds = 0.0;
+	};
+	std::vector<PassResult> m_results;
+	bool m_finalizing = false; // the files of the parts are being written beside the song
+	float m_commonGain = 1.0f;
 
 	// the writing of the file
 	std::thread m_saveThread;
@@ -175,6 +209,12 @@ private:
 	void changed();
 	void next();              // the next song to record, or the end of the run
 	void beginSong(int index);
+	void beginPass();
+	void endPass();
+	void beginFinalize();
+	void endFinalize();
+	void deleteResults();
+	bool writeInfo(const File& midiFile, const SongAudio::Recording& recording);
 	void failSong(const String& reason);
 	void abort(const String& reason);
 	void finish();
