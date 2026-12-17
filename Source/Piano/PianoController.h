@@ -234,6 +234,9 @@ public:
 	// instead of uploading it to the piano's own player (network connection).
 	void SetLocalPlayback(bool enabled);
 	bool IsLocalPlayback() const { return m_localPlayback; }
+	// The own player plays: when the beginning of the song was played (see
+	// LocalSongPlayer::GetSongStartMs); 0: it does not play.
+	double GetLocalSongStartMs() const { return m_localPlayback && m_localPlayer ? m_localPlayer->GetSongStartMs() : 0.0; }
 	void ShutdownLocalPlayer();
 	// On exit: stops the song if the piano plays it (network playback), so it does not go on
 	// after the program is closed. Returns true if the stop message was sent.

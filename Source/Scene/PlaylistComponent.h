@@ -24,6 +24,8 @@
 
 #include "PianoController.h"
 #include "Playlist.h"
+#include "SongConverter.h"
+#include "AudioRecorder.h"
 #include "Settings.h"
 #include "GuiHelper.h"
 
@@ -64,22 +66,83 @@ private:
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistPianoPlayer)
 };
 
+// What the converter of the songs (SongConverter: the "Convert to FLAC" of the Playlist
+// window) needs of the program: the own player on the piano through PianoController and
+// the player of the playlist, and the audio input. The audio input is opened by Open and
+// kept open until Close: Open is called before a run (it tells why a run cannot begin),
+// Close when the run has ended or was not started.
+class PlaylistConverterHost : public SongConverter::Host
+{
+public:
+	PlaylistConverterHost(PianoController& pianoController, PlaylistPianoPlayer& player,
+		std::function<AudioRecorder&()> getAudioRecorder);
+	~PlaylistConverterHost() override;
+
+	// (for the button) the piano can be played by the own player, and nothing is recorded now
+	bool CanBegin();
+	// Opens the audio input. False: a run cannot begin, "reason" tells why (translated).
+	bool Open(String& reason);
+	void Close();
+
+	void BeginSession() override;
+	void EndSession() override;
+	bool IsSessionReady() override;
+	bool IsSessionIntact() override;
+	void LoadFile(const File& file) override { player.LoadFile(file); }
+	bool IsFileLoaded(const File& file) override;
+	int GetLoadCount() override { return player.GetLoadCount(); }
+	void PrepareSong() override;
+	void Play() override { pianoController.Play(); }
+	void Stop() override { pianoController.Stop(); }
+	bool IsPlaying() override { return pianoController.GetPlaying(); }
+	double GetSongStartMs() override { return pianoController.GetLocalSongStartMs(); }
+	int GetMeasure() override { return pianoController.GetPosition().measure; }
+	int GetLastMeasure() override { return pianoController.GetLastMeasure(); }
+	AudioCapture& GetCapture() override { return getAudioRecorder().GetCapture(); }
+	int GetLatencySamples() override { return getAudioRecorder().GetInputLatencySamples(); }
+	String GetPianoModel() override { return pianoController.GetModel(); }
+
+private:
+	PianoController& pianoController;
+	PlaylistPianoPlayer& player;
+	std::function<AudioRecorder&()> getAudioRecorder;
+	bool audioOpen = false;
+	bool session = false;
+	bool ready = false; // the own player was seen chosen in this session
+	// what the run changes, given back when it ends
+	PianoController::PlaybackSource oldSource = PianoController::psPiano;
+	bool oldSourceAutomatic = false;
+	int oldTranspose = 0;
+
+	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistConverterHost)
+};
+
 // The Playlist window: the songs of the playlist (see Playlist), the buttons of the
 // series (Previous, Play / Stop, Next, and the repeat mode) above them, the buttons of the list (Up, Down,
 // Remove, Clear List) below, and an info line at the bottom. The song of the series is
 // shown in orange, as the loaded song in the Song Selector; a song that cannot be loaded
 // now is grey. A double click plays a song at once.
+// Between the list and its buttons: "Convert to FLAC", which records the sound of the
+// songs of the list (see SongConverter; the run belongs to the main window, it goes on
+// while this window is closed), and the choice of recording the parts separately (not
+// there yet: greyed). While it runs the button stops it, the other buttons are greyed,
+// and the info line tells what it is doing.
 class PlaylistComponent : public Component,
 	public Playlist::Listener,
-	public TableListBoxModel
+	public SongConverter::Listener,
+	public TableListBoxModel,
+	private Timer
 {
 public:
-	explicit PlaylistComponent(Playlist& playlist);
+	PlaylistComponent(Playlist& playlist, SongConverter& converter, PlaylistConverterHost& converterHost);
 	~PlaylistComponent() override;
 
 	void paint(Graphics& g) override;
 	void resized() override;
 	void PlaylistChanged() override;
+	void ConverterChanged() override;
+	// What a run of the converter did, as shown when it has ended (translated).
+	static String ReportText(const SongConverter::Report& report);
 
 	// TableListBoxModel
 	int getNumRows() override;
@@ -91,11 +154,11 @@ public:
 	void selectedRowsChanged(int lastRowSelected) override;
 
 	static const int DefaultWidth = 500;
-	static const int DefaultHeight = 450;
+	static const int DefaultHeight = 488;
 	// (the smallest width: the buttons at the bottom fit in a row, with the same gap
 	// before the Close button as between the others)
 	static const int MinimumWidth = 496;
-	static const int MinimumHeight = 450;
+	static const int MinimumHeight = 488;
 
 private:
 	enum Column { colNumber = 1, colTitle, colComposer };
@@ -115,8 +178,13 @@ private:
 	void UpdateButtons();
 	void UpdateInfo();
 	void ClearList();
+	void ConvertClicked();
+	void StartConverting();
+	void timerCallback() override; // (while the converter runs: the time in the info line)
 
 	Playlist& playlist;
+	SongConverter& converter;
+	PlaylistConverterHost& converterHost;
 
 	TextButton previousButton;
 	TextButton playButton;
@@ -129,6 +197,8 @@ private:
 	TextButton removeButton;
 	TextButton clearButton;
 	TextButton closeButton;
+	TextButton convertButton;
+	ToggleButton separateButton; // the parts in a file each (not there yet)
 	Label infoLabel;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistComponent)
@@ -140,7 +210,7 @@ private:
 class PlaylistWindow : public ToolWindow
 {
 public:
-	PlaylistWindow(Settings& settings, Playlist& playlist);
+	PlaylistWindow(Settings& settings, Playlist& playlist, SongConverter& converter, PlaylistConverterHost& converterHost);
 	void moved() override;
 	void resized() override;
 	// Puts the window where it was the last time, with its size; false if that is not known

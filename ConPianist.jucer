@@ -137,6 +137,12 @@
               file="Source/Piano/SoundFontMap.h"/>
         <FILE id="Pl1LsC" name="Playlist.cpp" compile="1" resource="0" file="Source/Piano/Playlist.cpp"/>
         <FILE id="Pl2LsH" name="Playlist.h" compile="0" resource="0" file="Source/Piano/Playlist.h"/>
+        <FILE id="SgAu1C" name="SongAudio.cpp" compile="1" resource="0" file="Source/Piano/SongAudio.cpp"/>
+        <FILE id="SgAu2H" name="SongAudio.h" compile="0" resource="0" file="Source/Piano/SongAudio.h"/>
+        <FILE id="SgCv3C" name="SongConverter.cpp" compile="1" resource="0"
+              file="Source/Piano/SongConverter.cpp"/>
+        <FILE id="SgCv4H" name="SongConverter.h" compile="0" resource="0"
+              file="Source/Piano/SongConverter.h"/>
         <FILE id="Xg1MpC" name="XgMapper.cpp" compile="1" resource="0"
               file="Source/Piano/XgMapper.cpp"/>
         <FILE id="Xg2MpH" name="XgMapper.h" compile="0" resource="0"

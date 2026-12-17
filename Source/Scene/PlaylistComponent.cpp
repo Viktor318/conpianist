@@ -72,6 +72,136 @@ void PlaylistPianoPlayer::PianoStateChanged(PianoController::Aspect aspect, Pian
 }
 
 //==============================================================================
+PlaylistConverterHost::PlaylistConverterHost(PianoController& pianoController, PlaylistPianoPlayer& player,
+	std::function<AudioRecorder&()> getAudioRecorder) :
+	pianoController(pianoController), player(player), getAudioRecorder(std::move(getAudioRecorder))
+{
+}
+
+PlaylistConverterHost::~PlaylistConverterHost()
+{
+	Close();
+}
+
+bool PlaylistConverterHost::CanBegin()
+{
+	return pianoController.IsLocalPlaybackAvailable() &&
+		pianoController.GetRecorder().GetState() == LiveRecorder::stIdle;
+}
+
+bool PlaylistConverterHost::Open(String& reason)
+{
+	if (!pianoController.IsLocalPlaybackAvailable())
+	{
+		reason = TRANS("The piano is not connected over USB: the songs are played by ConPianist's own player on the piano.");
+		return false;
+	}
+	AudioRecorder& audioRecorder = getAudioRecorder();
+	if (pianoController.GetRecorder().GetState() != LiveRecorder::stIdle ||
+		audioRecorder.GetCapture().GetState() != AudioCapture::stIdle)
+	{
+		// (a recording that is not saved yet would be lost)
+		reason = TRANS("The Recording window is recording, or has a sound recording that is not saved yet. Finish it first.");
+		return false;
+	}
+	if (audioRecorder.IsSynthSource())
+	{
+		reason = TRANS("The source of the sound recording is the built-in synthesizer. Choose the audio input of the piano in the MIDI and Audio Settings.");
+		return false;
+	}
+	if (!audioOpen)
+	{
+		audioRecorder.Acquire();
+		audioOpen = true;
+	}
+	if (!audioRecorder.IsOpen())
+	{
+		Close();
+		reason = TRANS("The audio input cannot be opened. Choose the audio input of the piano on the Audio tab of the MIDI and Audio Settings.");
+		return false;
+	}
+	return true;
+}
+
+void PlaylistConverterHost::Close()
+{
+	if (audioOpen)
+	{
+		audioOpen = false;
+		getAudioRecorder().Release();
+	}
+}
+
+void PlaylistConverterHost::BeginSession()
+{
+	session = true;
+	ready = false;
+	oldSource = pianoController.GetPlaybackSource();
+	oldSourceAutomatic = pianoController.IsPlaybackSourceAutomatic();
+	oldTranspose = pianoController.GetTranspose();
+	if (pianoController.GetPlaying())
+	{
+		pianoController.Stop(); // (a playing song would delay the switch of the player)
+	}
+	// chosen by the program: the left panel shows it, the settings keep the choice of the user
+	pianoController.SetPlaybackSource(PianoController::psLocal, true);
+}
+
+void PlaylistConverterHost::EndSession()
+{
+	if (!session)
+	{
+		return;
+	}
+	session = false;
+	if (pianoController.GetTranspose() != oldTranspose)
+	{
+		pianoController.SetTranspose(oldTranspose);
+	}
+	if (pianoController.GetPlaybackSource() == PianoController::psLocal && oldSource != PianoController::psLocal)
+	{
+		// (if the user has chosen another player meanwhile, that one stays)
+		pianoController.SetPlaybackSource(oldSource, oldSourceAutomatic);
+	}
+}
+
+bool PlaylistConverterHost::IsSessionReady()
+{
+	ready = ready || (pianoController.GetPlaybackSource() == PianoController::psLocal && pianoController.IsLocalPlayback());
+	return ready;
+}
+
+bool PlaylistConverterHost::IsSessionIntact()
+{
+	return pianoController.GetPlaybackSource() == PianoController::psLocal && pianoController.IsLocalPlaybackAvailable();
+}
+
+bool PlaylistConverterHost::IsFileLoaded(const File& file)
+{
+	return pianoController.IsLocalPlayback() && pianoController.IsSongLoaded() &&
+		pianoController.GetSongName() == file.getFullPathName();
+}
+
+void PlaylistConverterHost::PrepareSong()
+{
+	if (pianoController.GetTranspose() != 0)
+	{
+		pianoController.SetTranspose(0);
+	}
+	if (pianoController.GetSpeed() != 100)
+	{
+		pianoController.SetSpeed(100);
+	}
+	for (PianoController::Part part : {PianoController::paRight, PianoController::paLeft, PianoController::paBacking})
+	{
+		if (!pianoController.GetPart(part))
+		{
+			pianoController.SetPart(part, true);
+		}
+	}
+}
+
+//==============================================================================
 void PlaylistComponent::RepeatButton::SetMode(Playlist::RepeatMode mode)
 {
 	m_mode = mode;
@@ -129,7 +259,8 @@ void PlaylistComponent::RepeatButton::paintButton(Graphics& g, bool shouldDrawBu
 }
 
 //==============================================================================
-PlaylistComponent::PlaylistComponent(Playlist& playlist) : playlist(playlist)
+PlaylistComponent::PlaylistComponent(Playlist& playlist, SongConverter& converter, PlaylistConverterHost& converterHost) :
+	playlist(playlist), converter(converter), converterHost(converterHost)
 {
 	previousButton.setButtonText(TRANS("Previous"));
 	previousButton.setTooltip(TRANS("Plays the previous song of the playlist"));
@@ -226,6 +357,16 @@ PlaylistComponent::PlaylistComponent(Playlist& playlist) : playlist(playlist)
 		};
 	addAndMakeVisible(closeButton);
 
+	convertButton.getProperties().set("toggle", true); // (orange while the converter runs)
+	convertButton.setTooltip(TRANS("Records the sound of the songs of the playlist: ConPianist's own player plays them on the piano one after the other, and the sound of each is written into a FLAC file beside its MIDI file. The songs that have a recording already are left out. A second click stops it."));
+	convertButton.onClick = [this]() { ConvertClicked(); };
+	addAndMakeVisible(convertButton);
+
+	separateButton.setButtonText(TRANS("Backing and right/left hand separately"));
+	separateButton.setTooltip(TRANS("The backing, the right and the left hand in a file each, so that they can be switched during playback (not available yet)"));
+	separateButton.setEnabled(false);
+	addAndMakeVisible(separateButton);
+
 	infoLabel.setFont(Font(13.0f));
 	infoLabel.setColour(Label::textColourId, GreyTextColour);
 	infoLabel.setJustificationType(Justification::centredLeft);
@@ -233,12 +374,18 @@ PlaylistComponent::PlaylistComponent(Playlist& playlist) : playlist(playlist)
 	addAndMakeVisible(infoLabel);
 
 	playlist.AddListener(this);
+	converter.AddListener(this);
 	setSize(DefaultWidth, DefaultHeight);
 	PlaylistChanged();
+	if (converter.IsRunning())
+	{
+		startTimer(500);
+	}
 }
 
 PlaylistComponent::~PlaylistComponent()
 {
+	converter.RemoveListener(this);
 	playlist.RemoveListener(this);
 }
 
@@ -267,8 +414,14 @@ void PlaylistComponent::resized()
 	// (at the right edge, but never over the Clear List button)
 	closeButton.setBounds(jmax(getWidth() - Margin - 108, clearButton.getRight() + ButtonGap), buttonY, 108, ButtonHeight);
 
+	// above them: the converter
+	const int convertY = buttonY - ButtonGap - ButtonHeight;
+	convertButton.setBounds(Margin, convertY, 176, ButtonHeight);
+	separateButton.setBounds(convertButton.getRight() + ButtonGap, convertY,
+		getWidth() - Margin - (convertButton.getRight() + ButtonGap), ButtonHeight);
+
 	const int tableY = Margin + ButtonHeight + ButtonGap;
-	songTable.setBounds(Margin, tableY, getWidth() - 2 * Margin, buttonY - ButtonGap - tableY);
+	songTable.setBounds(Margin, tableY, getWidth() - 2 * Margin, convertY - ButtonGap - tableY);
 }
 
 void PlaylistComponent::PlaylistChanged()
@@ -288,22 +441,64 @@ void PlaylistComponent::UpdateButtons()
 	const int count = playlist.GetNumItems();
 	const int row = songTable.getSelectedRow();
 	const bool running = playlist.IsRunning();
+	// while the converter runs the list is not played and not changed
+	const bool converting = converter.IsRunning();
 	playButton.setButtonText(running ? TRANS("Stop playing") : TRANS("Play"));
 	playButton.setToggleState(running, dontSendNotification);
-	playButton.setEnabled(running || count > 0);
-	previousButton.setEnabled(count > 0);
-	nextButton.setEnabled(count > 0);
-	upButton.setEnabled(row > 0 && row < count);
-	downButton.setEnabled(row >= 0 && row < count - 1);
-	removeButton.setEnabled(row >= 0 && row < count);
-	clearButton.setEnabled(count > 0);
+	playButton.setEnabled(!converting && (running || count > 0));
+	previousButton.setEnabled(!converting && count > 0);
+	nextButton.setEnabled(!converting && count > 0);
+	repeatButton.setEnabled(!converting);
+	upButton.setEnabled(!converting && row > 0 && row < count);
+	downButton.setEnabled(!converting && row >= 0 && row < count - 1);
+	removeButton.setEnabled(!converting && row >= 0 && row < count);
+	clearButton.setEnabled(!converting && count > 0);
 	repeatButton.SetMode(playlist.GetRepeat());
+	convertButton.setButtonText(converting ? TRANS("Stop converting") : TRANS("Convert to FLAC"));
+	convertButton.setToggleState(converting, dontSendNotification);
+	convertButton.setEnabled(converting || (count > 0 && converterHost.CanBegin()));
 }
 
 void PlaylistComponent::UpdateInfo()
 {
 	const int count = playlist.GetNumItems();
 	const int current = playlist.GetCurrent();
+	if (converter.IsRunning())
+	{
+		// the song of the converter and what is done with it
+		const int index = converter.GetCurrentIndex();
+		counterLabel.setText((index >= 0 ? String(index + 1) : String("-")) + " / " + String(converter.GetNumSongs()), dontSendNotification);
+		const SongConverter::State state = converter.GetState();
+		String text;
+		if (state == SongConverter::stPlaying)
+		{
+			const int seconds = (int)converter.GetElapsedSeconds();
+			text = TRANS("Recording: SONGNAME - TIME").replace("SONGNAME", converter.GetCurrentTitle())
+				.replace("TIME", String(seconds / 60) + ":" + String(seconds % 60).paddedLeft('0', 2));
+		}
+		else if (state == SongConverter::stTail)
+		{
+			text = TRANS("Recording: SONGNAME - until the sound fades").replace("SONGNAME", converter.GetCurrentTitle());
+		}
+		else if (state == SongConverter::stSaving)
+		{
+			text = TRANS("Writing the file: SONGNAME").replace("SONGNAME", converter.GetCurrentTitle());
+		}
+		else if (state == SongConverter::stGap && index >= 0)
+		{
+			text = TRANS("Converting: the next song follows");
+		}
+		else if (index >= 0)
+		{
+			text = TRANS("Loading: SONGNAME").replace("SONGNAME", converter.GetCurrentTitle());
+		}
+		else
+		{
+			text = TRANS("Converting: choosing ConPianist's own player on the piano");
+		}
+		infoLabel.setText(text, dontSendNotification);
+		return;
+	}
 	counterLabel.setText((current >= 0 ? String(current + 1) : String("-")) + " / " + String(count), dontSendNotification);
 
 	String text;
@@ -338,6 +533,137 @@ void PlaylistComponent::ClearList()
 				playlist.Clear();
 			}
 		});
+}
+
+void PlaylistComponent::ConverterChanged()
+{
+	if (converter.IsRunning())
+	{
+		startTimer(500);
+		// the song being recorded is shown selected (the list given to the converter is the
+		// playlist as it was when the run began; it cannot be changed meanwhile)
+		const int index = converter.GetCurrentIndex();
+		if (index >= 0 && index < playlist.GetNumItems() && index != songTable.getSelectedRow())
+		{
+			songTable.selectRow(index);
+		}
+	}
+	else
+	{
+		stopTimer();
+	}
+	UpdateButtons();
+	UpdateInfo();
+}
+
+void PlaylistComponent::timerCallback()
+{
+	UpdateInfo();
+}
+
+void PlaylistComponent::ConvertClicked()
+{
+	if (converter.IsRunning())
+	{
+		converter.Cancel();
+		return;
+	}
+	String reason;
+	if (!converterHost.Open(reason))
+	{
+		AlertWindow::showAsync(MessageBoxOptions()
+				.withIconType(MessageBoxIconType::WarningIcon)
+				.withTitle(TRANS("Convert to FLAC"))
+				.withMessage(reason)
+				.withButton(TRANS("OK"), 1)
+				.withAssociatedComponent(this),
+			nullptr);
+		return;
+	}
+	// the warning: nothing else may sound while the songs are recorded
+	AlertWindow::showAsync(MessageBoxOptions()
+			.withIconType(MessageBoxIconType::WarningIcon)
+			.withTitle(TRANS("Convert to FLAC"))
+			.withMessage(TRANS("The songs of the playlist are played on the piano one after the other, once each, without repeating, and their sound is recorded. It takes as long as the songs last.") + "\n\n" +
+				TRANS("Do not play the piano meanwhile, and keep the microphone and the Aux In silent: everything that sounds gets into the recording.") + "\n\n" +
+				TRANS("Can the conversion begin?"))
+			.withButton(TRANS("OK"), 1)
+			.withButton(TRANS("Cancel"), 0)
+			.withAssociatedComponent(this),
+		[this, self = Component::SafePointer<Component>(this), host = &converterHost](int button)
+		{
+			if (self == nullptr || button != 1)
+			{
+				host->Close(); // (the host belongs to the main window: it is there if the window is not)
+				return;
+			}
+			StartConverting();
+		});
+}
+
+void PlaylistComponent::StartConverting()
+{
+	if (converter.IsRunning())
+	{
+		return;
+	}
+	playlist.Stop(); // (the series of the playlist does not run meanwhile)
+	std::vector<SongConverter::Song> songs;
+	for (int i = 0; i < playlist.GetNumItems(); i++)
+	{
+		const Playlist::Item& item = playlist.GetItem(i);
+		songs.push_back({item.file, item.title});
+	}
+	converter.Start(songs); // (when it has ended, the main window closes the host and shows the report)
+}
+
+String PlaylistComponent::ReportText(const SongConverter::Report& report)
+{
+	StringArray lines;
+	if (report.cancelled)
+	{
+		lines.add(TRANS("The conversion was stopped."));
+	}
+	else if (report.aborted.isNotEmpty())
+	{
+		lines.add(TRANS("The conversion has ended before the end of the list: REASON.").replace("REASON", TRANS(report.aborted)));
+	}
+	else
+	{
+		lines.add(TRANS("The conversion has finished."));
+	}
+	lines.add(String());
+	lines.add(TRANS("Recorded: COUNT").replace("COUNT", String(report.converted.size())));
+	if (!report.skippedExisting.isEmpty())
+	{
+		lines.add(TRANS("Left out, recorded already: COUNT").replace("COUNT", String(report.skippedExisting.size())));
+	}
+	// (the names of the songs: the first few)
+	auto names = [](const StringArray& titles)
+		{
+			StringArray shown = titles;
+			const int MaxShown = 8;
+			if (shown.size() > MaxShown)
+			{
+				shown.removeRange(MaxShown, shown.size() - MaxShown);
+				shown.add("...");
+			}
+			return shown.joinIntoString(", ");
+		};
+	if (!report.skippedNoFile.isEmpty())
+	{
+		lines.add(TRANS("Left out, no MIDI file: COUNT").replace("COUNT", String(report.skippedNoFile.size())) +
+			" (" + names(report.skippedNoFile) + ")");
+	}
+	if (!report.failed.isEmpty())
+	{
+		lines.add(TRANS("Not recorded: COUNT").replace("COUNT", String(report.failed.size())));
+		for (int i = 0; i < jmin(8, report.failed.size()); i++)
+		{
+			lines.add("  " + report.failed[i] + ": " + TRANS(report.failedReasons[i]));
+		}
+	}
+	return lines.joinIntoString("\n");
 }
 
 int PlaylistComponent::getNumRows()
@@ -388,7 +714,7 @@ void PlaylistComponent::paintCell(Graphics& g, int rowNumber, int columnId, int 
 
 void PlaylistComponent::cellDoubleClicked(int rowNumber, int, const MouseEvent&)
 {
-	if (playlist.IsAvailable(rowNumber))
+	if (!converter.IsRunning() && playlist.IsAvailable(rowNumber))
 	{
 		playlist.PlayFrom(rowNumber);
 	}
@@ -396,7 +722,7 @@ void PlaylistComponent::cellDoubleClicked(int rowNumber, int, const MouseEvent&)
 
 void PlaylistComponent::returnKeyPressed(int lastRowSelected)
 {
-	if (playlist.IsAvailable(lastRowSelected))
+	if (!converter.IsRunning() && playlist.IsAvailable(lastRowSelected))
 	{
 		playlist.PlayFrom(lastRowSelected);
 	}
@@ -404,7 +730,7 @@ void PlaylistComponent::returnKeyPressed(int lastRowSelected)
 
 void PlaylistComponent::deleteKeyPressed(int lastRowSelected)
 {
-	if (lastRowSelected >= 0 && lastRowSelected < playlist.GetNumItems())
+	if (!converter.IsRunning() && lastRowSelected >= 0 && lastRowSelected < playlist.GetNumItems())
 	{
 		playlist.Remove(lastRowSelected);
 		// (the song that came into its place is selected: several can be removed in a row)
@@ -418,11 +744,11 @@ void PlaylistComponent::selectedRowsChanged(int)
 }
 
 //==============================================================================
-PlaylistWindow::PlaylistWindow(Settings& settings, Playlist& playlist) :
+PlaylistWindow::PlaylistWindow(Settings& settings, Playlist& playlist, SongConverter& converter, PlaylistConverterHost& converterHost) :
 	ToolWindow(TRANS("Playlist"), Colour(0xff323e44)),
 	settings(settings)
 {
-	setContentOwned(new PlaylistComponent(playlist), true);
+	setContentOwned(new PlaylistComponent(playlist, converter, converterHost), true);
 	setResizable(true, !isUsingNativeTitleBar());
 	// (the limits are those of the window with its frame and title bar, which the system
 	// draws: with the allowance the content is not smaller than its minimum size)

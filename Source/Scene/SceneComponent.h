@@ -196,6 +196,10 @@ private:
     std::unique_ptr<PlaylistPianoPlayer> playlistPlayer;
     std::unique_ptr<Playlist> playlist;
     std::unique_ptr<PlaylistWindow> playlistWindow;
+    // The converter of the songs (the "Convert to FLAC" of the Playlist window) belongs to
+    // the main window too: its run goes on while the Playlist window is closed.
+    std::unique_ptr<PlaylistConverterHost> converterHost;
+    std::unique_ptr<SongConverter> songConverter;
     std::unique_ptr<MidiAudioSettingsWindow> audioInputWindow; // MIDI and Audio Settings window, likewise
     // top bar buttons created in code, from left to right; then come the Balance button
     // (created by the Projucer) and the Piano Room button

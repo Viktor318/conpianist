@@ -698,6 +698,22 @@ SceneComponent::SceneComponent (Settings& settings)
 		settings.GetLastStateFile().getSiblingFile("Playlist.xml"));
 	playlist->Load();
 	playlistPlayer->onChanged = [this]() { if (playlist) playlist->Refresh(); };
+	// the converter of the songs: its report is shown here when a run has ended (the
+	// Playlist window may be closed by then)
+	converterHost = std::make_unique<PlaylistConverterHost>(pianoController, *playlistPlayer,
+		[this]() -> AudioRecorder& { return getAudioRecorder(); });
+	songConverter = std::make_unique<SongConverter>(*converterHost);
+	songConverter->onFinished = [this](const SongConverter::Report& report)
+		{
+			converterHost->Close();
+			AlertWindow::showAsync(MessageBoxOptions()
+					.withIconType(MessageBoxIconType::InfoIcon)
+					.withTitle(TRANS("Convert to FLAC"))
+					.withMessage(PlaylistComponent::ReportText(report))
+					.withButton(TRANS("OK"), 1)
+					.withAssociatedComponent(this),
+				nullptr);
+		};
 	playlistButton.reset(new TopBarButton("Playlist Button", TopBarButton::iconPlaylist));
 	addAndMakeVisible(playlistButton.get());
 	playlistButton->setTooltip(TRANS("Playlist (L)"));
@@ -858,6 +874,13 @@ SceneComponent::~SceneComponent()
     pianoRoomWindow = nullptr;
     songSelectorWindow = nullptr;
     playlistWindow = nullptr;
+    if (songConverter)
+    {
+        songConverter->onFinished = nullptr; // (no report while the window is destroyed)
+        songConverter->Cancel();
+    }
+    songConverter = nullptr;  // (after the Playlist window, before its host)
+    converterHost = nullptr;  // (before the player of the playlist and the audio devices)
     playlist = nullptr;       // (after its window, before its player)
     playlistPlayer = nullptr;
     audioInputWindow = nullptr;
@@ -2855,7 +2878,7 @@ void SceneComponent::showPlaylist()
 {
 	if (!playlistWindow)
 	{
-		playlistWindow = std::make_unique<PlaylistWindow>(settings, *playlist);
+		playlistWindow = std::make_unique<PlaylistWindow>(settings, *playlist, *songConverter, *converterHost);
 		addShortcutKeys(*playlistWindow);
 		if (!playlistWindow->RestoreBounds())
 		{

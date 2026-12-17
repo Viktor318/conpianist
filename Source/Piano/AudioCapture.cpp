@@ -472,6 +472,14 @@ bool AudioCapture::Save(const File& file, double startMs, const SaveOptions& opt
 		{
 			gain = NormalizeLevel / peak;
 		}
+		if (options.peak != nullptr)
+		{
+			*options.peak = peak;
+		}
+		if (options.gain != nullptr)
+		{
+			*options.gain = gain;
+		}
 	}
 	setStage(options.format == fmtWav ? (options.normalize ? stageNormalizing : stageWriting) : stageConverting);
 

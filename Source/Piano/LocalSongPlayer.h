@@ -165,6 +165,11 @@ public:
 	int GetSetupController(int channel, int controller) const;
 	int GetSetupProgram(int channel) const;
 
+	// While it plays: the time (Time::getMillisecondCounterHiRes) at which the beginning of
+	// the song was, or would have been, played at the speed of now; 0: it does not play.
+	// (For a recording of the sound that is to begin where the song begins.)
+	double GetSongStartMs() const;
+
 	// MIDI channels (1..16) that contain notes
 	std::vector<int> GetUsedChannels() const;
 

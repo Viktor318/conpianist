@@ -610,6 +610,12 @@ void LocalSongPlayer::Stop()
 	Notify(positionChanged, playingChanged);
 }
 
+double LocalSongPlayer::GetSongStartMs() const
+{
+	const ScopedLock lock(m_lock);
+	return m_playing ? m_startMs - m_startSongSeconds * 1000.0 / m_tempoFactor : 0.0;
+}
+
 bool LocalSongPlayer::IsPlaying() const
 {
 	const ScopedLock lock(m_lock);
