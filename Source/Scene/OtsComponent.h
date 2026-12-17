@@ -140,6 +140,8 @@ private:
 		PartSlider panSlider;
 		Label reverbLabel;
 		PartSlider reverbSlider;
+		Label chorusLabel; // in the row of the reverb, both sliders the same length
+		PartSlider chorusSlider;
 	};
 	// in the order of the window: Left, Main, Layer
 	PartControls parts[OneTouchSettings::NumParts];

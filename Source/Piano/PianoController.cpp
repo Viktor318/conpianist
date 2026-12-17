@@ -43,6 +43,12 @@ PianoController::PianoController()
 		m_channels[ch].active = m_channels[ch].enabled;
 	}
 	ClearConvertedVoices();
+	for (int i = 0; i < NumKeyboardParts; i++)
+	{
+		m_keyboardChorus[i] = -1;
+		m_keyboardVoiceChorus[i] = -1;
+		m_chorusSetSinceVoice[i] = false;
+	}
 	for (int i = 0; i < 16; i++)
 	{
 		m_liveOriginalVoice[i] = -1;
@@ -416,6 +422,12 @@ void PianoController::Disconnect()
 	styleChanged = m_styleSection.exchange(ssNone) != ssNone || styleChanged;
 	styleChanged = m_styleNextSection.exchange(ssNone) != ssNone || styleChanged;
 	m_forgetLastMessage = true; // the first message after connecting again is not a repeat
+	for (int i = 0; i < NumKeyboardParts; i++)
+	{
+		m_keyboardChorus[i] = -1; // not known until the piano is asked again
+		m_keyboardVoiceChorus[i] = -1;
+		m_chorusSetSinceVoice[i] = false;
+	}
 	if (m_connected)
 	{
 		m_connected = false;
@@ -891,12 +903,185 @@ MidiMessage PianoController::KeyboardPartChorusMessage(Channel ch, int chorus)
 
 bool PianoController::SetKeyboardPartChorus(Channel ch, int chorus)
 {
-	const bool keyboardPart = ch == chMain || ch == chLayer || ch == chLeft;
-	if (!keyboardPart || !sendToPianoKeyboard || !IsLivePianoKeyboardAvailable())
+	const int index = KeyboardPartIndex(ch);
+	if (index < 0 || !sendToPianoKeyboard || !IsLivePianoKeyboardAvailable())
 	{
 		return false;
 	}
 	sendToPianoKeyboard(KeyboardPartChorusMessage(ch, chorus));
+	m_keyboardChorus[index] = jlimit((int)MinChorus, (int)MaxChorus, chorus);
+	m_chorusSetSinceVoice[index] = true;
+	NotifyChanged(apChorus, ch);
+	return true;
+}
+
+int PianoController::KeyboardPartIndex(Channel ch)
+{
+	return ch == chMain ? 0 : ch == chLayer ? 1 : ch == chLeft ? 2 : -1;
+}
+
+int PianoController::KeyboardPartNumber(int index)
+{
+	return index + 1; // Main 1, Layer 2, Left 3 (see KeyboardPartChorusMessage)
+}
+
+PianoController::Channel PianoController::KeyboardPartChannel(int index)
+{
+	return index == 0 ? chMain : index == 1 ? chLayer : chLeft;
+}
+
+int PianoController::GetChorus(Channel ch) const
+{
+	const int index = KeyboardPartIndex(ch);
+	return index >= 0 ? m_keyboardChorus[index].load() : -1;
+}
+
+int PianoController::GetVoiceChorus(Channel ch) const
+{
+	const int index = KeyboardPartIndex(ch);
+	return index >= 0 ? m_keyboardVoiceChorus[index].load() : -1;
+}
+
+void PianoController::ResetChorus(Channel ch)
+{
+	const int chorus = GetVoiceChorus(ch);
+	if (chorus >= 0)
+	{
+		SetKeyboardPartChorus(ch, chorus);
+	}
+}
+
+bool PianoController::IsChorusReadable() const
+{
+	return m_connected && m_usbConnection && sendToPianoKeyboard && IsLivePianoKeyboardAvailable();
+}
+
+bool PianoController::IsChorusAvailable(Channel ch) const
+{
+	return KeyboardPartIndex(ch) >= 0 && IsChorusReadable();
+}
+
+MidiMessage PianoController::PartDumpRequest(int part)
+{
+	const uint8 data[] = {0x43, 0x20, 0x4C, 0x08, (uint8)(part & 0x7F), 0x00};
+	return MidiMessage::createSysExMessage(data, (int)sizeof(data));
+}
+
+bool PianoController::ParsePartDump(const MidiMessage& message, int& part, int& chorus)
+{
+	if (!message.isSysEx())
+	{
+		return false;
+	}
+	// 43 0n 4C, byte count (two bytes), address 08 nn 00, the values, checksum
+	const uint8* data = message.getSysExData();
+	const int size = message.getSysExDataSize();
+	const int ChorusAddress = 0x12;
+	if (size < 9 || data[0] != 0x43 || (data[1] & 0xF0) != 0x00 || data[2] != 0x4C ||
+		data[5] != 0x08 || data[7] != 0x00)
+	{
+		return false;
+	}
+	const int count = (data[3] << 7) | data[4];
+	if (size != 9 + count || count <= ChorusAddress)
+	{
+		return false;
+	}
+	int sum = 0;
+	for (int i = 3; i < size; i++)
+	{
+		sum += data[i];
+	}
+	if (sum % 128 != 0)
+	{
+		return false;
+	}
+	part = data[6];
+	chorus = data[8 + ChorusAddress];
+	return true;
+}
+
+void PianoController::RequestKeyboardChorus(int bits, int delayMs)
+{
+	std::weak_ptr<bool> alive = m_alive;
+	MessageManager::callAsync([this, alive, bits, delayMs]()
+		{
+			Timer::callAfterDelay(delayMs, [this, alive, bits]()
+				{
+					if (alive.lock())
+					{
+						m_chorusToAsk.fetch_or(bits);
+						AskNextKeyboardChorus();
+					}
+				});
+		});
+}
+
+void PianoController::AskNextKeyboardChorus()
+{
+	if (m_chorusAsking.load() >= 0)
+	{
+		return; // the next one is asked when the answer has come (or has not, in time)
+	}
+	if (!IsChorusReadable())
+	{
+		m_chorusToAsk = 0;
+		return;
+	}
+	const int bits = m_chorusToAsk.load();
+	for (int index = 0; index < NumKeyboardParts; index++)
+	{
+		if (bits & (1 << index))
+		{
+			m_chorusToAsk.fetch_and(~(1 << index));
+			m_chorusAsking = index;
+			const int serial = ++m_chorusAskSerial;
+			sendToPianoKeyboard(PartDumpRequest(KeyboardPartNumber(index)));
+			std::weak_ptr<bool> alive = m_alive;
+			Timer::callAfterDelay(ChorusAnswerMs, [this, alive, serial, index]()
+				{
+					if (alive.lock() && m_chorusAskSerial == serial)
+					{
+						int expected = index;
+						if (m_chorusAsking.compare_exchange_strong(expected, -1))
+						{
+							AskNextKeyboardChorus(); // no answer: the value stays as it was
+						}
+					}
+				});
+			return;
+		}
+	}
+}
+
+bool PianoController::TakeKeyboardChorusAnswer(const MidiMessage& message)
+{
+	int part = 0;
+	int chorus = 0;
+	const int index = m_chorusAsking.load();
+	if (index < 0 || !ParsePartDump(message, part, chorus) || part != KeyboardPartNumber(index))
+	{
+		return false;
+	}
+	int expected = index;
+	if (!m_chorusAsking.compare_exchange_strong(expected, -1))
+	{
+		return false; // its time was just over
+	}
+	m_keyboardChorus[index] = chorus;
+	if (!m_chorusSetSinceVoice[index])
+	{
+		m_keyboardVoiceChorus[index] = chorus;
+	}
+	std::weak_ptr<bool> alive = m_alive;
+	MessageManager::callAsync([this, alive, index]()
+		{
+			if (alive.lock())
+			{
+				NotifyChanged(apChorus, KeyboardPartChannel(index));
+				AskNextKeyboardChorus();
+			}
+		});
 	return true;
 }
 
@@ -1408,6 +1593,13 @@ SysExSongDownloader::Result PianoController::DownloadPianoSong(MemoryBlock& data
 
 void PianoController::IncomingMidiMessage(const MidiMessage& message)
 {
+	// the answer to a question of the program (the chorus of a keyboard part): not a message
+	// of the piano's playing, it is not recorded
+	if (message.isSysEx() && TakeKeyboardChorusAnswer(message))
+	{
+		return;
+	}
+
 	if (message.isNoteOnOrOff())
 	{
 		NotifyNoteMessage(message);
@@ -2072,6 +2264,17 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 	{
 		SetVoiceOf(ch, pm->GetStrValue());
 		NotifyChanged(apVoice, ch);
+		// The piano sets the chorus of the part to the one the voice comes with: it is
+		// asked. Twice: soon (before an OTS being recalled sends its own chorus, so the
+		// chorus of the voice becomes known), and when the piano has surely finished.
+		const int index = KeyboardPartIndex(ch);
+		if (index >= 0)
+		{
+			m_chorusSetSinceVoice[index] = false;
+			m_keyboardVoiceChorus[index] = -1;
+			RequestKeyboardChorus(1 << index, 150);
+			RequestKeyboardChorus(1 << index, 900);
+		}
 	}
 	else if (property == Property::PianoModel)
 	{
@@ -2090,6 +2293,8 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		{
 			m_connected = true;
 			NotifyChanged(apConnection);
+			// after the piano has reported its voices
+			RequestKeyboardChorus((1 << NumKeyboardParts) - 1, 1500);
 
 			// The song may have been loaded while the piano was switched off; its voices and
 			// settings are sent only at loading, so it is loaded again. Asked on the message
@@ -2604,6 +2809,10 @@ void PianoController::SetLivePianoKeyboard(bool enabled, bool available)
 		ApplyLiveChannels(IsLivePlayOnPianoKeyboard() ? LiveKeyboardBit : m_liveMixerChannels);
 	}
 	NotifyChanged(apPlaybackSource); // the UI shows where Live Play sounds
+	if (available)
+	{
+		RequestKeyboardChorus((1 << NumKeyboardParts) - 1, 300); // the second port has been opened
+	}
 }
 
 // Sends a Live Play message: on a Mixer channel (1..16) like the song, or on the piano's

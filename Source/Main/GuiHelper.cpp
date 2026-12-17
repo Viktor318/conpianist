@@ -249,6 +249,25 @@ ToolWindow::ToolWindow(const String& title, Colour background) :
 	}
 }
 
+int ToolWindow::FitContentHeight(int wanted, int minimum)
+{
+	int available = wanted;
+	if (Embedded())
+	{
+		if (m_host != nullptr && m_host->getHeight() > 0)
+		{
+			available = m_host->getHeight() - EmbeddedTitleBarHeight;
+		}
+	}
+	else if (const Displays::Display* display = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+	{
+		// the sizes of the windows are in the units of the zoom of the user interface
+		const float scale = jmax(0.1f, Desktop::getInstance().getGlobalScaleFactor());
+		available = roundToInt((float)display->userBounds.getHeight() / scale) - 48; // (the title bar and the frame)
+	}
+	return jlimit(minimum, jmax(minimum, wanted), available);
+}
+
 bool ToolWindow::HasTouchTitleBar(Component& window)
 {
 	return Embedded() && (dynamic_cast<ToolWindow*>(&window) != nullptr ||

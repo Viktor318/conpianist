@@ -71,6 +71,18 @@ BalanceComponent::BalanceComponent (Settings& settings, PianoController& pianoCo
 
 
     //[Constructor] You can add your own custom stuff here..
+	// The Chorus row: the keyboard parts have a chorus knob, in the other strips the row is
+	// empty. The window is higher by the row, so the Volume sliders stay as long as they
+	// were; where it would not fit (a low screen, the iPad), they are shorter.
+	for (ChannelComponent* strip : { styleChannel.get(), songChannel.get(), micChannel.get(), auxInChannel.get() })
+	{
+		strip->setChorusRow(ChannelComponent::crSpace);
+	}
+	for (ChannelComponent* strip : { leftChannel.get(), mainChannel.get(), layerChannel.get() })
+	{
+		strip->setChorusRow(ChannelComponent::crKnob);
+	}
+	setSize(getWidth(), ToolWindow::FitContentHeight(getHeight() + ChannelComponent::ChorusRowHeight, getHeight()));
 	effectComboBox->clear();
 	for (ReverbEffect& re : Presets::ReverbEffects())
 	{

@@ -295,6 +295,7 @@ void ChannelComponent::resized()
 		volumeSlider->setBounds(volumeSlider->getX(), volumeSlider->getY() - delta,
 			volumeSlider->getWidth(), volumeSlider->getHeight() + delta);
 	}
+    layoutChorusRow();
     //[/UserResized]
 }
 
@@ -417,6 +418,26 @@ void ChannelComponent::updateChannelState(PianoController::Aspect aspect)
 	reverbSlider->setValue(pianoController.GetReverb(channel), NotificationType::dontSendNotification);
 	volumeSlider->setValue(pianoController.GetVolume(channel), NotificationType::dontSendNotification);
 
+	if (chorusLabel != nullptr)
+	{
+		chorusLabel->setEnabled(pianoController.IsReady());
+	}
+	if (chorusSlider != nullptr)
+	{
+		// the chorus can be set while the piano can be asked for it (over USB), and it is known
+		const int chorus = pianoController.GetChorus(channel);
+		const bool available = pianoController.IsChorusAvailable(channel);
+		chorusSlider->setEnabled(enabled && active && available && chorus >= 0);
+		if (!chorusSlider->isMouseButtonDown(true))
+		{
+			chorusSlider->setValue(jmax(0, chorus), NotificationType::dontSendNotification);
+		}
+		chorusSlider->setTooltip(available ?
+			GuiHelper::TouchText(TRANS("The chorus of the part (double click: the value of the voice)"),
+				TRANS("The chorus of the part (double touch: the value of the voice)")) :
+			TRANS("The chorus can be set while the piano is connected over USB"));
+	}
+
 	menuButton->setEnabled(enabled || (unused && ready));
 	menuButton2->setEnabled(enabled || (unused && ready));
 	keyboardButton->setEnabled(enabled);
@@ -438,6 +459,68 @@ void ChannelComponent::updateChannelState(PianoController::Aspect aspect)
 		(pianoController.GetPartChannel(PianoController::paRight) == channel ||
 		pianoController.GetPartChannel(PianoController::paLeft) == channel));
 	partLabel->setEnabled(enabled && active);
+}
+
+void ChannelComponent::setChorusRow(ChorusRow row)
+{
+	chorusRow = row;
+	chorusLabel = nullptr;
+	chorusSlider = nullptr;
+	if (row != crNone && reverbLabel->isVisible()) // (the strip that shows the names of the rows)
+	{
+		chorusLabel.reset(new Label("Chorus Label", TRANS("Chorus")));
+		addAndMakeVisible(chorusLabel.get());
+		chorusLabel->setFont(reverbLabel->getFont());
+		chorusLabel->setJustificationType(Justification::centredLeft);
+		chorusLabel->setEditable(false, false, false);
+	}
+	if (row == crKnob)
+	{
+		// as the Reverb knob
+		chorusSlider.reset(new Slider("Chorus Slider"));
+		addAndMakeVisible(chorusSlider.get());
+		chorusSlider->setRange(PianoController::MinChorus, PianoController::MaxChorus, 1);
+		chorusSlider->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+		chorusSlider->setTextBoxStyle(Slider::TextBoxAbove, false, 50, 20);
+		chorusSlider->setColour(Slider::textBoxOutlineColourId, Colour(0x80939d9f));
+		chorusSlider->setViewportIgnoreDragFlag(true);
+		chorusSlider->setScrollWheelEnabled(reverbSlider->isScrollWheelEnabled());
+		chorusSlider->addMouseListener(this, false);
+		chorusSlider->onValueChange = [this]()
+			{
+				const int chorus = roundToInt(chorusSlider->getValue());
+				if (chorus != pianoController.GetChorus(channel))
+				{
+					pianoController.SetKeyboardPartChorus(channel, chorus);
+				}
+			};
+	}
+	resized();
+	updateChannelState(PianoController::apChorus);
+}
+
+// The Chorus row takes the place of the Volume, which moves down (see setChorusRow).
+void ChannelComponent::layoutChorusRow()
+{
+	if (chorusRow == crNone)
+	{
+		return;
+	}
+	const int delta = shrinkMenu ? 20 : 0;
+	if (chorusLabel != nullptr)
+	{
+		chorusLabel->setBounds(5, 304 - delta, 65, 24);
+	}
+	if (chorusSlider != nullptr)
+	{
+		chorusSlider->setBounds(0, 336 - delta, 70, 76);
+	}
+	volumeLabel->setTopLeftPosition(volumeLabel->getX(), 304 - delta + ChorusRowHeight);
+	if (activityMeter != nullptr)
+	{
+		activityMeter->setTopLeftPosition(activityMeter->getX(), 315 + ChorusRowHeight);
+	}
+	volumeSlider->setBounds(0, 336 - delta + ChorusRowHeight, 70, jmax(40, getHeight() - 342 + delta - ChorusRowHeight));
 }
 
 void ChannelComponent::applySettings()
@@ -540,6 +623,10 @@ void ChannelComponent::mouseDoubleClick(const MouseEvent& event)
 	else if (event.eventComponent == reverbSlider.get())
 	{
 		pianoController.ResetReverb(channel);
+	}
+	else if (chorusSlider != nullptr && event.eventComponent == chorusSlider.get())
+	{
+		pianoController.ResetChorus(channel);
 	}
 	else if (event.eventComponent == volumeSlider.get())
 	{

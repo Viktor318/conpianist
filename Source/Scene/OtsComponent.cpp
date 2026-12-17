@@ -478,7 +478,8 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 					this->pianoController.SetPan(ch, pan);
 				}
 			});
-		initLabel(part.reverbLabel, TRANS("Reverb"));
+		// the reverb and the chorus share a row: short names ("Rev.", "Cho.")
+		initLabel(part.reverbLabel, TRANS("Rev."));
 		initSlider(part.reverbSlider, PianoController::MinReverb, PianoController::MaxReverb, OneTouchSettings::Value::reverb,
 			GuiHelper::TouchText(TRANS("The reverb of the part (double click: the value of the active OTS)"),
 				TRANS("The reverb of the part (double touch: the value of the active OTS)")), [this, ch](int reverb)
@@ -486,6 +487,16 @@ OtsComponent::OtsComponent(Settings& settings, PianoController& pianoController,
 				if (reverb != this->pianoController.GetReverb(ch))
 				{
 					this->pianoController.SetReverb(ch, reverb);
+				}
+			});
+		// the chorus: set on the second MIDI port of the piano (see PianoController::GetChorus)
+		initLabel(part.chorusLabel, TRANS("Cho."));
+		initSlider(part.chorusSlider, PianoController::MinChorus, PianoController::MaxChorus, OneTouchSettings::Value::chorus,
+			String(), [this, ch](int chorus)
+			{
+				if (chorus != this->pianoController.GetChorus(ch))
+				{
+					this->pianoController.SetKeyboardPartChorus(ch, chorus);
 				}
 			});
 	}
@@ -574,8 +585,15 @@ void OtsComponent::resized()
 		part.octaveUpButton.setBounds(octaveUpX, y + 60, octaveButtonWidth, 28);
 		part.panLabel.setBounds(panLabelX, y + 62, panLabelWidth, 24);
 		part.panSlider.setBounds(panLabelX + panLabelWidth + Gap, y + 62, right - (panLabelX + panLabelWidth + Gap), 24);
-		part.reverbLabel.setBounds(Margin, y + 92, LabelWidth, 24);
-		part.reverbSlider.setBounds(voiceX, y + 92, right - voiceX, 24);
+		// Rev. slider | Cho. slider: the two sliders are the same length (sketch of 17 Dec 2026)
+		const int chorusLabelWidth = 34;
+		const int rowSpace = 8; // between the reverb slider and the name of the chorus
+		const int sliderWidth = (right - rowX - rowSpace - chorusLabelWidth - Gap) / 2;
+		const int chorusSliderX = right - sliderWidth;
+		part.reverbLabel.setBounds(Margin, y + 92, shortLabelWidth, 24);
+		part.reverbSlider.setBounds(rowX, y + 92, sliderWidth, 24);
+		part.chorusLabel.setBounds(chorusSliderX - Gap - chorusLabelWidth, y + 92, chorusLabelWidth, 24);
+		part.chorusSlider.setBounds(chorusSliderX, y + 92, sliderWidth, 24);
 	}
 }
 
@@ -612,7 +630,8 @@ void OtsComponent::PianoStateChanged(PianoController::Aspect aspect, PianoContro
 	if (aspect == PianoController::apConnection || aspect == PianoController::apPlaybackSource ||
 		((aspect == PianoController::apVoice || aspect == PianoController::apActive ||
 		  aspect == PianoController::apVolume || aspect == PianoController::apOctave ||
-		  aspect == PianoController::apPan || aspect == PianoController::apReverb) && partChannel))
+		  aspect == PianoController::apPan || aspect == PianoController::apReverb ||
+		  aspect == PianoController::apChorus) && partChannel))
 	{
 		GuiHelper::CallAsync(this, [this]() { update(); });
 	}
@@ -914,6 +933,14 @@ void OtsComponent::updateParts()
 			};
 		follow(part.panSlider, pianoController.GetPan(ch));
 		follow(part.reverbSlider, pianoController.GetReverb(ch));
+		// the chorus can be set while the piano can be asked for it (over USB), and it is known
+		const int chorus = pianoController.GetChorus(ch);
+		const bool chorusAvailable = usable && pianoController.IsChorusAvailable(ch);
+		follow(part.chorusSlider, jmax(0, chorus));
+		part.chorusSlider.setTooltip(chorusAvailable || !usable ?
+			GuiHelper::TouchText(TRANS("The chorus of the part (double click: the value of the active OTS)"),
+				TRANS("The chorus of the part (double touch: the value of the active OTS)")) :
+			TRANS("The chorus can be set while the piano is connected over USB"));
 
 		for (Component* control : { (Component*)&part.onButton, (Component*)&part.voiceLabel,
 			(Component*)&part.changeButton, (Component*)&part.volumeLabel, (Component*)&part.volumeSlider,
@@ -923,6 +950,8 @@ void OtsComponent::updateParts()
 		{
 			control->setEnabled(usable);
 		}
+		part.chorusLabel.setEnabled(usable);
+		part.chorusSlider.setEnabled(chorusAvailable && chorus >= 0);
 		part.octaveDownButton.setEnabled(usable && octave > PianoController::MinOctave);
 		part.octaveUpButton.setEnabled(usable && octave < PianoController::MaxOctave);
 	}

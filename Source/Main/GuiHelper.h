@@ -65,6 +65,10 @@ public:
 	// The host has changed its size (e.g. the iPad was turned): the embedded windows are
 	// moved back into it.
 	static void HostResized();
+	// The height for the content of a tool window that would like to be "wanted" high: that,
+	// if a window so high fits (on the iPad into the host, under its title bar; on the
+	// computer on the screen), else what fits, but at least "minimum".
+	static int FitContentHeight(int wanted, int minimum);
 
 	void closeButtonPressed() override;
 	void visibilityChanged() override;

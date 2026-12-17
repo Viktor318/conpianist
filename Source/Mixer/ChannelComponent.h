@@ -49,6 +49,13 @@ public:
 
     //==============================================================================
     //[UserMethods]     -- You can add your own custom methods in this section.
+	// The Chorus row, between the Reverb and the Volume (the Volume moves down by
+	// ChorusRowHeight, so the window is to be that much higher): crNone: no row, as before;
+	// crSpace: the row is left empty (this channel has no chorus, its neighbours have);
+	// crKnob: the Chorus knob of the channel (see PianoController::GetChorus).
+	enum ChorusRow { crNone, crSpace, crKnob };
+	void setChorusRow(ChorusRow row);
+	static const int ChorusRowHeight = 108; // as from the Reverb knob to the Volume slider
     String voiceTitle();
     void changeListenerCallback(ChangeBroadcaster* source) override { if (source == &settings) applySettings(); }
 	void applySettings();
@@ -99,6 +106,10 @@ private:
     int inPanChange = 0;
     int inReverbChange = 0;
     std::unique_ptr<ActivityMeter> activityMeter; // Mixer channels 1..16 only
+    ChorusRow chorusRow = crNone;
+    std::unique_ptr<Label> chorusLabel;   // only where the other rows have labels
+    std::unique_ptr<Slider> chorusSlider; // crKnob only
+    void layoutChorusRow();
     //[/UserVariables]
 
     //==============================================================================

@@ -74,11 +74,12 @@ public:
 		int pan = PianoController::DefaultPan;       // -64..+63
 		int reverb = PianoController::DefaultReverb; // 0..127
 		bool effectsSet = true; // false: the pan and the reverb are not changed
-		// the chorus of the style files (and of the factory settings read from them): set
-		// at a recall when the second MIDI port of the piano is open (see
-		// PianoController::SetKeyboardPartChorus). The piano does not report it: it is not
-		// captured, not compared, and the versions of a factory setting are not told apart
-		// by it.
+		// the chorus: of the style files (and of the factory settings read from them), or as
+		// it was when an own setting was stored. Set at a recall when the second MIDI port of
+		// the piano is open (see PianoController::SetKeyboardPartChorus). The piano reports
+		// it only when asked, over USB (PianoController::GetChorus): where it is known, it is
+		// stored with a setting and compared like the other values (see Matches); the
+		// versions of a factory setting are not told apart by it.
 		int chorus = 0;         // 0..127
 		bool chorusSet = false; // false: the chorus is not changed (it is as the voice sets it)
 		bool operator==(const Part& other) const;
@@ -145,7 +146,9 @@ public:
 	// The value the active setting gives a part (a factory setting: its original value),
 	// for a double click on the slider; the default value if no setting is active or it
 	// does not set the value.
-	enum class Value { volume, pan, reverb };
+	// (The chorus: the value of the setting if it has one, else the chorus the voice came
+	// with, see PianoController::GetVoiceChorus.)
+	enum class Value { volume, pan, reverb, chorus };
 	int StoredValue(PianoController::Channel ch, Value which) const;
 	// OTS Link: see above. Turned on, it recalls the factory setting of the Main section
 	// playing at once (like on the Yamaha instruments).
@@ -162,7 +165,7 @@ public:
 	// piano.
 	void SelectFactoryVariant(int index, int variant);
 	// Two settings are the same version: every value the settings set is the same (the
-	// chorus does not count: the piano does not report it, see Part).
+	// chorus does not count: see Part).
 	static bool SameVariant(const Setting& a, const Setting& b);
 
 	// The factory settings were read again (FactoryOts): they are loaded anew.

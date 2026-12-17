@@ -33,7 +33,7 @@ bool OneTouchSettings::Part::operator==(const Part& other) const
 {
 	return voice == other.voice && active == other.active &&
 		volume == other.volume && octave == other.octave &&
-		pan == other.pan && reverb == other.reverb; // (the chorus does not count: see Part)
+		pan == other.pan && reverb == other.reverb; // (the chorus is compared apart: see Matches)
 }
 
 OneTouchSettings::OneTouchSettings(const File& folder, PianoController& pianoController) :
@@ -408,6 +408,7 @@ void OneTouchSettings::LogNotTaken(int index, const Setting& target)
 		check(sent.valuesSet && sent.octave != now.octave, "octave", String(sent.octave), String(now.octave));
 		check(sent.effectsSet && sent.pan != now.pan, "pan", String(sent.pan), String(now.pan));
 		check(sent.effectsSet && sent.reverb != now.reverb, "reverb", String(sent.reverb), String(now.reverb));
+		check(sent.chorusSet && now.chorusSet && sent.chorus != now.chorus, "chorus", String(sent.chorus), String(now.chorus));
 	}
 }
 
@@ -436,6 +437,10 @@ OneTouchSettings::Setting OneTouchSettings::Follow(const Setting& setting) const
 		{
 			part.pan = now.pan;
 			part.reverb = now.reverb;
+		}
+		if (part.chorusSet && now.chorusSet)
+		{
+			part.chorus = now.chorus;
 		}
 	}
 	return result;
@@ -488,6 +493,10 @@ OneTouchSettings::Setting OneTouchSettings::Capture() const
 		part.octave = m_pianoController.GetOctave(ch);
 		part.pan = m_pianoController.GetPan(ch);
 		part.reverb = m_pianoController.GetReverb(ch);
+		// the chorus only if the program knows it (the piano was asked, or the program set it)
+		const int chorus = m_pianoController.GetChorus(ch);
+		part.chorusSet = chorus >= 0;
+		part.chorus = jmax(0, chorus);
 	}
 	return setting;
 }
@@ -519,6 +528,11 @@ bool OneTouchSettings::Matches(const Setting& setting) const
 			stored.reverb = current.parts[i].reverb;
 		}
 		if (!(stored == current.parts[i]))
+		{
+			return false;
+		}
+		// the chorus, where the setting has one and the chorus of the piano is known
+		if (stored.chorusSet && current.parts[i].chorusSet && stored.chorus != current.parts[i].chorus)
 		{
 			return false;
 		}
@@ -731,6 +745,16 @@ int OneTouchSettings::StoredValue(PianoController::Channel ch, Value which) cons
 		{
 			return part.reverb;
 		}
+		if (which == Value::chorus && part.chorusSet)
+		{
+			return part.chorus;
+		}
+	}
+	if (which == Value::chorus)
+	{
+		// no setting gives it: as the voice came, else as it is
+		const int voiceChorus = m_pianoController.GetVoiceChorus(ch);
+		return jmax(0, voiceChorus >= 0 ? voiceChorus : m_pianoController.GetChorus(ch));
 	}
 	return which == Value::volume ? (int)PianoController::DefaultVolume :
 		which == Value::pan ? (int)PianoController::DefaultPan : (int)PianoController::DefaultReverb;
