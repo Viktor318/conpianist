@@ -314,6 +314,16 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     liveMixerButton->setRadioGroupId (2);
     liveMixerButton->addListener (this);
 
+    // the fourth player (from audio file) is not there yet: its button is, greyed
+    // (made here, before the first resized)
+    audioPlaybackButton.reset(new ToggleButton("Audio Playback Button"));
+    addAndMakeVisible(audioPlaybackButton.get());
+    audioPlaybackButton->setButtonText(TRANS("Audio"));
+    audioPlaybackButton->setRadioGroupId(1);
+    audioPlaybackButton->setTooltip(TRANS("Own player from audio file") + ": " +
+        TRANS("ConPianist's own player plays the recorded sound of the song. Not available yet: it comes with the recording of the songs."));
+    audioPlaybackButton->setEnabled(false); // (no such player yet)
+
     playbackGroup->setColour(GroupComponent::outlineColourId, Colours::transparentBlack);
     playbackGroup->setText("");
     songGroup->setColour(GroupComponent::outlineColourId, Colours::transparentBlack);
@@ -327,6 +337,25 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     const String speedTip = GuiHelper::TouchText(
         TRANS("Speed of the own player (on the piano or on a MIDI device) compared with the song's own tempo; the tempo changes of the song are kept; double click: 100%"),
         TRANS("Speed of the own player compared with the song's own tempo; the tempo changes of the song are kept; double touch: 100%"));
+    // The Playback and the Live Play are buttons with short texts (see resized), the same on
+    // the desktop and on the iPad: two rows of two for the Playback (Piano, Own; MIDI Out,
+    // Audio), one row for the Live Play (Piano, Mixer). The long names begin the tooltips.
+    for (ToggleButton* button : {networkPlaybackButton.get(), usbPlaybackButton.get(), midiDevicePlaybackButton.get(),
+        livePianoButton.get(), liveMixerButton.get()})
+    {
+        button->setTooltip(button->getButtonText() + ": " + button->getTooltip()); // (the long name)
+    }
+    networkPlaybackButton->setButtonText(TRANS("Piano"));
+    usbPlaybackButton->setButtonText(TRANS("Own"));
+    midiDevicePlaybackButton->setButtonText(TRANS("MIDI Out"));
+    livePianoButton->setButtonText(TRANS("Piano"));
+    liveMixerButton->setButtonText(TRANS("Mixer"));
+    for (ToggleButton* button : {networkPlaybackButton.get(), usbPlaybackButton.get(), midiDevicePlaybackButton.get(),
+        audioPlaybackButton.get(), livePianoButton.get(), liveMixerButton.get()})
+    {
+        button->getProperties().set("push", true);   // (see LookAndFeel::drawToggleButton)
+        button->getProperties().set("toggle", true); // orange when on, like the Part buttons
+    }
     if (GuiHelper::TouchUi())
     {
         // iPad: the tooltips and the text that tell how something is done, for a finger
@@ -335,18 +364,6 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
         forwardButton->setTooltip(TRANS("One touch: forward by a beat; two quick touches: to the next measure; hold for 1 s: to the last measure"));
         loopButton->setTooltip(TRANS("Repeat selected fragment (touch twice to select)"));
         songLabel->setText(TRANS("Touch here and select a Song"), NotificationType::dontSendNotification);
-        // the Playback and the Live Play are rows of buttons (see resized), with short texts
-        networkPlaybackButton->setButtonText(TRANS("Piano"));
-        usbPlaybackButton->setButtonText(TRANS("Own"));
-        midiDevicePlaybackButton->setButtonText(TRANS("MIDI Out"));
-        livePianoButton->setButtonText(TRANS("Piano"));
-        liveMixerButton->setButtonText(TRANS("Mixer"));
-        for (ToggleButton* button : {networkPlaybackButton.get(), usbPlaybackButton.get(), midiDevicePlaybackButton.get(),
-            livePianoButton.get(), liveMixerButton.get()})
-        {
-            button->getProperties().set("push", true);   // (see LookAndFeel::drawToggleButton)
-            button->getProperties().set("toggle", true); // orange when on, like the Part buttons
-        }
     }
     speedTitleLabel.setText(TRANS("Speed"), NotificationType::dontSendNotification);
     speedTitleLabel.setFont(Font(15.00f, Font::plain));
@@ -542,17 +559,10 @@ void PlaybackComponent::resized()
     transposeTitleLabel->setBounds (8, playbackTop + 450, 136, 24);
     transposeSlider->setBounds (8, playbackTop + 474, getWidth() - 16, 24);
     transposeLabel->setBounds (getWidth() - 9 - 48, playbackTop + 450, 48, 24);
-    playbackGroup->setBounds (0, playbackTop, getWidth(), 506);
-    const int liveTop = transposeSlider->getBottom() + 8;
-    livePlayLabel->setBounds (8, liveTop, 136, 24);
-    livePianoButton->setBounds (10, liveTop + 24, 268, 24);
-    liveMixerButton->setBounds (10, liveTop + 48, 268, 24);
-    if (GuiHelper::TouchUi())
+    const bool touch = GuiHelper::TouchUi();
+    if (touch)
     {
-        // iPad: the buttons are larger, for a finger. The Playback and the Live Play are
-        // a row of buttons each (like the Part) instead of the rows of choices, so the
-        // panel is lower than on the desktop (GetMinimumHeight): what is below the
-        // Playback moves up by the two rows that are not there.
+        // iPad: the buttons are larger, for a finger
         chooseSongButton->setBounds (getWidth() - 8 - 36, 10, 36, 36);
         songLabel->setBounds (12, 8, getWidth() - 12 - 48, 41);
         for (Button* button : {(Button*)rewindButton.get(), (Button*)playButton.get(), (Button*)forwardButton.get(),
@@ -564,26 +574,38 @@ void PlaybackComponent::resized()
         {
             button->setBounds (button->getX(), playbackTop + 139, button->getWidth(), 34);
         }
-        // (the places of the three Part buttons)
-        networkPlaybackButton->setBounds (backingPartButton->getX(), playbackTop + 206, backingPartButton->getWidth(), 34);
-        usbPlaybackButton->setBounds (leftPartButton->getX(), playbackTop + 206, leftPartButton->getWidth(), 34);
-        midiDevicePlaybackButton->setBounds (rightPartButton->getX(), playbackTop + 206, rightPartButton->getWidth(), 34);
-        const int up = 38;
-        for (Component* component : {(Component*)volumeTitleLabel.get(), (Component*)volumeSlider.get(), (Component*)volumeLabel.get(),
-            (Component*)tempoTitleLabel.get(), (Component*)tempoSlider.get(), (Component*)tempoLabel.get(),
-            (Component*)&speedTitleLabel, (Component*)&speedSlider, (Component*)&speedLabel,
-            (Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
-        {
-            component->setTopLeftPosition (component->getX(), component->getY() - up);
-        }
-        playbackGroup->setBounds (0, playbackTop, getWidth(), 506 - up);
-        const int touchLiveTop = liveTop - up;
-        livePlayLabel->setBounds (8, touchLiveTop, 136, 24);
-        const int left = backingPartButton->getX();
-        const int width = rightPartButton->getRight() - left;
-        livePianoButton->setBounds (left, touchLiveTop + 24, (width - 3) / 2, 34);
-        liveMixerButton->setBounds (livePianoButton->getRight() + 3, touchLiveTop + 24, width - 3 - livePianoButton->getWidth(), 34);
     }
+    // The Playback: two rows of two buttons, as wide together as the three Part buttons and
+    // as high as they are; then the Live Play: one row of two.
+    const int rowHeight = touch ? 34 : 28;
+    const int buttonGap = 3;
+    const int left = backingPartButton->getX();
+    const int width = rightPartButton->getRight() - left;
+    const int halfWidth = (width - buttonGap) / 2;
+    const int secondX = left + halfWidth + buttonGap;
+    const int secondWidth = width - buttonGap - halfWidth;
+    const int firstRow = playbackTop + 206;
+    const int secondRow = firstRow + rowHeight + buttonGap;
+    networkPlaybackButton->setBounds (left, firstRow, halfWidth, rowHeight);
+    usbPlaybackButton->setBounds (secondX, firstRow, secondWidth, rowHeight);
+    midiDevicePlaybackButton->setBounds (left, secondRow, halfWidth, rowHeight);
+    audioPlaybackButton->setBounds (secondX, secondRow, secondWidth, rowHeight);
+    // The sliders (Volume ... Transpose) follow, with more room above the Volume than
+    // between the rows, so that they stand apart from the buttons.
+    const int roomAboveVolume = 4 + 12;
+    const int shift = secondRow + rowHeight + roomAboveVolume - (playbackTop + 282);
+    for (Component* component : {(Component*)volumeTitleLabel.get(), (Component*)volumeSlider.get(), (Component*)volumeLabel.get(),
+        (Component*)tempoTitleLabel.get(), (Component*)tempoSlider.get(), (Component*)tempoLabel.get(),
+        (Component*)&speedTitleLabel, (Component*)&speedSlider, (Component*)&speedLabel,
+        (Component*)transposeTitleLabel.get(), (Component*)transposeSlider.get(), (Component*)transposeLabel.get()})
+    {
+        component->setTopLeftPosition (component->getX(), component->getY() + shift);
+    }
+    playbackGroup->setBounds (0, playbackTop, getWidth(), 506 + shift);
+    const int liveTop = transposeSlider->getBottom() + 8;
+    livePlayLabel->setBounds (8, liveTop, 136, 24);
+    livePianoButton->setBounds (left, liveTop + 24, halfWidth, rowHeight);
+    liveMixerButton->setBounds (secondX, liveTop + 24, secondWidth, rowHeight);
     //[/UserResized]
 }
 

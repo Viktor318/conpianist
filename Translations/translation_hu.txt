@@ -223,6 +223,8 @@ countries: hu
 "The song could not be uploaded to the piano. Playback continues with ConPianist's own player." = "A zenedarabot nem sikerült feltölteni a zongorára, a lejátszás a ConPianist saját lejátszójával folytatódik."
 "MIDI device: NAME" = "MIDI-eszköz: NAME"
 "Own player on MIDI device" = "Saját lejátszó MIDI-eszközön"
+"Own player from audio file" = "Saját lejátszó audio fájlból"
+"ConPianist's own player plays the recorded sound of the song. Not available yet: it comes with the recording of the songs." = "A ConPianist saját lejátszója a dal felvett hangját játssza. Még nem érhető el: a dalok felvételével együtt készül el."
 "ConPianist's own player plays the song on the MIDI Out of the MIDI and Audio Settings (the built-in synthesizer, or another program or device). Stream Lights and Guide do not work here." = "A ConPianist saját lejátszója a MIDI- és audiobeállításokban megadott MIDI Outon játssza a dalt (a beépített szintetizátoron, vagy más programon, eszközön). A Stream Lights és a Segéd itt nem működik."
 "MIDI Out" = "MIDI Out"
 "(none)" = "(nincs)"

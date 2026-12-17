@@ -49,9 +49,9 @@ public:
     //==============================================================================
     //[UserMethods]     -- You can add your own custom methods in this section.
     // the height needed for all controls (the left panel scrolls if it is lower)
-    const static int MinimumHeight = 648;
-    // (iPad: the rows of the Live Play are higher, for a finger, see resized)
-    static int GetMinimumHeight() { return GuiHelper::TouchUi() ? MinimumHeight - 52 : MinimumHeight; } // (iPad: see resized)
+    const static int MinimumHeight = 627;
+    // (iPad: the buttons of the Playback and the Live Play are higher, for a finger, see resized)
+    static int GetMinimumHeight() { return GuiHelper::TouchUi() ? MinimumHeight + 18 : MinimumHeight; }
     // Opens the Song Selector (onChooseSong); without it, the file dialog.
     void chooseSong();
     // The file dialog for a MIDI file (also from the Song Selector).
@@ -120,6 +120,7 @@ private:
     // Live Play: on the piano's own keyboard parts (Voice tab) or on the Mixer channels
     std::unique_ptr<Label> livePlayLabel;
     std::unique_ptr<ToggleButton> livePianoButton;
+    std::unique_ptr<ToggleButton> audioPlaybackButton; // (the fourth player: from audio file; not there yet)
     std::unique_ptr<ToggleButton> liveMixerButton;
     void setLivePlayOnPiano(bool onPiano);
     //[/UserVariables]
