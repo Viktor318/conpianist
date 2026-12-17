@@ -155,10 +155,12 @@ public:
 	// Mixer for devices that are not Yamaha pianos (general MIDI devices), where the
 	// mixer settings are sent as standard controllers. Reset when a song is loaded.
 	// The volume of a channel (CC7) is scaled: the song's own volume changes are kept,
-	// in proportion. Pan (CC10) and reverb (CC91) replace the song's values.
+	// in proportion. Pan (CC10), reverb (CC91) and chorus (CC93) replace the song's values.
 	void SetVolumeScale(int channel, double scale);
 	void SetMasterVolumeScale(double scale);
 	void SetControllerOverride(int channel, int controller, int value); // NoValue: song's value
+	// The controller is the song's again: what the song sends later is sent.
+	void ClearControllerOverride(int channel, int controller) { SetControllerOverride(channel, controller, NoValue); }
 	// Value of a controller in the setup part of the song (before the first note), or -1
 	int GetSetupController(int channel, int controller) const;
 	int GetSetupProgram(int channel) const;
@@ -220,7 +222,8 @@ private:
 	double m_volumeScale[NumChannels];
 	double m_masterVolumeScale = 1.0;
 	int m_songVolume[NumChannels];            // last CC7 value of the song (unscaled)
-	int m_controllerOverride[NumChannels][2]; // pan, reverb
+	int m_controllerOverride[NumChannels][3]; // pan, reverb, chorus
+	static int OverrideIndex(int controller); // -1: a controller that is not replaced
 	bool m_loaded = false;
 
 	// controllers/programs that change during the song (not only in the setup part)

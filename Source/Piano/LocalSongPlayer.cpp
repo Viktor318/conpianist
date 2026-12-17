@@ -762,8 +762,10 @@ void LocalSongPlayer::ResetMixer()
 	{
 		m_volumeScale[ch] = 1.0;
 		m_songVolume[ch] = 100; // MIDI default
-		m_controllerOverride[ch][0] = NoValue;
-		m_controllerOverride[ch][1] = NoValue;
+		for (int& value : m_controllerOverride[ch])
+		{
+			value = NoValue;
+		}
 	}
 }
 
@@ -790,14 +792,20 @@ void LocalSongPlayer::SetMasterVolumeScale(double scale)
 
 void LocalSongPlayer::SetControllerOverride(int channel, int controller, int value)
 {
-	if (channel < 1 || channel > NumChannels || (controller != 10 && controller != 91)) return;
+	const int index = OverrideIndex(controller);
+	if (channel < 1 || channel > NumChannels || index < 0) return;
 	const ScopedLock lock(m_lock);
 	const int ch = channel - 1;
-	m_controllerOverride[ch][controller == 10 ? 0 : 1] = value;
+	m_controllerOverride[ch][index] = value;
 	if (m_loaded && value != NoValue)
 	{
 		Send(MidiMessage::controllerEvent(channel, controller, jlimit(0, 127, value)));
 	}
+}
+
+int LocalSongPlayer::OverrideIndex(int controller)
+{
+	return controller == 10 ? 0 : controller == 91 ? 1 : controller == 93 ? 2 : -1;
 }
 
 int LocalSongPlayer::GetSetupController(int channel, int controller) const
@@ -961,11 +969,12 @@ void LocalSongPlayer::Send(const MidiMessage& message)
 			SendVolume(ch);
 			return;
 		}
-		if ((cc == 10 || cc == 91) && m_controllerOverride[ch][cc == 10 ? 0 : 1] != NoValue)
+		const int index = OverrideIndex(cc);
+		if (index >= 0 && m_controllerOverride[ch][index] != NoValue)
 		{
 			if (sendMidi)
 			{
-				sendMidi(MidiMessage::controllerEvent(ch + 1, cc, m_controllerOverride[ch][cc == 10 ? 0 : 1]));
+				sendMidi(MidiMessage::controllerEvent(ch + 1, cc, m_controllerOverride[ch][index]));
 			}
 			return;
 		}

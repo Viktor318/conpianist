@@ -422,7 +422,8 @@ void PianoController::Disconnect()
 	styleChanged = m_styleSection.exchange(ssNone) != ssNone || styleChanged;
 	styleChanged = m_styleNextSection.exchange(ssNone) != ssNone || styleChanged;
 	m_forgetLastMessage = true; // the first message after connecting again is not a repeat
-	for (int i = 0; i < NumChorusParts; i++)
+	// (the chorus of a song played by ConPianist's own player is not the piano's to tell)
+	for (int i = 0; i < (m_localPlayback ? FirstSongChorusPart : NumChorusParts); i++)
 	{
 		m_partChorus[i] = -1; // not known until the piano is asked again
 		m_partChorusDefault[i] = -1;
@@ -910,11 +911,34 @@ bool PianoController::SetKeyboardPartChorus(Channel ch, int chorus)
 bool PianoController::SetChorus(Channel ch, int chorus)
 {
 	const int index = ChorusPartIndex(ch);
-	if (index < 0 || !sendToPianoKeyboard || !IsLivePianoKeyboardAvailable())
+	if (index < 0)
 	{
 		return false;
 	}
-	sendToPianoKeyboard(PartChorusMessage(ChorusPartNumber(index), chorus));
+	if (IsSongChorusPart(index))
+	{
+		if (!IsChorusAvailable(ch))
+		{
+			return false;
+		}
+		if (m_localPlayback)
+		{
+			// the own player sends it now, and instead of the song's own from now on
+			m_localPlayer->SetControllerOverride(ch - chMidi0, 93, jlimit((int)MinChorus, (int)MaxChorus, chorus));
+		}
+		else
+		{
+			m_pianoConnector->SendMidiMessage(PartChorusMessage(ChorusPartNumber(index), chorus));
+		}
+	}
+	else
+	{
+		if (!sendToPianoKeyboard || !IsLivePianoKeyboardAvailable())
+		{
+			return false;
+		}
+		sendToPianoKeyboard(PartChorusMessage(ChorusPartNumber(index), chorus));
+	}
 	m_partChorus[index] = jlimit((int)MinChorus, (int)MaxChorus, chorus);
 	m_chorusSetSinceDefault[index] = true;
 	m_chorusRestore.fetch_and(~(1 << index)); // set by hand in the new section: it stays
@@ -941,7 +965,7 @@ PianoController::ChorusAfterSection PianoController::ChorusAfterSectionChange(in
 void PianoController::StyleSectionChangedForChorus()
 {
 	int restore = 0;
-	for (int index = NumKeyboardParts; index < NumChorusParts; index++)
+	for (int index = NumKeyboardParts; index < FirstSongChorusPart; index++)
 	{
 		if (m_chorusSetSinceDefault[index])
 		{
@@ -960,10 +984,15 @@ int PianoController::KeyboardPartIndex(Channel ch)
 
 int PianoController::ChorusPartIndex(Channel ch)
 {
-	static_assert(NumChorusParts == NumKeyboardParts + NumStyleParts, "the parts with chorus");
+	static_assert(FirstSongChorusPart == NumKeyboardParts + NumStyleParts, "the parts with chorus");
+	static_assert(chMidi16 - chMidi1 + 1 == NumChorusParts - FirstSongChorusPart, "the channels of the song");
 	if (ch >= chStylePart1 && ch < chStylePart1 + NumStyleParts)
 	{
 		return NumKeyboardParts + (ch - chStylePart1);
+	}
+	if (IsSongChannel(ch))
+	{
+		return FirstSongChorusPart + (ch - chMidi1);
 	}
 	return KeyboardPartIndex(ch);
 }
@@ -971,13 +1000,16 @@ int PianoController::ChorusPartIndex(Channel ch)
 int PianoController::ChorusPartNumber(int index)
 {
 	// on the second port of the piano: Main 1, Layer 2, Left 3; the parts of the
-	// accompaniment 8..15 (Rhythm 1 .. Phrase 2)
-	return index < NumKeyboardParts ? index + 1 : 0x08 + (index - NumKeyboardParts);
+	// accompaniment 8..15 (Rhythm 1 .. Phrase 2); on the first port the channels of the
+	// song 0..15
+	return index < NumKeyboardParts ? index + 1 :
+		IsSongChorusPart(index) ? index - FirstSongChorusPart : 0x08 + (index - NumKeyboardParts);
 }
 
 PianoController::Channel PianoController::ChorusPartChannel(int index)
 {
 	return index == 0 ? chMain : index == 1 ? chLayer : index == 2 ? chLeft :
+		IsSongChorusPart(index) ? (Channel)(chMidi1 + (index - FirstSongChorusPart)) :
 		(Channel)(chStylePart1 + (index - NumKeyboardParts));
 }
 
@@ -996,10 +1028,26 @@ int PianoController::GetVoiceChorus(Channel ch) const
 void PianoController::ResetChorus(Channel ch)
 {
 	const int chorus = GetVoiceChorus(ch);
-	if (chorus >= 0)
+	if (chorus < 0)
 	{
-		SetChorus(ch, chorus);
+		return;
 	}
+	const int index = ChorusPartIndex(ch);
+	if (IsSongChorusPart(index) && m_localPlayback)
+	{
+		if (!IsChorusAvailable(ch))
+		{
+			return;
+		}
+		// given back to the song: its own chorus now, and what it sends later
+		m_localPlayer->ClearControllerOverride(ch - chMidi0, 93);
+		SendMidiMessage(MidiMessage::controllerEvent(ch - chMidi0, 93, chorus));
+		m_partChorus[index] = chorus;
+		m_chorusSetSinceDefault[index] = false;
+		NotifyChanged(apChorus, ch);
+		return;
+	}
+	SetChorus(ch, chorus);
 }
 
 bool PianoController::IsChorusReadable() const
@@ -1007,9 +1055,57 @@ bool PianoController::IsChorusReadable() const
 	return m_connected && m_usbConnection && sendToPianoKeyboard && IsLivePianoKeyboardAvailable();
 }
 
+bool PianoController::IsSongChorusReadable() const
+{
+	return m_connected && !m_localPlayback;
+}
+
 bool PianoController::IsChorusAvailable(Channel ch) const
 {
-	return ChorusPartIndex(ch) >= 0 && IsChorusReadable();
+	const int index = ChorusPartIndex(ch);
+	if (index < 0)
+	{
+		return false;
+	}
+	if (IsSongChorusPart(index))
+	{
+		// (a channel used only by Live Play is not enabled)
+		return m_songLoaded && m_channels[ch].enabled &&
+			(m_localPlayback ? m_localPlayer != nullptr : m_connected);
+	}
+	return IsChorusReadable();
+}
+
+void PianoController::InitLocalSongChorus()
+{
+	for (int index = FirstSongChorusPart; index < NumChorusParts; index++)
+	{
+		const Channel ch = ChorusPartChannel(index);
+		const int chorus = GenericSetupValue(ch, 93, 0); // (0 after the reset the player sends first)
+		m_partChorus[index] = chorus;
+		m_partChorusDefault[index] = chorus;
+		m_chorusSetSinceDefault[index] = false;
+		NotifyChanged(apChorus, ch);
+	}
+}
+
+void PianoController::ForgetSongChorus()
+{
+	m_chorusToAsk.fetch_and(~SongChorusBits);
+	for (int index = FirstSongChorusPart; index < NumChorusParts; index++)
+	{
+		m_partChorus[index] = -1;
+		m_partChorusDefault[index] = -1;
+		m_chorusSetSinceDefault[index] = false;
+		NotifyChanged(apChorus, ChorusPartChannel(index));
+	}
+}
+
+void PianoController::SongLoadedForChorus()
+{
+	ForgetSongChorus();
+	RequestChorus(SongChorusBits, 600);
+	RequestChorus(SongChorusBits, 2000); // once more: what the piano has when it has surely finished
 }
 
 MidiMessage PianoController::PartDumpRequest(int part)
@@ -1074,10 +1170,14 @@ void PianoController::AskNextChorus()
 	{
 		return; // the next one is asked when the answer has come (or has not, in time)
 	}
+	// what cannot be asked now is dropped
 	if (!IsChorusReadable())
 	{
-		m_chorusToAsk = 0;
-		return;
+		m_chorusToAsk.fetch_and(~SecondPortChorusBits);
+	}
+	if (!IsSongChorusReadable())
+	{
+		m_chorusToAsk.fetch_and(~SongChorusBits);
 	}
 	const int bits = m_chorusToAsk.load();
 	for (int index = 0; index < NumChorusParts; index++)
@@ -1087,7 +1187,14 @@ void PianoController::AskNextChorus()
 			m_chorusToAsk.fetch_and(~(1 << index));
 			m_chorusAsking = index;
 			const int serial = ++m_chorusAskSerial;
-			sendToPianoKeyboard(PartDumpRequest(ChorusPartNumber(index)));
+			if (IsSongChorusPart(index))
+			{
+				m_pianoConnector->SendMidiMessage(PartDumpRequest(ChorusPartNumber(index)));
+			}
+			else
+			{
+				sendToPianoKeyboard(PartDumpRequest(ChorusPartNumber(index)));
+			}
 			std::weak_ptr<bool> alive = m_alive;
 			Timer::callAfterDelay(ChorusAnswerMs, [this, alive, serial, index]()
 				{
@@ -1096,6 +1203,12 @@ void PianoController::AskNextChorus()
 						int expected = index;
 						if (m_chorusAsking.compare_exchange_strong(expected, -1))
 						{
+							if (IsSongChorusPart(index))
+							{
+								// the piano does not answer on this connection: the other
+								// channels of the song are not waited for one by one
+								m_chorusToAsk.fetch_and(~SongChorusBits);
+							}
 							AskNextChorus(); // no answer: the value stays as it was
 						}
 					}
@@ -1836,6 +1949,16 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		{
 			ResumeStyleSyncStartLater();
 		}
+		if (wasPlaying != m_playing && !m_localPlayback)
+		{
+			// the song may set the chorus of its channels when it starts, and the piano
+			// sets the song's own again when the song has ended: what the piano has is shown
+			RequestChorus(SongChorusBits, 500);
+			if (!m_playing)
+			{
+				RequestChorus(SongChorusBits, 1500);
+			}
+		}
 		if (m_playing && !wasPlaying)
 		{
 			m_stopRequested = false;
@@ -2057,7 +2180,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 			// Asked for once more later, in case the piano was not ready with them.
 			// The chorus of the parts is asked for likewise (see GetChorus): what the piano
 			// has now is the chorus of the style.
-			for (int i = NumKeyboardParts; i < NumChorusParts; i++)
+			for (int i = NumKeyboardParts; i < FirstSongChorusPart; i++)
 			{
 				m_chorusSetSinceDefault[i] = false;
 				m_partChorusDefault[i] = -1;
@@ -2413,6 +2536,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		NotifyChanged(apSongName);
 		if (name.isNotEmpty() && !m_localPlayback)
 		{
+			SongLoadedForChorus();
 			// the song has set its own values on the parts of the accompaniment
 			m_styleNeedsReload = true;
 			if (m_stylePlaying || m_styleSyncStart)
@@ -2905,7 +3029,7 @@ void PianoController::SetLivePianoKeyboard(bool enabled, bool available)
 	NotifyChanged(apPlaybackSource); // the UI shows where Live Play sounds
 	if (available)
 	{
-		RequestChorus(AllChorusBits, 300); // the second port has been opened
+		RequestChorus(SecondPortChorusBits, 300); // the second port has been opened
 	}
 }
 
@@ -4617,6 +4741,7 @@ bool PianoController::LoadLocalSong(const File& file)
 	{
 		InitGenericMixer();
 	}
+	InitLocalSongChorus();
 
 	// the Live Play channels not used in the song keep their own settings
 	RestoreLiveChannels();
@@ -4679,6 +4804,7 @@ void PianoController::ClearSongState()
 	m_channels[chMidiMaster].enabled = false;
 	m_channels[chMidiMaster].active = false;
 	NotifyChanged(apEnable, chMidiMaster);
+	ForgetSongChorus();
 
 	NotifyChanged(apSongName);
 	NotifyChanged(apLength);

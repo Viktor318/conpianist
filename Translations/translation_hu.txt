@@ -698,3 +698,5 @@ countries: hu
 "The chorus can be set while the piano is connected over USB" = "A kórus akkor állítható, ha a zongora USB-n csatlakozik"
 "The chorus of the part (double click: the value of the style)" = "A rész kórusa (dupla kattintás: a stílus értéke)"
 "The chorus of the part (double touch: the value of the style)" = "A rész kórusa (dupla érintés: a stílus értéke)"
+"The chorus of the channel (double click: the value of the song)" = "A csatorna kórusa (dupla kattintás: a dal értéke)"
+"The chorus of the channel (double touch: the value of the song)" = "A csatorna kórusa (dupla érintés: a dal értéke)"

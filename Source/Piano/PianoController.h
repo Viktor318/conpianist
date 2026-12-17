@@ -155,7 +155,7 @@ public:
 		apMetronome,
 		apPlaybackSource,
 		apStyle,
-		apChorus // the chorus of a keyboard part: see GetChorus
+		apChorus // the chorus of a keyboard part, a part of the accompaniment or a channel of the song: see GetChorus
 	};
 
 	static const int MinVolume = 0;
@@ -588,6 +588,13 @@ public:
 	// part has), so the program then sets the last value of the style again - unless the
 	// piano has set the chorus of the new section itself (see ChorusAfterSectionChange).
 	// Where a section has no chorus of its own, the piano keeps the last one: so does this.
+	// The channels of the song (chMidi1..chMidi16) have a chorus too. While the piano's own
+	// player plays the song, it is set with the same message on the first port of the piano
+	// (parts 00..0F), where the control connection runs; what the song sets itself during
+	// playback is in force. While ConPianist's own player plays it (to the piano or to a
+	// MIDI device), the chorus is Control Change 93, which the player sends instead of the
+	// song's own from then on (see LocalSongPlayer::SetControllerOverride). A channel used
+	// only by Live Play has no chorus here.
 	bool SetChorus(Channel ch, int chorus);
 	// What becomes of a chorus set by hand ("handSet") when the section has changed and the
 	// piano answers "answered"; "styleValue": the last chorus the piano set itself (-1: not
@@ -609,15 +616,23 @@ public:
 	// its second port is opened, after the voice of a keyboard part has changed (the piano
 	// then sets the chorus the voice comes with), and for the parts of the accompaniment
 	// after a style was loaded and after its section has changed.
+	// A channel of the song: with the piano's own player it is asked on the first port
+	// (over the network too, if the piano answers there) after the song was loaded, when the
+	// piano is connected, and when playback starts and stops; with ConPianist's own player it
+	// is what the song has before its first note (0 if nothing) or what was set here.
 	int GetChorus(Channel ch) const;
 	// The chorus the voice of the keyboard part (the style, for a part of the
 	// accompaniment) came with: what the piano had after the last change of the voice (the
 	// style), or at connecting, if the program has not set the chorus since; -1: not known.
-	// ResetChorus sets it again (a double click on the knob).
+	// ResetChorus sets it again (a double click on the knob). For a channel of the song:
+	// the chorus of the song; with ConPianist's own player ResetChorus also gives the
+	// chorus back to the song (its later Control Change 93 messages are sent again).
 	int GetVoiceChorus(Channel ch) const;
 	void ResetChorus(Channel ch);
 	// The chorus of the part can be set and read: a keyboard part or a part of the
-	// accompaniment, the piano is controlled over USB and its second MIDI port is open.
+	// accompaniment, the piano is controlled over USB and its second MIDI port is open; or
+	// a channel of the loaded song that the song uses, while the piano is connected or
+	// ConPianist's own player plays the song.
 	bool IsChorusAvailable(Channel ch) const;
 	// A whole part of the piano as it answers an XG Dump Request (F0 43 0n 4C, byte count,
 	// address 08 nn 00, the values, checksum): the number of the part and its chorus send.
@@ -982,14 +997,18 @@ private:
 	// program remembers which answer it waits for. An answer waited for is not a message of
 	// the accompaniment: it is not recorded.
 	static const int NumKeyboardParts = 3; // Main, Layer, Left
-	static const int NumChorusParts = NumKeyboardParts + 8; // and the parts of the accompaniment (NumStyleParts)
+	static const int FirstSongChorusPart = NumKeyboardParts + 8; // after the parts of the accompaniment (NumStyleParts)
+	static const int NumChorusParts = FirstSongChorusPart + 16;  // and the channels of the song
 	static const int KeyboardChorusBits = (1 << NumKeyboardParts) - 1;
 	static const int AllChorusBits = (1 << NumChorusParts) - 1;
-	static const int StyleChorusBits = AllChorusBits & ~KeyboardChorusBits;
+	static const int SecondPortChorusBits = (1 << FirstSongChorusPart) - 1; // asked on the second port of the piano
+	static const int StyleChorusBits = SecondPortChorusBits & ~KeyboardChorusBits;
+	static const int SongChorusBits = AllChorusBits & ~SecondPortChorusBits; // asked on the first port
 	static const int ChorusAnswerMs = 500; // the piano answers in a few milliseconds
 	static int KeyboardPartIndex(Channel ch); // 0..2; -1: not a keyboard part
 	static int ChorusPartIndex(Channel ch);   // 0..NumChorusParts-1; -1: a channel without chorus here
-	static int ChorusPartNumber(int index);   // the XG part on the second port of the piano
+	static int ChorusPartNumber(int index);   // the XG part (a channel of the song: on the first port of the piano, else on the second)
+	static bool IsSongChorusPart(int index) { return index >= FirstSongChorusPart; }
 	static Channel ChorusPartChannel(int index);
 	std::atomic<int> m_partChorus[NumChorusParts];
 	std::atomic<int> m_partChorusDefault[NumChorusParts];
@@ -1002,6 +1021,13 @@ private:
 	std::atomic<int> m_chorusAsking{-1}; // the index of the part whose answer is waited for
 	int m_chorusAskSerial = 0;           // (message thread) tells the requests apart for their timeouts
 	bool IsChorusReadable() const;
+	bool IsSongChorusReadable() const; // the piano's own player plays the song, the piano is connected
+	// ConPianist's own player has loaded a song: the chorus of its channels is the song's.
+	void InitLocalSongChorus();
+	// The song is gone, or another player takes it over: the chorus of its channels is not known.
+	void ForgetSongChorus();
+	// The piano's own player has loaded a song: its chorus is asked for.
+	void SongLoadedForChorus(); // the thread of the connection
 	// Asks the parts ("bits") after "delayMs"; from any thread.
 	void RequestChorus(int bits, int delayMs);
 	void AskNextChorus(); // message thread

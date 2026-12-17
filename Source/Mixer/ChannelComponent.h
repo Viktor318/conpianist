@@ -53,9 +53,13 @@ public:
 	// ChorusRowHeight, so the window is to be that much higher): crNone: no row, as before;
 	// crSpace: the row is left empty (this channel has no chorus, its neighbours have);
 	// crKnob: the Chorus knob of the channel (see PianoController::GetChorus).
+	// "onlyIfItFits": where the height is given (the Mixer panel of the main window), the
+	// row is shown only while a Volume slider of MinVolumeWithChorus still fits under it;
+	// in a lower strip everything is where it was without the row.
 	enum ChorusRow { crNone, crSpace, crKnob };
-	void setChorusRow(ChorusRow row);
+	void setChorusRow(ChorusRow row, bool onlyIfItFits = false);
 	static const int ChorusRowHeight = 108; // as from the Reverb knob to the Volume slider
+	static const int MinVolumeWithChorus = 80;
     String voiceTitle();
     void changeListenerCallback(ChangeBroadcaster* source) override { if (source == &settings) applySettings(); }
 	void applySettings();
@@ -107,6 +111,7 @@ private:
     int inReverbChange = 0;
     std::unique_ptr<ActivityMeter> activityMeter; // Mixer channels 1..16 only
     ChorusRow chorusRow = crNone;
+    bool chorusRowOnlyIfItFits = false;
     std::unique_ptr<Label> chorusLabel;   // only where the other rows have labels
     std::unique_ptr<Slider> chorusSlider; // crKnob only
     void layoutChorusRow();

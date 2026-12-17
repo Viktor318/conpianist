@@ -65,8 +65,11 @@ MixerComponent::MixerComponent (Settings& settings, PianoController& pianoContro
     	comp.reset(new ChannelComponent(settings, pianoController, ch,
     		String("Ch. ") + String(ch - PianoController::chMidi0), false, true, false, true));
     	channelPanel->addAndMakeVisible(comp.get());
+		// the chorus of the channel, while the panel is high enough for it
+		comp->setChorusRow(ChannelComponent::crKnob, true);
 		channels.push_back(std::move(comp));
 	}
+	leftChannel->setChorusRow(ChannelComponent::crSpace, true);
 	GuiHelper::KeepSlidersFromScrolling(*channelPanel); // iPad: dragging a slider does not scroll the channels
 	channelViewport->setViewedComponent(channelPanel.get(), false);
     //[/UserPreSize]

@@ -432,7 +432,10 @@ void ChannelComponent::updateChannelState(PianoController::Aspect aspect)
 		{
 			chorusSlider->setValue(jmax(0, chorus), NotificationType::dontSendNotification);
 		}
-		chorusSlider->setTooltip(available ?
+		chorusSlider->setTooltip(isMidiChannel() ?
+			GuiHelper::TouchText(TRANS("The chorus of the channel (double click: the value of the song)"),
+				TRANS("The chorus of the channel (double touch: the value of the song)")) :
+			available ?
 			GuiHelper::TouchText(TRANS("The chorus of the part (double click: the value of the voice)"),
 				TRANS("The chorus of the part (double touch: the value of the voice)")) :
 			TRANS("The chorus can be set while the piano is connected over USB"));
@@ -461,9 +464,10 @@ void ChannelComponent::updateChannelState(PianoController::Aspect aspect)
 	partLabel->setEnabled(enabled && active);
 }
 
-void ChannelComponent::setChorusRow(ChorusRow row)
+void ChannelComponent::setChorusRow(ChorusRow row, bool onlyIfItFits)
 {
 	chorusRow = row;
+	chorusRowOnlyIfItFits = onlyIfItFits;
 	chorusLabel = nullptr;
 	chorusSlider = nullptr;
 	if (row != crNone && reverbLabel->isVisible()) // (the strip that shows the names of the rows)
@@ -491,7 +495,7 @@ void ChannelComponent::setChorusRow(ChorusRow row)
 				const int chorus = roundToInt(chorusSlider->getValue());
 				if (chorus != pianoController.GetChorus(channel))
 				{
-					pianoController.SetKeyboardPartChorus(channel, chorus);
+					pianoController.SetChorus(channel, chorus);
 				}
 			};
 	}
@@ -507,20 +511,26 @@ void ChannelComponent::layoutChorusRow()
 		return;
 	}
 	const int delta = shrinkMenu ? 20 : 0;
+	// (before the strip has its height the row is taken as shown)
+	const bool shown = !chorusRowOnlyIfItFits || getHeight() == 0 ||
+		getHeight() - 342 + delta - ChorusRowHeight >= MinVolumeWithChorus;
+	const int rowHeight = shown ? ChorusRowHeight : 0;
 	if (chorusLabel != nullptr)
 	{
 		chorusLabel->setBounds(5, 304 - delta, 65, 24);
+		chorusLabel->setVisible(shown);
 	}
 	if (chorusSlider != nullptr)
 	{
 		chorusSlider->setBounds(0, 336 - delta, 70, 76);
+		chorusSlider->setVisible(shown);
 	}
-	volumeLabel->setTopLeftPosition(volumeLabel->getX(), 304 - delta + ChorusRowHeight);
+	volumeLabel->setTopLeftPosition(volumeLabel->getX(), 304 - delta + rowHeight);
 	if (activityMeter != nullptr)
 	{
-		activityMeter->setTopLeftPosition(activityMeter->getX(), 315 + ChorusRowHeight);
+		activityMeter->setTopLeftPosition(activityMeter->getX(), 315 + rowHeight);
 	}
-	volumeSlider->setBounds(0, 336 - delta + ChorusRowHeight, 70, jmax(40, getHeight() - 342 + delta - ChorusRowHeight));
+	volumeSlider->setBounds(0, 336 - delta + rowHeight, 70, jmax(40, getHeight() - 342 + delta - rowHeight));
 }
 
 void ChannelComponent::applySettings()
