@@ -1,0 +1,854 @@
+# -*- coding: utf-8 -*-
+"""Piano score (MusicXML) from a Yamaha song MIDI file, with chord symbols and lyrics.
+
+Right hand = channel 1, left hand = channel 2. Where the file has guide tracks (channels
+whose notes all have velocity 1, a copy of the two hands on the beat grid), the note starts
+are taken from them; elsewhere the played notes are quantized beat by beat. Chord symbols
+come from the XF chord events, lyrics from the XF lyric events (whole words in the file:
+the words of more syllables are split, the syllables go on the following notes), time and
+key signatures and the starting tempo from the meta events.
+
+As in the hand-made scores: the setup measure(s) at the start of the file, where nothing
+sounds, are left out; the section marks INTRODUCTION and END are written as INTRO (first
+measure) and END (in an empty closing measure); the score ends with a final barline. The
+notes are beamed by the rules of engraving, a note starting off the beat is tied over at the
+next beat, and a sung note (and the left-hand note in the same rhythm) is held until the next
+note, as the singer holds the syllable.
+
+Simplifications: one voice per staff - a note held under shorter notes of the same hand is
+cut at the next note, and a short gap before the next note is closed (written legato); no
+dynamics, slurs, pedal or repeat signs; no title or composer.
+
+Usage: see USAGE (Python 3 with the pyphen and cmudict packages; syllables.py beside it).
+"""
+import os
+import struct
+import sys
+from xml.sax.saxutils import escape
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # (syllables.py is beside it)
+try:
+    import syllables
+except ImportError as err:
+    if err.name == 'syllables':
+        sys.exit('A syllables.py nincs a midi2musicxml.py mellett (a repó Tools mappájában van).')
+    sys.exit('Hiányzik egy Python-csomag (%s). Telepítés:  pip install pyphen cmudict' % err.name)
+
+USAGE = r"""Zongorakotta (MusicXML) a Yamaha dalok MIDI-fájljaiból, akkordjelekkel és dalszöveggel.
+
+Használat:
+    python midi2musicxml.py [bemeneti mappa vagy fájl] [kimeneti mappa]
+
+Bemeneti mappa nélkül az aktuális mappát nézi; kimeneti mappa nélkül a kották a bemeneti
+mappán belül a MusicXML mappába kerülnek. Például a MIDI-fájlok mappájában:
+    python C:\...\conpianist\Tools\midi2musicxml.py
+ekkor a kották helye: .\MusicXML
+
+A bemeneti mappa összes MIDI-fájlját (az almappákkal együtt) átalakítja; a kották a
+kimeneti mappába kerülnek, a MIDI-fájl nevével (.musicxml kiterjesztéssel), ugyanazokkal
+az almappákkal. A kimeneti mappát magát nem nézi át. A MIDI-fájlokat nem változtatja meg;
+a kimeneti mappában a korábbi, azonos nevű kottát felülírja.
+"""
+
+# ---------------------------------------------------------------- MIDI reading
+
+class Song:
+    def __init__(self, path):
+        d = open(path, 'rb').read()
+        hl, self.fmt, ntr, self.ppq = struct.unpack('>IHHH', d[4:14])
+        pos = 8 + hl
+        self.notes = []          # (start, end, pitch, channel 1-16, velocity)
+        self.timesigs, self.keys, self.tempos = [], [], []
+        self.chords, self.lyrics = [], []
+        for _ in range(ntr):
+            while d[pos:pos + 4] != b'MTrk':
+                pos += 8 + struct.unpack('>I', d[pos + 4:pos + 8])[0]
+            ln = struct.unpack('>I', d[pos + 4:pos + 8])[0]
+            self._track(d[pos + 8:pos + 8 + ln])
+            pos += 8 + ln
+        self.notes.sort()
+
+    def _track(self, t_):
+        i = t = status = 0
+        on = {}
+
+        def vlq():
+            nonlocal i
+            v = 0
+            while True:
+                b = t_[i]
+                i += 1
+                v = (v << 7) | (b & 0x7F)
+                if b < 0x80:
+                    return v
+        while i < len(t_):
+            t += vlq()
+            b = t_[i]
+            if b == 0xFF:
+                ty = t_[i + 1]
+                i += 2
+                ln = vlq()
+                data = t_[i:i + ln]
+                i += ln
+                if ty == 0x58:
+                    self.timesigs.append((t, data[0], 2 ** data[1]))
+                elif ty == 0x59:
+                    self.keys.append((t, struct.unpack('b', data[:1])[0]))
+                elif ty == 0x51:
+                    self.tempos.append((t, 60e6 / int.from_bytes(data, 'big')))
+                elif ty == 0x7F and data[:3] == b'\x43\x7b\x01' and len(data) >= 7:
+                    self.chords.append((t, data[3], data[4], data[5], data[6]))
+                elif ty == 0x05:
+                    self.lyrics.append((t, data.decode('latin-1')))
+                continue
+            if b in (0xF0, 0xF7):
+                i += 1
+                ln = vlq()
+                i += ln
+                continue
+            if b & 0x80:
+                status = b
+                i += 1
+            hi, ch = status & 0xF0, status & 0x0F
+            if hi in (0xC0, 0xD0):
+                i += 1
+                continue
+            a, v = t_[i], t_[i + 1]
+            i += 2
+            if hi == 0x90 and v > 0:
+                on.setdefault((ch, a), []).append((t, v))
+            elif hi == 0x80 or (hi == 0x90 and v == 0):
+                if on.get((ch, a)):
+                    s, vel = on[(ch, a)].pop(0)
+                    self.notes.append((s, t, a, ch + 1, vel))
+
+
+# ---------------------------------------------------------------- measures
+
+SECTION_LABELS = ('INTRODUCTION', 'INTRO', 'INTERLUDE', 'ENDING', 'END')
+
+
+def measures_of(song):
+    ppq = song.ppq
+    sigs = sorted(song.timesigs) or [(0, 4, 4)]
+    end = max([n[1] for n in song.notes] + [t for t, *_ in song.chords] + [t for t, _ in song.lyrics] + [1])
+    out, t, k = [], 0, 0
+    num, den = 4, 4
+    while t < end:
+        while k < len(sigs) and sigs[k][0] <= t:
+            num, den = sigs[k][1], sigs[k][2]
+            k += 1
+        length = ppq * 4 * num // den
+        out.append((t, num, den, length))
+        t += length
+    return out
+
+
+def beats_of(num, den, ppq):
+    """Beat length and the subdivisions allowed in it (with their penalty, in ticks)."""
+    if den == 8 and num % 3 == 0 and num > 3:            # compound: dotted quarter beats
+        return ppq * 3 // 2, [(1, 0), (3, 10), (6, 30), (12, 70)]
+    beat = ppq * 4 // den
+    return beat, [(1, 0), (2, 10), (4, 25), (3, 35), (8, 60), (6, 60), (12, 90)]
+
+
+# ---------------------------------------------------------------- quantizing
+
+def quantize(song, measures, hand_notes):
+    """Returns the notes with quantized start and end, and for each beat (start tick)
+    the subdivision chosen."""
+    ppq = song.ppq
+    beats = []                                            # (start, length, choices)
+    for ms, num, den, length in measures:
+        b, choices = beats_of(num, den, ppq)
+        for k in range(length // b):
+            beats.append((ms + k * b, b, choices))
+    early = ppq // 24                                     # a note this much early belongs to the next beat
+
+    def beat_index(t):
+        lo, hi = 0, len(beats) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if beats[mid][0] <= t + early:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+    by_beat = {}
+    for n in hand_notes:
+        by_beat.setdefault(beat_index(n[0]), []).append(n)
+    division = {}
+    for bi, ns in by_beat.items():
+        bs, bl, choices = beats[bi]
+        best = None
+        for d, pen in choices:
+            u = bl / d
+            err = sum(abs((n[0] - bs) - round((n[0] - bs) / u) * u) for n in ns) / len(ns)
+            if best is None or err + pen < best[0]:
+                best = (err + pen, d)
+        division[bi] = best[1]
+    out = []
+    for n in hand_notes:
+        bi = beat_index(n[0])
+        bs, bl, _ = beats[bi]
+        u = bl / division[bi]
+        start = bs + int(round(round((n[0] - bs) / u) * u))
+        ebi = beat_index(n[1])
+        ebs, ebl, _ = beats[ebi]
+        eu = ebl / division.get(ebi, max(1, ebl // (ppq // 4)))   # (no notes start there: 16ths)
+        end = ebs + int(round(round((n[1] - ebs) / eu) * eu))
+        if end <= start:
+            end = start + int(round(u))
+        out.append((start, end, n[2], n[3], n[4]))
+    # (beat length, subdivision, in triplets?) - in a compound beat 3, 6 and 12 are the plain ones
+    return out, {beats[bi][0]: (beats[bi][1], d, d % 3 == 0 and beats[bi][1] != ppq * 3 // 2)
+                 for bi, d in division.items()}
+
+
+# ---------------------------------------------------------------- durations
+
+STRAIGHT = []                                             # (ticks, type, dots) for ppq 1920, longest first
+
+def init_values(ppq):
+    STRAIGHT.clear()
+    for typ, q in (('whole', 4), ('half', 2), ('quarter', 1), ('eighth', .5), ('16th', .25), ('32nd', .125), ('64th', .0625)):
+        base = int(ppq * q)
+        for dots, f in ((2, 1.75), (1, 1.5), (0, 1)):
+            STRAIGHT.append((int(base * f), typ, dots))
+    STRAIGHT.sort(key=lambda x: -x[0])
+
+
+def straight_parts(ticks):
+    parts = []
+    while ticks > 0:
+        for v, typ, dots in STRAIGHT:
+            if v <= ticks:
+                parts.append((v, typ, dots, None))
+                ticks -= v
+                break
+        else:
+            break                                         # (less than a 64th: dropped)
+    return parts
+
+
+def triplet_parts(ticks, ppq):
+    """Values under a 3:2 bracket (actual = normal * 2/3)."""
+    vals = []
+    for typ, q in (('half', 2), ('quarter', 1), ('eighth', .5), ('16th', .25), ('32nd', .125)):
+        base = int(ppq * q)
+        vals.append((base * 3 // 2 * 2 // 3, typ, 1))     # dotted
+        vals.append((base * 2 // 3, typ, 0))
+    vals.sort(key=lambda x: -x[0])
+    parts = []
+    while ticks > 0:
+        for v, typ, dots in vals:
+            if v <= ticks:
+                parts.append((v, typ, dots, 'tri'))
+                ticks -= v
+                break
+        else:
+            break
+    return parts
+
+
+# ---------------------------------------------------------------- beams
+
+BEAM_MARK = '\x00beam\x00'
+BEAM_LEVELS = {'eighth': 1, '16th': 2, '32nd': 3, '64th': 4}
+
+
+def beams_of(events, ms, num, den, ppq):
+    """The <beam> marks of the notes of one staff in one measure, by output line.
+
+    The rules of engraving (as MuseScore writes them): notes are beamed by beat - by the dotted
+    quarter in 6/8, 9/8, 12/8 - a group of eighths only may run over two beats within a half
+    of a 4/4 (or the whole of a 2/4) measure; a triplet is beamed in its own beat; a rest or a
+    note of a quarter or longer breaks the beam; the shorter values get second (third...) beams,
+    and a lone short note a hook toward the note it belongs to."""
+    compound = den == 8 and num % 3 == 0 and num > 3
+    beat = ppq * 3 // 2 if compound else ppq * 4 // den
+    length = ppq * 4 * num // den
+
+    def window(e):
+        if e[4] is not None:                               # triplets: their own beat
+            return ('t', e[4])
+        return ('b', (e[0] - ms) // beat)
+
+    # windows of beats; eighths-only halves of 4/4 (and 2/4 measures) are joined
+    halves = {}
+    if not compound and den == 4 and num in (2, 4):
+        half = length // 2 if num == 4 else length
+        for e in events:
+            halves.setdefault((e[0] - ms) // half, []).append(e)
+        joined = {h for h, es in halves.items()
+                  if all(not x[3] and x[2] == 'eighth' and x[4] is None for x in es) and len(es) > 1}
+    else:
+        half, joined = None, set()
+
+    groups, cur, cur_w = [], [], None
+    for e in events:
+        w = window(e)
+        if half and e[4] is None and (e[0] - ms) // half in joined:
+            w = ('h', (e[0] - ms) // half)
+        if e[3] or e[2] not in BEAM_LEVELS:                # rest or long note: the beam stops
+            groups.append(cur)
+            cur, cur_w = [], None
+            continue
+        if w != cur_w:
+            groups.append(cur)
+            cur, cur_w = [], w
+        cur.append(e)
+    groups.append(cur)
+
+    marks = {}
+    for g in groups:
+        if len(g) < 2:
+            continue
+        lv = [BEAM_LEVELS[e[2]] for e in g]
+        for i, e in enumerate(g):
+            m = []
+            for level in range(1, max(lv) + 1):
+                if lv[i] < level:
+                    continue
+                prev = i > 0 and lv[i - 1] >= level
+                nxt = i < len(g) - 1 and lv[i + 1] >= level
+                if level == 1:
+                    kind = 'begin' if i == 0 else 'end' if i == len(g) - 1 else 'continue'
+                elif prev and nxt:
+                    kind = 'continue'
+                elif nxt:
+                    kind = 'begin'
+                elif prev:
+                    kind = 'end'
+                elif i == 0:
+                    kind = 'forward hook'
+                elif i == len(g) - 1:
+                    kind = 'backward hook'
+                else:                                      # toward the note of its own half of the value above
+                    unit = ppq * 4 // (2 ** (level + 1)) * 2
+                    kind = 'forward hook' if (e[0] - ms) % unit == 0 else 'backward hook'
+                m.append('<beam number="%d">%s</beam>' % (level, kind))
+            marks[e[5]] = ''.join(m)
+    return marks
+
+
+# ---------------------------------------------------------------- spelling
+
+SHARP = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B']
+SHARP_ALT = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0]
+FLAT = ['C', 'D', 'D', 'E', 'E', 'F', 'G', 'G', 'A', 'A', 'B', 'B']
+FLAT_ALT = [0, -1, 0, -1, 0, 0, -1, 0, -1, 0, -1, 0]
+ORDER_SHARPS = 'FCGDAEB'
+
+
+def spell(pitch, fifths):
+    pc, octave = pitch % 12, pitch // 12 - 1
+    if fifths >= 0:
+        step, alter = SHARP[pc], SHARP_ALT[pc]
+    else:
+        step, alter = FLAT[pc], FLAT_ALT[pc]
+    # B sharp / E sharp keys and C flat are left out: good enough for these songs
+    return step, alter, octave
+
+
+def key_alters(fifths):
+    alt = {}
+    if fifths > 0:
+        for s in ORDER_SHARPS[:fifths]:
+            alt[s] = 1
+    elif fifths < 0:
+        for s in ORDER_SHARPS[::-1][:-fifths]:
+            alt[s] = -1
+    return alt
+
+
+ACC_NAME = {-2: 'flat-flat', -1: 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp'}
+
+# ---------------------------------------------------------------- chords (XF)
+
+XF_NOTE = {1: 'C', 2: 'D', 3: 'E', 4: 'F', 5: 'G', 6: 'A', 7: 'B'}
+XF_ACC = {0: -3, 1: -2, 2: -1, 3: 0, 4: 1, 5: 2, 6: 3}
+# XF chord type -> (MusicXML kind, degrees [(value, alter, type)], text shown)
+XF_KIND = {
+    0: ('major', [], ''), 1: ('major-sixth', [], '6'), 2: ('major-seventh', [], 'maj7'),
+    3: ('major-seventh', [(11, 1, 'add')], 'maj7(#11)'), 4: ('major', [(9, 0, 'add')], 'add9'),
+    5: ('major-ninth', [], 'maj9'), 6: ('major-sixth', [(9, 0, 'add')], '6/9'), 7: ('augmented', [], 'aug'),
+    8: ('minor', [], 'm'), 9: ('minor-sixth', [], 'm6'), 10: ('minor-seventh', [], 'm7'),
+    11: ('half-diminished', [], 'm7b5'), 12: ('minor', [(9, 0, 'add')], 'm(add9)'), 13: ('minor-ninth', [], 'm9'),
+    14: ('minor-11th', [], 'm11'), 15: ('major-minor', [], 'm(maj7)'), 16: ('major-minor', [(9, 0, 'add')], 'm(maj9)'),
+    17: ('diminished', [], 'dim'), 18: ('diminished-seventh', [], 'dim7'), 19: ('dominant', [], '7'),
+    20: ('suspended-fourth', [(7, -1, 'add')], '7sus4'), 21: ('dominant', [(5, -1, 'alter')], '7(b5)'),
+    22: ('dominant-ninth', [], '9'), 23: ('dominant', [(11, 1, 'add')], '7(#11)'), 24: ('dominant-13th', [], '13'),
+    25: ('dominant', [(9, -1, 'add')], '7(b9)'), 26: ('dominant', [(13, -1, 'add')], '7(b13)'),
+    27: ('dominant', [(9, 1, 'add')], '7(#9)'), 28: ('major-seventh', [(5, 1, 'alter')], 'maj7(#5)'),
+    29: ('augmented-seventh', [], '7(#5)'), 30: ('none', [], ''), 31: ('power', [], '5'),
+    32: ('suspended-fourth', [], 'sus4'), 33: ('suspended-second', [], 'sus2'),
+}
+
+
+def xf_note(b):
+    n, a = b & 0x0F, b >> 4
+    if n not in XF_NOTE:
+        return None
+    return XF_NOTE[n], XF_ACC.get(a, 0)
+
+
+def harmony_xml(root, ctype, bass, offset):
+    r = xf_note(root)
+    if r is None or ctype not in XF_KIND:
+        return ''
+    kind, degrees, text = XF_KIND[ctype]
+    s = '<harmony print-frame="no"><root><root-step>%s</root-step>%s</root>' % (
+        r[0], '<root-alter>%d</root-alter>' % r[1] if r[1] else '')
+    s += '<kind text="%s">%s</kind>' % (escape(text), kind)
+    b = xf_note(bass) if bass != 0x7F else None
+    if b:
+        s += '<bass><bass-step>%s</bass-step>%s</bass>' % (b[0], '<bass-alter>%d</bass-alter>' % b[1] if b[1] else '')
+    for value, alter, typ in degrees:
+        s += '<degree><degree-value>%d</degree-value><degree-alter>%d</degree-alter><degree-type>%s</degree-type></degree>' % (value, alter, typ)
+    if offset:
+        s += '<offset>%d</offset>' % offset
+    return s + '<staff>1</staff></harmony>'
+
+
+# ---------------------------------------------------------------- the score
+
+def build(path, out_path):
+    song = Song(path)
+    ppq = song.ppq
+    init_values(ppq)
+    measures = measures_of(song)
+    # the setup measure(s) at the start, where nothing plays at all, are left out
+    # (as in the hand-made scores): the score starts with the first measure that sounds
+    first = min(n[0] for n in song.notes)
+    dropped = 0
+    while len(measures) > 1 and measures[1][0] <= first:
+        measures.pop(0)
+        dropped += 1
+    guide_ch = {c for c in range(1, 17) if [n for n in song.notes if n[3] == c] and
+                max(n[4] for n in song.notes if n[3] == c) <= 1}
+    guide = sorted(n for n in song.notes if n[3] in guide_ch)
+    hands = []
+    snapped = 0
+    for n in song.notes:
+        if n[3] not in (1, 2):
+            continue
+        start = n[0]
+        best = None
+        for g in guide:                                   # (small files: plain search is fast enough)
+            if g[2] == n[2] and abs(g[0] - start) <= ppq // 6:
+                if best is None or abs(g[0] - start) < abs(best - start):
+                    best = g[0]
+        if best is not None:
+            snapped += 1
+            start = best
+        hands.append((start, n[1] - n[0] + start, n[2], n[3], n[4]))
+    q, divisions = quantize(song, measures, hands)
+
+    # events per staff: (start, end, [pitches]) - one voice, chords by start
+    staves = {}
+    for st, ch in ((1, 1), (2, 2)):
+        ns = sorted(n for n in q if n[3] == ch)
+        starts = sorted({n[0] for n in ns})
+        evs = []
+        for k, s in enumerate(starts):
+            chord = [n for n in ns if n[0] == s]
+            end = max(n[1] for n in chord)
+            if k + 1 < len(starts):
+                nxt = starts[k + 1]
+                end = min(end, nxt)
+                # a short gap before the next note is the touch, not a rest (legato in the score)
+                if 0 < nxt - end <= min(ppq // 2, (nxt - s) // 2):
+                    end = nxt
+            evs.append((s, end, sorted({n[2] for n in chord})))
+        staves[st] = evs
+
+    keys = sorted(song.keys) or [(0, 0)]
+    tempos = sorted(song.tempos)
+    chords = []
+    for t, r, ct, bn, bt in sorted(song.chords):
+        if ct == 34:                                      # "cancel": no chord
+            continue
+        g = ppq // 2
+        chords.append((int(round(t / g) * g), r, ct, bn))
+
+    # lyrics: text per word piece, words joined across events, line marks dropped
+    lyr = []
+    words_end, label_next = True, False
+    breaks = []                                            # line breaks and section starts of the lyrics
+
+    def close_word():
+        # a word end mark ("^" or a line break) in an event of its own ends the word before it
+        if lyr and lyr[-1][1] == 'lyric' and lyr[-1][3] in ('begin', 'middle'):
+            t_, kind, tx, sy = lyr[-1]
+            lyr[-1] = (t_, kind, tx, 'single' if sy == 'begin' else 'end')
+
+    for t, raw in sorted(song.lyrics):
+        raw = raw.replace('\\', '').replace('\r', '').replace('\n', '')   # (XF escapes parentheses: "\(")
+        body = raw.lstrip('/')
+        if raw.strip() == '/':
+            breaks.append(('lone', t))
+        elif raw.startswith('/'):
+            breaks.append(('before', t))
+        elif raw.endswith('/'):
+            breaks.append(('after', t))
+        if raw.startswith('/'):
+            close_word()
+            words_end = True
+        if label_next and body.replace('/', '').replace('^', '').strip().upper() not in SECTION_LABELS:
+            label_next = False                             # ("<" alone before a lyric: a section start without name)
+        if label_next or body.startswith('<'):
+            name = (body[1:] if body.startswith('<') else body).replace('/', '').replace('^', ' ').strip()
+            close_word()
+            words_end = True
+            label_next = not name                          # ("<" alone: the label is in the next event)
+            if name:
+                lyr.append((t, 'label', name, None))
+                breaks.append(('before', t))
+            continue
+        text = body.replace('/', '')
+        ends = text.endswith('^') or text.endswith(' ') or raw.endswith('/')
+        text = text.replace('^', ' ').strip()
+        if len(text) > 1 and text.endswith('-'):           # a syllable already split in the file ("E-", "I-")
+            text, ends = text[:-1], False
+        if not text:
+            if ends:
+                close_word()
+                words_end = True
+            continue
+        if words_end and ends:
+            syl = 'single'
+        elif words_end:
+            syl = 'begin'
+        elif ends:
+            syl = 'end'
+        else:
+            syl = 'middle'
+        lyr.append((t, 'lyric', text, syl))
+        words_end = ends
+
+    # lyric -> the right-hand note start nearest to it
+    rh_starts = [e[0] for e in staves[1] if e[2]]
+    lyric_at, labels, loose, placed = {}, [], [], []
+    stats_split = [0]
+    stats_held = [0]
+    for t, kind, text, syl in lyr:
+        if kind == 'label':
+            labels.append((t, text))
+            continue
+        s = min(rh_starts, key=lambda x: abs(x - t)) if rh_starts else None
+        if s is None or abs(s - t) > ppq:
+            # the right hand does not play the sung melody here: the words go under the staff as text
+            loose.append((t, text))
+            continue
+        if s in lyric_at:
+            prev_text, prev_syl = lyric_at[s]
+            starts = prev_syl in ('single', 'begin')
+            ends = syl in ('single', 'end')
+            lyric_at[s] = (prev_text + ' ' + text, {(1, 1): 'single', (1, 0): 'begin', (0, 1): 'end', (0, 0): 'middle'}[(starts, ends)])
+        else:
+            lyric_at[s] = (text, syl)
+        placed.append((s, t))
+
+    # The lyric events hold whole words: a word of more syllables is split, its syllables go on
+    # the right-hand notes after the word's note, up to the next word (as many as there are).
+    later = sorted([x[0] for x in lyr if x[1] == 'lyric'] + [s for s, _ in placed])
+    for s, t in placed:
+        if s not in lyric_at or ' ' in lyric_at[s][0]:
+            continue                                       # (two words on one note stay as they are)
+        text, syl = lyric_at[s]
+        limit = min([x for x in later if x > max(s, t)], default=1 << 62)
+        free = [x for x in rh_starts if s < x < limit and x not in lyric_at][:8]
+        parts = syllables.split(text, min(syllables.count(text), 1 + len(free)))
+        if len(parts) < 2:
+            continue
+        starts_word = syl in ('single', 'begin')
+        ends_word = syl in ('single', 'end')
+        for k, (x, piece) in enumerate(zip([s] + free, parts)):
+            first, last = k == 0, k == len(parts) - 1
+            kind = ('begin' if starts_word else 'middle') if first else (('end' if ends_word else 'middle') if last else 'middle')
+            lyric_at[x] = (piece, kind)
+        stats_split[0] += 1
+
+    # A sung syllable lasts until the next note (the piano part may play it short): the right-hand
+    # note under a syllable is held to the next note, unless the line of the text ends there, the
+    # gap is a beat or more, or no more text follows (neither a syllable on the next note nor the
+    # rest of the word).
+    tol = ppq // 4
+    held = set()
+    evs = staves[1]
+    for k in range(len(evs) - 1):
+        s, e, ps = evs[k]
+        if not ps or s not in lyric_at:
+            continue
+        nxt = evs[k + 1][0]
+        if e >= nxt:
+            continue
+        m = [x for x in measures if x[0] <= s][-1] if measures[0][0] <= s else measures[0]
+        if nxt - e >= beats_of(m[1], m[2], ppq)[0]:
+            continue
+        if any((kind == 'after' and s - tol <= b < nxt - tol) or (kind == 'before' and s + tol < b <= nxt + tol)
+               or (kind == 'lone' and s < b < nxt + tol) for kind, b in breaks):
+            continue
+        if not (nxt in lyric_at or lyric_at[s][1] in ('begin', 'middle')):
+            continue
+        evs[k] = (s, nxt, ps)
+        held.add((s, nxt))
+        stats_held[0] += 1
+    # where the left hand plays the same rhythm (a note at the same start, the next one at the
+    # same next start), it is held the same way
+    lh = staves[2]
+    for k in range(len(lh) - 1):
+        s, e, ps = lh[k]
+        if ps and e < lh[k + 1][0] and (s, lh[k + 1][0]) in held:
+            lh[k] = (s, lh[k + 1][0], ps)
+            stats_held[0] += 1
+
+    o = ['<?xml version="1.0" encoding="UTF-8"?>',
+         '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
+         '<score-partwise version="4.0">',
+         ' <identification><encoding><software>ConPianist midi2musicxml</software></encoding></identification>',
+         ' <part-list><score-part id="P1"><part-name print-object="no">Piano</part-name></score-part></part-list>',
+         ' <part id="P1">']
+    A = o.append
+    prev_sig = prev_key = None
+    stats = {'measures': len(measures), 'dropped': dropped, 'notes': 0, 'snapped': snapped, 'hand_notes': len(hands),
+             'chords': 0, 'lyrics': 0, 'split_words': stats_split[0], 'held': stats_held[0], 'guide': sorted(guide_ch)}
+    # the score ends with the last measure in which a note sounds or a chord is marked (the empty
+    # measures after it - made only by lyric events of the file - are left out); a song with an END mark of
+    # the file gets one more, empty closing measure with the END mark in it
+    last_sound = max([e[1] for st in (1, 2) for e in staves[st] if e[2]] + [1])
+    last_sound = max([last_sound] + [t + 1 for t, cr, ct, *_ in song.chords if ct != 34])   # (the accompaniment plays on)
+    measures = [m for m in measures if m[0] < last_sound] or measures[:1]
+    end_mi = None
+    if any(text.upper() == 'END' for _, text in labels):
+        ms_, num_, den_, len_ = measures[-1]
+        measures.append((ms_ + len_, num_, den_, len_))
+        end_mi = len(measures) - 1
+    stats['measures'] = len(measures)
+
+    def between_staves(text):
+        # a section mark at the start of the measure, between the two staves, in plain letters
+        # (placed as INTRO in the hand-made scores: below the upper staff)
+        A('   <direction placement="below"><direction-type><words default-y="-40" relative-y="-37.41">%s</words>'
+          '</direction-type><staff>1</staff></direction>' % text)
+
+    for mi, (ms, num, den, length) in enumerate(measures):
+        me = ms + length
+        fifths = [f for t, f in keys if t <= ms + ppq // 4][-1] if [f for t, f in keys if t <= ms + ppq // 4] else 0
+        A('  <measure number="%d">' % (mi + 1))
+        attrs = ''
+        if mi == 0:
+            attrs += '<divisions>%d</divisions>' % ppq
+        if fifths != prev_key:
+            attrs += '<key><fifths>%d</fifths></key>' % fifths
+            prev_key = fifths
+        if (num, den) != prev_sig:
+            attrs += '<time><beats>%d</beats><beat-type>%d</beat-type></time>' % (num, den)
+            prev_sig = (num, den)
+        if mi == 0:
+            attrs += '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>'
+        if attrs:
+            A('   <attributes>%s</attributes>' % attrs)
+        if mi == end_mi:
+            between_staves('END')
+        # only the tempo at the start, above the first measure (the later small changes of
+        # the MIDI file - ritardandos played in - would only clutter the score)
+        here = [max((x for x in tempos if x[0] <= ms + ppq // 4), default=tempos[0])] if mi == 0 and tempos else []
+        for t, bpm in here:
+            if True:
+                compound = den == 8 and num % 3 == 0 and num > 3   # (12/8, 6/8: dotted quarter beats)
+                A('   <direction placement="above"><direction-type><metronome parentheses="no"><beat-unit>quarter</beat-unit>%s'
+                  '<per-minute>%d</per-minute></metronome></direction-type><staff>1</staff><sound tempo="%.1f"/></direction>' % (
+                      '<beat-unit-dot/>' if compound else '', round(bpm / 1.5 if compound else bpm), bpm))
+                break
+        for t, text in labels:
+            if ms <= t < me or (mi == 0 and t < ms):
+                if text.upper() in ('INTRODUCTION', 'INTRO'):
+                    between_staves('INTRO')
+                elif text.upper() == 'END':
+                    pass                                   # (written at the last measure, below)
+                else:
+                    A('   <direction placement="above"><direction-type><words font-weight="bold">%s</words></direction-type><staff>1</staff></direction>' % escape(text))
+        for st in (1, 2):
+            if st == 2:
+                A('   <backup><duration>%d</duration></backup>' % length)
+            voice = 1 if st == 1 else 5
+            # pieces in this measure: (start, end, pitches or None for rest, tie in, tie out)
+            pieces = []
+            pos = ms
+            for s, e, ps in staves[st]:
+                if e <= ms or s >= me:
+                    continue
+                s2, e2 = max(s, ms), min(e, me)
+                if s2 > pos:
+                    pieces.append((pos, s2, None, False, False))
+                pieces.append((s2, e2, ps, s < ms, e > me))
+                pos = e2
+            if pos < me:
+                pieces.append((pos, me, None, False, False))
+            if all(p[2] is None for p in pieces):
+                if st == 1:
+                    for h in [c for c in chords if ms <= c[0] < me]:
+                        A('   ' + harmony_xml(h[1], h[2], h[3], h[0] - ms))
+                        stats['chords'] += 1
+                    for lt, w in [x for x in loose if ms <= x[0] < me]:
+                        A('   <direction placement="below"><direction-type><words font-style="italic">%s</words></direction-type>'
+                          '%s<staff>1</staff></direction>' % (escape(w), '<offset>%d</offset>' % (lt - ms) if lt > ms else ''))
+                        stats['lyric_text'] = stats.get('lyric_text', 0) + 1
+                    loose = [x for x in loose if not ms <= x[0] < me]
+                A('   <note><rest measure="yes"/><duration>%d</duration><voice>%d</voice><staff>%d</staff></note>' % (length, voice, st))
+                continue
+            # split pieces at beat boundaries where the beat is in triplets
+            split = []
+            for s, e, ps, tin, tout in pieces:
+                cuts = [s]
+                for bstart, (blen, d, trip) in divisions.items():
+                    if trip and s < bstart < e:
+                        cuts.append(bstart)
+                    if trip and s < bstart + blen < e:
+                        cuts.append(bstart + blen)
+                # a note starting off the beat is tied over at the next beat (the beat stays visible)
+                bl = beats_of(num, den, ppq)[0]
+                if (s - ms) % bl and not any(trip and bs <= s < bs + bln for bs, (bln, d, trip) in divisions.items()):
+                    nb = ms + ((s - ms) // bl + 1) * bl
+                    if nb < e:
+                        cuts.append(nb)
+                cuts = sorted(set(cuts)) + [e]
+                for k in range(len(cuts) - 1):
+                    split.append((cuts[k], cuts[k + 1], ps, tin or k > 0, tout or k < len(cuts) - 2))
+            state = dict(key_alters(fifths))
+            state_oct = {}
+            open_tuplet = None
+            events = []                                    # (start, ticks, type, rest?, triplet beat, line)
+            for s, e, ps, tin, tout in split:
+                bstart = max((b for b in divisions if b <= s), default=None)
+                tri = bstart is not None and divisions[bstart][2] and s < bstart + divisions[bstart][0] \
+                    and not (s == bstart and e == bstart + divisions[bstart][0])
+                parts = triplet_parts(e - s, ppq) if tri else straight_parts(e - s)
+                t = s
+                for k, (v, typ, dots, mark) in enumerate(parts):
+                    first, last = k == 0, k == len(parts) - 1
+                    tup = ''
+                    if mark:
+                        if open_tuplet != bstart:
+                            tup += '<tuplet type="start" bracket="yes"/>'
+                            open_tuplet = bstart
+                        if t + v >= bstart + divisions[bstart][0]:
+                            tup += '<tuplet type="stop"/>'
+                            open_tuplet = None
+                    tm = '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' if mark else ''
+                    if st == 1 and ps is not None and tin is False and first:
+                        for h in [c for c in chords if c[0] == t] + [c for c in chords if t < c[0] < t + v]:
+                            A('   ' + harmony_xml(h[1], h[2], h[3], h[0] - t))
+                            stats['chords'] += 1
+                    elif st == 1:
+                        for h in [c for c in chords if t <= c[0] < t + v]:
+                            A('   ' + harmony_xml(h[1], h[2], h[3], h[0] - t))
+                            stats['chords'] += 1
+                    if st == 1:
+                        here = [w for lt, w in loose if t <= lt < t + v]
+                        if here:
+                            first_t = min(lt for lt, w in loose if t <= lt < t + v)
+                            A('   <direction placement="below"><direction-type><words font-style="italic">%s</words></direction-type>'
+                              '%s<staff>1</staff></direction>' % (escape(' '.join(here)), '<offset>%d</offset>' % (first_t - t) if first_t > t else ''))
+                            loose = [(lt, w) for lt, w in loose if not t <= lt < t + v]
+                            stats['lyric_text'] = stats.get('lyric_text', 0) + len(here)
+                    if ps is None:
+                        A('   <note><rest/><duration>%d</duration><voice>%d</voice><type>%s</type>%s%s<staff>%d</staff>%s</note>' % (
+                            v, voice, typ, '<dot/>' * dots, tm, st, '<notations>%s</notations>' % tup if tup else ''))
+                        events.append((t, v, typ, True, bstart if mark else None, None))
+                    else:
+                        for j, p in enumerate(sorted(ps)):
+                            step, alter, octv = spell(p, fifths)
+                            acc = ''
+                            cur = state_oct.get((step, octv), state.get(step, 0))
+                            if alter != cur and not (tin and first):
+                                acc = '<accidental>%s</accidental>' % ACC_NAME[alter]
+                            state_oct[(step, octv)] = alter
+                            tie_start = tout or not last
+                            tie_stop = tin or not first
+                            ties = ('<tie type="stop"/>' if tie_stop else '') + ('<tie type="start"/>' if tie_start else '')
+                            tied = ('<tied type="stop"/>' if tie_stop else '') + ('<tied type="start"/>' if tie_start else '')
+                            lyr_xml = ''
+                            if st == 1 and j == 0 and first and not tin and t in lyric_at:
+                                text, syl = lyric_at.pop(t)
+                                lyr_xml = '<lyric number="1"><syllabic>%s</syllabic><text>%s</text></lyric>' % (syl, escape(text))
+                                stats['lyrics'] += 1
+                            nots = tied + (tup if j == 0 else '')
+                            A('   <note>%s<pitch><step>%s</step>%s<octave>%d</octave></pitch><duration>%d</duration>%s<voice>%d</voice>'
+                              '<type>%s</type>%s%s%s<staff>%d</staff>%s%s%s</note>' % (
+                                  '<chord/>' if j else '', step, '<alter>%d</alter>' % alter if alter else '', octv, v, ties, voice,
+                                  typ, '<dot/>' * dots, acc, tm, st, BEAM_MARK if j == 0 else '',
+                                  '<notations>%s</notations>' % nots if nots else '', lyr_xml))
+                            if j == 0:
+                                events.append((t, v, typ, False, bstart if mark else None, len(o) - 1))
+                            if j == 0 and first and not tin:
+                                stats['notes'] += 1
+                    t += v
+            for idx, marks in beams_of(events, ms, num, den, ppq).items():
+                o[idx] = o[idx].replace(BEAM_MARK, marks, 1)
+        if mi == len(measures) - 1:
+            A('   <barline location="right"><bar-style>light-heavy</bar-style></barline>')
+        A('  </measure>')
+    A(' </part>')
+    A('</score-partwise>')
+    with open(out_path, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(line.replace(BEAM_MARK, '') for line in o) + '\n')
+    return stats
+
+
+def convert_all(src, dst):
+    """Converts one file or every MIDI file of a folder; one line per file, then a summary."""
+    if os.path.isfile(src):
+        jobs = [(src, os.path.join(dst, os.path.splitext(os.path.basename(src))[0] + '.musicxml'))]
+    else:
+        jobs = []
+        skip = os.path.normcase(os.path.abspath(dst))
+        for root, dirs, files in os.walk(src):
+            dirs[:] = sorted(d for d in dirs if os.path.normcase(os.path.abspath(os.path.join(root, d))) != skip)
+            for name in sorted(files):
+                if name.lower().endswith(('.mid', '.midi')):
+                    rel = os.path.relpath(os.path.join(root, name), src)
+                    jobs.append((os.path.join(root, name), os.path.join(dst, os.path.splitext(rel)[0] + '.musicxml')))
+    if not jobs:
+        print('Nem találtam MIDI-fájlt: %s' % src)
+        return 1
+    done = failed = 0
+    for path, out in jobs:
+        name = os.path.relpath(path, src) if os.path.isdir(src) else os.path.basename(path)
+        try:
+            song = Song(path)
+            if not [n for n in song.notes if n[3] in (1, 2)]:
+                print('%s: nincs hang az 1. és a 2. csatornán (jobb és bal kéz), MIDI-fájl kihagyva.' % name)
+                failed += 1
+                continue
+            os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
+            st = build(path, out)
+        except Exception as err:                         # (a broken file must not stop the others)
+            print('%s: a konvertálás nem sikerült, hibás a MIDI-fájl (%s).' % (name, err))
+            failed += 1
+            continue
+        done += 1
+        print('%s: kotta kész – %d ütem, %d akkordjel, %d szótag a hangokon%s.' % (
+            name, st['measures'], st['chords'], st['lyrics'],
+            ', %d szó a hangok alatt' % st['lyric_text'] if st.get('lyric_text') else ''))
+    print()
+    print('Összesen: %d kotta elkészült%s. Helyük: %s' % (
+        done, ', %d fájl kihagyva' % failed if failed else '', os.path.abspath(dst)))
+    return 0 if done else 1
+
+
+if __name__ == '__main__':
+    args = sys.argv[1:]
+    if args and args[0] in ('-h', '--help', '/?'):
+        print(USAGE)
+        sys.exit(0)
+    src = args[0] if args else '.'
+    if not os.path.exists(src):
+        print('Nincs ilyen fájl vagy mappa: %s' % src)
+        print(USAGE)
+        sys.exit(1)
+    base = src if os.path.isdir(src) else os.path.dirname(os.path.abspath(src))
+    dst = args[1] if len(args) > 1 else os.path.join(base, 'MusicXML')
+    sys.exit(convert_all(src, dst))

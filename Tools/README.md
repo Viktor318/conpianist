@@ -5,6 +5,53 @@
 A zongora dalaihoz tartozó vektoros kotta-PDF-ekből MusicXML-kottát készít a ConPianist kottanézetéhez, és a
 dal MIDI-fájljával ellenőrzi. Leírása: [pdf2musicxml/README.md](pdf2musicxml/README.md).
 
+## midi2musicxml.py – zongorakotta a Yamaha dalok MIDI-fájljaiból
+
+A zongora dalainak MIDI-fájljaiból (például az 50 Popular dalaiból) MusicXML-kottát készít a
+ConPianist kottanézetéhez: két kottasor (jobb kéz: 1-es, bal kéz: 2-es csatorna), akkordjelekkel
+és dalszöveggel. A kotta nem olyan szép, mint a Yamaha PDF-je, de a hangok, az akkordjelek és a
+szöveg a MIDI-fájl szerint a helyükön vannak.
+
+- **Ritmus:** ahol a fájlban vezérlősáv van (a két kéz hangjainak 1-es leütési erejű, rácsra
+  igazított másolata), a hangok kezdete abból jön; máshol a lejátszott hangokat ütemrészenként a
+  legközelebbi egyszerű ritmusra igazítja (nyolcad, tizenhatod, harmincketted, triola).
+- **Akkordjelek** az XF akkordeseményekből, **dalszöveg** az XF szövegeseményekből. A fájlban a
+  szavak egészben állnak: a több szótagú szavakat a szkript szótagokra bontja (angol kiejtési
+  szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. Ahol a jobb
+  kéz nem játssza az éneket, a szöveg dőlt betűvel a felső kottasor alá kerül.
+- Ütemmutató, előjegyzés és a kezdő tempó a fájlból; a beállító ütem (amelyben nem szól semmi)
+  kimarad, mint a kézzel készített kottákban.
+- INTRO az első ütemben, END egy üres záró ütemben (ha a fájlban van ilyen jelölés), mindkettő a
+  két kottasor között; a kotta végén kettős záró ütemvonal. A többi szakaszjelölés (INTERLUDE,
+  ENDING) a kotta fölé kerül.
+- A gerendázás a kottaírás szabályai szerint; az ütemrészen átnyúló hang az ütemrész határán
+  átkötve. Az énekelt hang a következő hangig kitart (a zongora rövidebben játszhatja), és vele a
+  bal kéz is, ahol ugyanabban a ritmusban játszik.
+
+**Korlátok:** kezenként egy szólam (a hosszabb hang a kéz következő hangjánál véget ér, a rövid
+rések bezárulnak); nincs dinamika, ív, pedál és ismétlőjel; cím és szerző nincs a kottában. A
+nem angol szavak (például spanyol) is angol szabály szerint bomlanak szótagokra.
+
+Kell hozzá: Python a `pyphen` és a `cmudict` csomaggal (`pip install pyphen cmudict`); a
+`syllables.py` (a szótagolás) mellette kell legyen.
+
+```
+python midi2musicxml.py                                  az aktuális mappa dalai (→ .\MusicXML)
+python midi2musicxml.py "C:\MIDI\dalok"                   (→ C:\MIDI\dalok\MusicXML)
+python midi2musicxml.py "C:\MIDI\dalok" "C:\MIDI\kottak"   saját kimeneti mappa
+python midi2musicxml.py "C:\MIDI\dalok\dal.mid"           egyetlen fájl
+```
+
+A bemeneti mappa összes MIDI-fájlját átalakítja (az almappákkal együtt); a kották a kimeneti
+mappába kerülnek, ugyanazokkal az almappákkal és nevekkel (`.musicxml`). Fájlonként egy sort ír
+(az ütemek, az akkordjelek és a szótagok száma), a végén összesítést. A MIDI-fájlokat nem
+változtatja meg; a kimeneti mappában a korábbi, azonos nevű kottát felülírja. Ha a szkriptet
+közvetlenül a `Songs` valamelyik mappáján futtatod, a kották átnézése után töröld a `MusicXML`
+mappát, különben a Dalválasztó a saját mappáknál a benne lévő fájlokat is mutatja; a dalok mellé
+másolt kotta pedig felülírja az ott lévő (például kézzel javított) kottát.
+
+A kották Yamaha dalokból készülnek: saját használatra valók, nem kerülnek a repóba.
+
 ## elso_utem_torlese.py – az üres kezdő ütemek törlése MIDI-fájlokból
 
 A zongora saját dalaiból mentett Yamaha MIDI-fájlok első üteme egy hang nélküli
