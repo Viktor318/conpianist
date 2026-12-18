@@ -3823,14 +3823,16 @@ const std::vector<ExtraVoice>& Presets::ExtraVoices()
 
 const ExtraVoice* Presets::FindExtraVoice(int num)
 {
-	static std::map<int, const ExtraVoice*> byNum;
-	if (byNum.empty())
-	{
-		for (const ExtraVoice& voice : ExtraVoices())
+	// filled once, also if several threads ask first at the same time (as Styles())
+	static const std::map<int, const ExtraVoice*> byNum = []()
 		{
-			byNum[voice.num] = &voice;
-		}
-	}
+			std::map<int, const ExtraVoice*> map;
+			for (const ExtraVoice& voice : ExtraVoices())
+			{
+				map[voice.num] = &voice;
+			}
+			return map;
+		}();
 	const auto it = byNum.find(num);
 	return it != byNum.end() ? it->second : nullptr;
 }
@@ -3862,6 +3864,40 @@ ReverbEffectList& Presets::ReverbEffects()
 	return reverbEffects;
 }
 
+namespace
+{
+	// The voice of the list with this path ("PRESET:/VOICE...") or number; isPath and num
+	// tell which the text is. nullptr if there is none.
+	Voice* FindListedVoice(const String& voice, bool& isPath, int& num)
+	{
+		isPath = voice.startsWith("PRESET:/VOICE");
+		num = isPath ? -1 : voice.getIntValue();
+		for (Voice& vc : voices)
+		{
+			if ((isPath && vc.path == voice) ||
+				(!isPath && vc.num == num))
+			{
+				return &vc;
+			}
+		}
+		return nullptr;
+	}
+
+	// The voice of the list with this number (the one a voice of another number is mapped
+	// to, see voiceMap)
+	Voice* FindVoiceByNum(int num)
+	{
+		for (Voice& vc : voices)
+		{
+			if (vc.num == num)
+			{
+				return &vc;
+			}
+		}
+		return nullptr;
+	}
+}
+
 String Presets::VoiceTitle(String voice)
 {
 	if (voice == "")
@@ -3869,15 +3905,11 @@ String Presets::VoiceTitle(String voice)
 		return "";
 	}
 
-	bool isPath = voice.startsWith("PRESET:/VOICE");
-	int num = isPath ? -1 : voice.getIntValue();
-	for (Voice& vc : voices)
+	bool isPath;
+	int num;
+	if (Voice* vc = FindListedVoice(voice, isPath, num))
 	{
-		if ((isPath && vc.path == voice) ||
-			(!isPath && vc.num == num))
-		{
-			return vc.title;
-		}
+		return vc->title;
 	}
 
 	if (!isPath)
@@ -3897,12 +3929,9 @@ String Presets::VoiceTitle(String voice)
 				return String(num >> 16 & 0x7f) + "-" + String(num >> 8 & 0x7f) + "-" + String(num & 0x7f);
 			}
 			num = it->second;
-			for (Voice& vc : voices)
+			if (Voice* vc = FindVoiceByNum(num))
 			{
-				if (vc.num == num)
-				{
-					return vc.category2;
-				}
+				return vc->category2;
 			}
 		}
 
@@ -3928,42 +3957,24 @@ Voice* Presets::FindVoice(String voice)
 		return nullptr;
 	}
 
-	bool isPath = voice.startsWith("PRESET:/VOICE");
-	int num = isPath ? -1 : voice.getIntValue();
-	for (Voice& vc : voices)
+	bool isPath;
+	int num;
+	if (Voice* vc = FindListedVoice(voice, isPath, num))
 	{
-		if ((isPath && vc.path == voice) ||
-			(!isPath && vc.num == num))
-		{
-			return &vc;
-		}
+		return vc;
 	}
 
 	if (!isPath)
 	{
+		// a known num voice mapped to one of the list (-1: without proper mapping)
 		std::map<int,int>::iterator it = voiceMap.find(num);
-		if (it != voiceMap.end())
+		if (it != voiceMap.end() && it->second != -1)
 		{
-			num = it->second;
-			if (num == -1)
-			{
-				// known num voice but without proper mapping
-				return nullptr;
-			}
-			for (Voice& vc : voices)
-			{
-				if (vc.num == num)
-				{
-					return &vc;
-				}
-			}
+			return FindVoiceByNum(it->second);
 		}
-
-		// unknown num voice
-		return nullptr;
 	}
 
-	// unknown path
+	// unknown num voice or path
 	return nullptr;
 }
 

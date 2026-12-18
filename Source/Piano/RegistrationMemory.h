@@ -57,6 +57,19 @@ private:
 	File file;
 	XmlElement* root = nullptr;
 
+	// the master tune in the Piano Room window: 414.0..466.0 Hz (tenths of Hz from 440 Hz)
+	static const int MinMasterTune = -260;
+	static const int MaxMasterTune = 260;
+
+	// reading and writing the elements (see the .cpp)
+	static XmlElement* GetOrCreate(XmlElement* parent, const String& name);
+	static bool ReadInt(XmlElement* parent, const String& name, int min, int max, bool clamp, int& value);
+	static void LogOutOfRange(const String& name, const String& text, const String& range, bool clamp);
+	static void LoadInt(XmlElement* parent, const String& name, int min, int max,
+		const std::function<void(int)>& set, bool clamp = true);
+	static void LoadYes(XmlElement* parent, const String& name, const std::function<void(bool)>& set);
+	static void LoadText(XmlElement* parent, const String& name, const std::function<void(const String&)>& set);
+
 	static bool IsSongChannel(PianoController::Channel channel)
 		{ return PianoController::chMidi1 <= channel && channel <= PianoController::chMidi16; }
 	void SaveChannel(PianoController::Channel channel, String name);

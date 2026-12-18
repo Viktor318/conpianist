@@ -124,6 +124,66 @@ String RegistrationMemory::GetSongName(const File& file)
 // The piano reports the loaded style a moment later.
 static const int OtsLinkSuspendMs = 5000;
 
+XmlElement* RegistrationMemory::GetOrCreate(XmlElement* parent, const String& name)
+{
+	XmlElement* element = parent->getChildByName(name);
+	return element ? element : parent->createNewChildElement(name);
+}
+
+// The number in a child element (if there is one): a value outside min..max is moved into
+// the range (clamp), or left out (a channel number, a code: moved, it would be wrong too).
+// The log tells what was in the file.
+bool RegistrationMemory::ReadInt(XmlElement* parent, const String& name, int min, int max, bool clamp, int& value)
+{
+	XmlElement* element = parent->getChildByName(name);
+	if (!element)
+	{
+		return false;
+	}
+	const String text = element->getAllSubText();
+	value = text.getIntValue();
+	if (value >= min && value <= max)
+	{
+		return true;
+	}
+	LogOutOfRange(name, text, String(min) + ".." + String(max), clamp);
+	value = jlimit(min, max, value);
+	return clamp;
+}
+
+void RegistrationMemory::LogOutOfRange(const String& name, const String& text, const String& range, bool clamp)
+{
+	Logger::writeToLog("[REGISTRATION] " + name + " \"" + text.trim() + "\" is outside " + range +
+		(clamp ? ", moved into the range" : ", left out"));
+}
+
+void RegistrationMemory::LoadInt(XmlElement* parent, const String& name, int min, int max,
+	const std::function<void(int)>& set, bool clamp)
+{
+	int value;
+	if (ReadInt(parent, name, min, max, clamp, value))
+	{
+		set(value);
+	}
+}
+
+// "yes" in a child element (if there is one): true, anything else false
+void RegistrationMemory::LoadYes(XmlElement* parent, const String& name, const std::function<void(bool)>& set)
+{
+	if (XmlElement* element = parent->getChildByName(name))
+	{
+		set(element->getAllSubText().equalsIgnoreCase("yes"));
+	}
+}
+
+void RegistrationMemory::LoadText(XmlElement* parent, const String& name, const std::function<void(const String&)>& set)
+{
+	if (XmlElement* element = parent->getChildByName(name))
+	{
+		set(element->getAllSubText());
+	}
+}
+
 void RegistrationMemory::Load()
 {
 	std::unique_ptr<XmlElement> savedState = XmlDocument::parse(file);
@@ -200,11 +260,7 @@ void RegistrationMemory::Load()
 
 void RegistrationMemory::SaveChannel(PianoController::Channel channel, String name)
 {
-	XmlElement* listElement = root->getChildByName("Channels");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("Channels");
-	}
+	XmlElement* listElement = GetOrCreate(root, "Channels");
 	XmlElement* chElem = listElement->createNewChildElement(name);
 	chElem->createNewChildElement("Active")->addTextElement(pianoController.GetActive(channel) ? "yes" : "no");
 	chElem->createNewChildElement("Volume")->addTextElement(String(pianoController.GetVolume(channel)));
@@ -259,29 +315,18 @@ void RegistrationMemory::LoadChannel(PianoController::Channel channel, String na
 		return; // a Live Play channel not used in the song: its settings are in "LiveChannels"
 	}
 
-	XmlElement* el;
 	// Aux In and the song master channel cannot be switched on/off (the piano rejects it)
-	if ((el = chElem->getChildByName("Active")) &&
-		channel != PianoController::chAuxIn && channel != PianoController::chMidiMaster)
+	if (channel != PianoController::chAuxIn && channel != PianoController::chMidiMaster)
 	{
-		String value = el->getAllSubText();
-		pianoController.SetActive(channel, value.equalsIgnoreCase("yes"));
+		LoadYes(chElem, "Active", [&](bool value) { pianoController.SetActive(channel, value); });
 	}
-	if ((el = chElem->getChildByName("Volume")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetVolume(channel, value);
-	}
-	if ((el = chElem->getChildByName("Pan")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetPan(channel, value);
-	}
-	if ((el = chElem->getChildByName("Reverb")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetReverb(channel, value);
-	}
+	LoadInt(chElem, "Volume", PianoController::MinVolume, PianoController::MaxVolume,
+		[&](int value) { pianoController.SetVolume(channel, value); });
+	LoadInt(chElem, "Pan", PianoController::MinPan, PianoController::MaxPan,
+		[&](int value) { pianoController.SetPan(channel, value); });
+	LoadInt(chElem, "Reverb", PianoController::MinReverb, PianoController::MaxReverb,
+		[&](int value) { pianoController.SetReverb(channel, value); });
+	XmlElement* el;
 	if (IsSongChannel(channel) && (el = chElem->getChildByName("Voice")))
 	{
 		String value = el->getAllSubText().trim();
@@ -296,11 +341,7 @@ void RegistrationMemory::LoadChannel(PianoController::Channel channel, String na
 
 void RegistrationMemory::SaveVoice(PianoController::Channel channel, String name)
 {
-	XmlElement* listElement = root->getChildByName("Voices");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("Voices");
-	}
+	XmlElement* listElement = GetOrCreate(root, "Voices");
 
 	XmlElement* chElem = listElement->createNewChildElement(name);
 
@@ -319,26 +360,14 @@ void RegistrationMemory::LoadVoice(PianoController::Channel channel, String name
 	XmlElement* chElem = listElement->getChildByName(name);
 	if (!chElem) return;
 
-	XmlElement* el;
-	if ((el = chElem->getChildByName("Path")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetVoice(channel, value);
-	}
-	if ((el = chElem->getChildByName("Octave")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetOctave(channel, value);
-	}
+	LoadText(chElem, "Path", [&](const String& value) { pianoController.SetVoice(channel, value); });
+	LoadInt(chElem, "Octave", PianoController::MinOctave, PianoController::MaxOctave,
+		[&](int value) { pianoController.SetOctave(channel, value); });
 }
 
 void RegistrationMemory::SaveSplitPoint()
 {
-	XmlElement* listElement = root->getChildByName("Voices");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("Voices");
-	}
+	XmlElement* listElement = GetOrCreate(root, "Voices");
 	listElement->createNewChildElement("SplitPoint")->addTextElement(String(pianoController.GetSplitPoint()));
 }
 
@@ -347,10 +376,8 @@ void RegistrationMemory::LoadSplitPoint()
 	XmlElement* listElement = root->getChildByName("Voices");
 	if (!listElement) return;
 
-	XmlElement* chElem = listElement->getChildByName("SplitPoint");
-	if (!chElem) return;
-
-	pianoController.SetSplitPoint(chElem->getAllSubText().getIntValue());
+	// a key: one outside the keyboard is left out
+	LoadInt(listElement, "SplitPoint", 1, 127, [&](int value) { pianoController.SetSplitPoint(value); }, false);
 }
 
 // The accompaniment: the style, the tempo, the chord detection, its split point and its
@@ -476,11 +503,7 @@ void RegistrationMemory::LoadStyle()
 
 void RegistrationMemory::SaveReverbEffect()
 {
-	XmlElement* listElement = root->getChildByName("PianoRoom");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("PianoRoom");
-	}
+	XmlElement* listElement = GetOrCreate(root, "PianoRoom");
 	listElement->createNewChildElement("ReverbEffect")->addTextElement(String(pianoController.GetReverbEffect()));
 }
 
@@ -489,19 +512,13 @@ void RegistrationMemory::LoadReverbEffect()
 	XmlElement* listElement = root->getChildByName("PianoRoom");
 	if (!listElement) return;
 
-	XmlElement* chElem = listElement->getChildByName("ReverbEffect");
-	if (!chElem) return;
-
-	pianoController.SetReverbEffect(chElem->getAllSubText().getIntValue());
+	// a code of the piano (14 bits): one that is not is left out
+	LoadInt(listElement, "ReverbEffect", 0, 0x3fff, [&](int value) { pianoController.SetReverbEffect(value); }, false);
 }
 
 void RegistrationMemory::SavePianoRoom()
 {
-	XmlElement* listElement = root->getChildByName("PianoRoom");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("PianoRoom");
-	}
+	XmlElement* listElement = GetOrCreate(root, "PianoRoom");
 	listElement->createNewChildElement("LidPosition")->addTextElement(String(
 		pianoController.GetLidPosition() == PianoController::lpOpen ? "open" :
 		pianoController.GetLidPosition() == PianoController::lpHalf ? "half" :
@@ -536,16 +553,9 @@ void RegistrationMemory::LoadPianoRoom()
 		pianoController.SetLidPosition(value.equalsIgnoreCase("open") ? PianoController::lpOpen :
 			value.equalsIgnoreCase("half") ? PianoController::lpHalf : PianoController::lpClose);
 	}
-	if ((el = listElement->getChildByName("Environment")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetEnvironment(value);
-	}
-	if ((el = listElement->getChildByName("Brightness")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetBrightness(value);
-	}
+	// (the ranges: as in the Piano Room window)
+	LoadInt(listElement, "Environment", 0, 127, [&](int value) { pianoController.SetEnvironment(value); }, false);
+	LoadInt(listElement, "Brightness", 0, 127, [&](int value) { pianoController.SetBrightness(value); });
 	if ((el = listElement->getChildByName("TouchCurve")))
 	{
 		String value = el->getAllSubText();
@@ -569,51 +579,35 @@ void RegistrationMemory::LoadPianoRoom()
 			pianoController.SetFixedCurve(PianoController::chLayer, false);
 		}
 	}
-	if ((el = listElement->getChildByName("FixedVelocity")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetFixedVelocity(value);
-	}
+	LoadInt(listElement, "FixedVelocity", 0, 127, [&](int value) { pianoController.SetFixedVelocity(value); });
 	if ((el = listElement->getChildByName("MasterTune")))
 	{
-		// round, do not truncate: e.g. 442.3 Hz must give 23, not 22
-		int value = roundToInt((el->getAllSubText().getDoubleValue() - 440.0) * 10.0);
+		// round, do not truncate: e.g. 442.3 Hz must give 23, not 22 (tenths of Hz from
+		// 440 Hz; 414.0..466.0 Hz)
+		const String text = el->getAllSubText();
+		int value = roundToInt((text.getDoubleValue() - 440.0) * 10.0);
+		if (value < MinMasterTune || value > MaxMasterTune)
+		{
+			LogOutOfRange("MasterTune", text, "414..466", true);
+			value = jlimit(MinMasterTune, MaxMasterTune, value);
+		}
 		pianoController.SetMasterTune(value);
 	}
-	if ((el = listElement->getChildByName("Transpose")))
-	{
-		// transposition of the piano's keyboard (not of the song)
-		pianoController.SetKeyboardTranspose(el->getAllSubText().getIntValue());
-	}
-	if ((el = listElement->getChildByName("Vrm")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetVrm(value.equalsIgnoreCase("yes"));
-	}
-	if ((el = listElement->getChildByName("DamperResonance")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetDamperResonance(value);
-	}
-	if ((el = listElement->getChildByName("StringResonance")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetStringResonance(value);
-	}
-	if ((el = listElement->getChildByName("KeyOffSampling")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetKeyOffSampling(value);
-	}
+	// transposition of the piano's keyboard (not of the song)
+	LoadInt(listElement, "Transpose", PianoController::MinTranspose, PianoController::MaxTranspose,
+		[&](int value) { pianoController.SetKeyboardTranspose(value); });
+	LoadYes(listElement, "Vrm", [&](bool value) { pianoController.SetVrm(value); });
+	LoadInt(listElement, "DamperResonance", 0, PianoController::MaxResonance,
+		[&](int value) { pianoController.SetDamperResonance(value); });
+	LoadInt(listElement, "StringResonance", 0, PianoController::MaxResonance,
+		[&](int value) { pianoController.SetStringResonance(value); });
+	LoadInt(listElement, "KeyOffSampling", 0, PianoController::MaxKeyOffSampling,
+		[&](int value) { pianoController.SetKeyOffSampling(value); });
 }
 
 void RegistrationMemory::SavePlayback()
 {
-	XmlElement* listElement = root->getChildByName("Playback");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("Playback");
-	}
+	XmlElement* listElement = GetOrCreate(root, "Playback");
 	listElement->createNewChildElement("StreamLights")->addTextElement(pianoController.GetStreamLights() ? "yes" : "no");
 	listElement->createNewChildElement("StreamLightsSpeed")->addTextElement(pianoController.GetStreamFast() ? "fast" : "slow");
 	listElement->createNewChildElement("Guide")->addTextElement(pianoController.GetGuide() ? "yes" : "no");
@@ -648,33 +642,18 @@ void RegistrationMemory::LoadPlayback()
 	if (!listElement) return;
 
 	XmlElement* el;
-	if ((el = listElement->getChildByName("StreamLights")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetStreamLights(value.equalsIgnoreCase("yes"));
-	}
-	if ((el = listElement->getChildByName("StreamLightsSpeed")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetStreamFast(value.equalsIgnoreCase("fast"));
-	}
-	if ((el = listElement->getChildByName("Guide")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetGuide(value.equalsIgnoreCase("yes"));
-	}
-	if ((el = listElement->getChildByName("GuideType")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetGuideType(value.equalsIgnoreCase("any-key") ? PianoController::gtAnyKey :
-			value.equalsIgnoreCase("your-tempo") ? PianoController::gtYourTempo :
-			PianoController::gtCorrectKey);
-	}
-	if ((el = listElement->getChildByName("Tempo")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetTempo(value);
-	}
+	LoadYes(listElement, "StreamLights", [&](bool value) { pianoController.SetStreamLights(value); });
+	LoadText(listElement, "StreamLightsSpeed",
+		[&](const String& value) { pianoController.SetStreamFast(value.equalsIgnoreCase("fast")); });
+	LoadYes(listElement, "Guide", [&](bool value) { pianoController.SetGuide(value); });
+	LoadText(listElement, "GuideType", [&](const String& value)
+		{
+			pianoController.SetGuideType(value.equalsIgnoreCase("any-key") ? PianoController::gtAnyKey :
+				value.equalsIgnoreCase("your-tempo") ? PianoController::gtYourTempo :
+				PianoController::gtCorrectKey);
+		});
+	LoadInt(listElement, "Tempo", PianoController::MinTempo, PianoController::MaxTempo,
+		[&](int value) { pianoController.SetTempo(value); });
 	// with ConPianist's own player the tempo and the speed are restored exactly (the tempo
 	// above is only the tempo at the saved position); older files have neither
 	if ((el = listElement->getChildByName("Speed")) && pianoController.IsLocalPlayback())
@@ -691,36 +670,16 @@ void RegistrationMemory::LoadPlayback()
 			pianoController.SetSpeedFactor(speed / 100.0);
 		}
 	}
-	if ((el = listElement->getChildByName("Transpose")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetTranspose(value);
-	}
-	if ((el = listElement->getChildByName("RightChannel")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetPartChannel(PianoController::paRight, PianoController::Channel(value + PianoController::chMidi0));
-	}
-	if ((el = listElement->getChildByName("LeftChannel")))
-	{
-		int value = el->getAllSubText().getIntValue();
-		pianoController.SetPartChannel(PianoController::paLeft, PianoController::Channel(value + PianoController::chMidi0));
-	}
-	if ((el = listElement->getChildByName("Right")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetPart(PianoController::paRight, value.equalsIgnoreCase("yes"));
-	}
-	if ((el = listElement->getChildByName("Left")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetPart(PianoController::paLeft, value.equalsIgnoreCase("yes"));
-	}
-	if ((el = listElement->getChildByName("Backing")))
-	{
-		String value = el->getAllSubText();
-		pianoController.SetPart(PianoController::paBacking, value.equalsIgnoreCase("yes"));
-	}
+	LoadInt(listElement, "Transpose", PianoController::MinTranspose, PianoController::MaxTranspose,
+		[&](int value) { pianoController.SetTranspose(value); });
+	// the MIDI channels of the hands: a channel that is not one is left out
+	LoadInt(listElement, "RightChannel", 1, 16, [&](int value)
+		{ pianoController.SetPartChannel(PianoController::paRight, PianoController::Channel(value + PianoController::chMidi0)); }, false);
+	LoadInt(listElement, "LeftChannel", 1, 16, [&](int value)
+		{ pianoController.SetPartChannel(PianoController::paLeft, PianoController::Channel(value + PianoController::chMidi0)); }, false);
+	LoadYes(listElement, "Right", [&](bool value) { pianoController.SetPart(PianoController::paRight, value); });
+	LoadYes(listElement, "Left", [&](bool value) { pianoController.SetPart(PianoController::paLeft, value); });
+	LoadYes(listElement, "Backing", [&](bool value) { pianoController.SetPart(PianoController::paBacking, value); });
 	if ((el = listElement->getChildByName("Loop")))
 	{
 		String value = el->getAllSubText();
@@ -849,11 +808,7 @@ void RegistrationMemory::LoadLiveChannels()
 
 void RegistrationMemory::SaveSettings()
 {
-	XmlElement* listElement = root->getChildByName("Settings");
-	if (!listElement)
-	{
-		listElement = root->createNewChildElement("Settings");
-	}
+	XmlElement* listElement = GetOrCreate(root, "Settings");
 
 	XmlElement* elem = listElement->createNewChildElement("Keyboard");
 	elem->createNewChildElement("Channel")->addTextElement(String(settings.FirstKeyboardChannel())); // older versions
