@@ -400,7 +400,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     speedSlider.setTooltip(speedTip);
     // the levels of the parts of the recorded sound (in the order of PianoController::Part)
     const String partLevelTitles[NumPartLevels] = {TRANS("Right hand"), TRANS("Left hand"), TRANS("Backing")};
-    const String partLevelTip = TRANS("The level of this part in the recorded sound (100%: as recorded). Only if the parts of the song were recorded separately. Double click: 100%.");
+    const String partLevelTip = TRANS("The level of this part in the recorded sound: 60% is about as loud as the MIDI Out, 100% is as recorded. A recording in one audio file has one level: the three sliders move together. Double click: 60%.");
     for (int part = 0; part < NumPartLevels; part++)
     {
         partLevelTitleLabel[part].setText(partLevelTitles[part], NotificationType::dontSendNotification);
@@ -1083,13 +1083,17 @@ void PlaybackComponent::updateEnabledControls()
 		component->setVisible(!audio);
 	}
 	Button* const partButtons[NumPartLevels] = {rightPartButton.get(), leftPartButton.get(), backingPartButton.get()};
+	const bool separate = pianoController.HasSongAudioParts();
 	for (int part = 0; part < NumPartLevels; part++)
 	{
 		const bool has = audio && pianoController.HasSongAudioPart((PianoController::Part)part);
+		// a recording in one file: the three sliders set its one level together; the parts
+		// cannot be switched
+		const bool settable = has || (audio && !separate);
 		for (Component* component : {(Component*)&partLevelTitleLabel[part], (Component*)&partLevelSlider[part], (Component*)&partLevelLabel[part]})
 		{
 			component->setVisible(audio);
-			component->setEnabled(has);
+			component->setEnabled(settable);
 		}
 		if (audio && !has)
 		{
@@ -1292,7 +1296,7 @@ void PlaybackComponent::mouseDoubleClick(const MouseEvent& event)
 			if ((event.eventComponent == &partLevelSlider[part] || event.eventComponent == &partLevelTitleLabel[part] ||
 				event.eventComponent == &partLevelLabel[part]) && partLevelSlider[part].isEnabled())
 			{
-				pianoController.SetSongAudioLevel((PianoController::Part)part, 100);
+				pianoController.SetSongAudioLevel((PianoController::Part)part, PianoController::DefaultAudioLevel);
 				return;
 			}
 		}

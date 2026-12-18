@@ -708,6 +708,13 @@ SceneComponent::SceneComponent (Settings& settings)
 			converterHost->Close();
 			pianoController.SongAudioChanged(); // (the Audio button of the left panel)
 			chooseDefaultPlaybackSource();      // (not asked during the conversion)
+			if (songSelectorWindow != nullptr)
+			{
+				if (SongSelectorComponent* selector = songSelectorWindow->GetSelector())
+				{
+					selector->Refresh(); // the new recordings in the Sound column
+				}
+			}
 			AlertWindow::showAsync(MessageBoxOptions()
 					.withIconType(MessageBoxIconType::InfoIcon)
 					.withTitle(TRANS("Convert to FLAC"))

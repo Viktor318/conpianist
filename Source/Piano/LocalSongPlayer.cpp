@@ -238,6 +238,43 @@ bool LocalSongPlayer::FirstNotePlace(const File& file, double& fromStart, double
 	return true;
 }
 
+double LocalSongPlayer::ReadStartTempo(const File& file)
+{
+	FileInputStream stream(file);
+	MidiFile midiFile;
+	if (!stream.openedOk() || !ReadMidiFile(stream, midiFile) || midiFile.getTimeFormat() <= 0)
+	{
+		return 0.0;
+	}
+	// as Load builds its tempo map: the last tempo at the beginning of the song, 120 BPM if none
+	const int leadInTicks = LeadInTicks(midiFile);
+	double secondsPerQuarter = 0.5;
+	int bestTick = -1;
+	int bestOrder = -1;
+	int order = 0;
+	for (int t = 0; t < midiFile.getNumTracks(); t++)
+	{
+		const MidiMessageSequence* track = midiFile.getTrack(t);
+		for (int i = 0; i < track->getNumEvents(); i++, order++)
+		{
+			const MidiMessage& msg = track->getEventPointer(i)->message;
+			if (!msg.isTempoMetaEvent() || msg.getTempoSecondsPerQuarterNote() <= 0.0)
+			{
+				continue;
+			}
+			const int tick = std::max(0, roundToInt(msg.getTimeStamp()) - leadInTicks);
+			// (Load sorts the tempos by tick, stable: at tick 0 the last one in file order wins)
+			if (tick == 0 && (bestTick != 0 || order > bestOrder))
+			{
+				bestTick = 0;
+				bestOrder = order;
+				secondsPerQuarter = msg.getTempoSecondsPerQuarterNote();
+			}
+		}
+	}
+	return 60.0 / secondsPerQuarter;
+}
+
 bool LocalSongPlayer::Load(const File& file)
 {
 	FileInputStream stream(file);

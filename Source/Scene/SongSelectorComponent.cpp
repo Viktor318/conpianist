@@ -20,9 +20,12 @@
 #include "SongSelectorComponent.h"
 #include "GuiHelper.h"
 #include "PdfDocument.h"
+#include "LocalSongPlayer.h"
+#include "SongAudio.h"
 
 #include <algorithm>
 #include <map>
+#include <deque>
 
 namespace
 {
@@ -36,6 +39,31 @@ namespace
 
 	const int Margin = 10;
 	const int RowHeight = 26;
+
+	// The tempos read while the program runs (see SongSelectorComponent::TempoReader): by the
+	// path of the file, with its size and time, so a changed file is read again.
+	struct CachedTempo
+	{
+		int64 size = 0;
+		int64 modified = 0;
+		double tempo = 0.0; // 0: the file cannot be read
+	};
+	CriticalSection& TempoCacheLock()
+	{
+		static CriticalSection lock;
+		return lock;
+	}
+	std::map<String, CachedTempo>& TempoCache()
+	{
+		static std::map<String, CachedTempo> cache;
+		return cache;
+	}
+
+	// "2026-12-17T21:30:05" -> "2026-12-17 21:30"
+	String ShortDate(const String& iso)
+	{
+		return iso.substring(0, 16).replaceCharacter('T', ' ');
+	}
 
 	// the folder that is shown first: Score > 50 Popular > Pop
 	const char* const DefaultFolder = "Score/50 Popular/Pop";
@@ -215,9 +243,103 @@ private:
 };
 
 //==============================================================================
+//==============================================================================
+// Reads the tempos of the songs shown, in the background (a few milliseconds a file): the
+// list is shown at once, the tempos come a moment later. What is asked replaces what was
+// asked before (the folder shown now comes first). Tempos read once are kept while the
+// program runs (TempoCache).
+class SongSelectorComponent::TempoReader : public Thread
+{
+public:
+	explicit TempoReader(SongSelectorComponent& owner) : Thread("Song tempos"), owner(&owner)
+	{
+		startThread(Priority::low);
+	}
+
+	~TempoReader() override
+	{
+		signalThreadShouldExit();
+		notify();
+		stopThread(4000);
+	}
+
+	void Ask(const std::vector<File>& files)
+	{
+		{
+			const ScopedLock lock(queueLock);
+			queue.assign(files.begin(), files.end());
+		}
+		notify();
+	}
+
+	void run() override
+	{
+		std::vector<std::pair<String, double>> results;
+		while (!threadShouldExit())
+		{
+			File file;
+			bool more = false;
+			{
+				const ScopedLock lock(queueLock);
+				if (!queue.empty())
+				{
+					file = queue.front();
+					queue.pop_front();
+					more = !queue.empty();
+				}
+			}
+			if (file == File())
+			{
+				wait(-1);
+				continue;
+			}
+			results.push_back({file.getFullPathName(), Read(file)});
+			// shown in batches, and when nothing is left to read
+			if (!more || results.size() >= 16)
+			{
+				Component::SafePointer<SongSelectorComponent> target = owner;
+				MessageManager::callAsync([target, results]()
+					{
+						if (target != nullptr)
+						{
+							target->TemposRead(results);
+						}
+					});
+				results.clear();
+			}
+		}
+	}
+
+	// The tempo at the beginning of the song; from the cache if the file has not changed.
+	static double Read(const File& file)
+	{
+		const int64 size = file.getSize();
+		const int64 modified = file.getLastModificationTime().toMilliseconds();
+		const String path = file.getFullPathName();
+		{
+			const ScopedLock lock(TempoCacheLock());
+			auto it = TempoCache().find(path);
+			if (it != TempoCache().end() && it->second.size == size && it->second.modified == modified)
+			{
+				return it->second.tempo;
+			}
+		}
+		const double tempo = LocalSongPlayer::ReadStartTempo(file);
+		const ScopedLock lock(TempoCacheLock());
+		TempoCache()[path] = {size, modified, tempo};
+		return tempo;
+	}
+
+private:
+	Component::SafePointer<SongSelectorComponent> owner;
+	CriticalSection queueLock;
+	std::deque<File> queue;
+};
+
 SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController& pianoController) :
 	settings(settings), pianoController(pianoController)
 {
+	tempoReader = std::make_unique<TempoReader>(*this); // (before the first list is shown)
 	// the folders: the tree is built from their paths
 	rootItem = std::make_unique<FolderItem>(*this, String(), String(), 0);
 	for (const String& folder : Presets::SongFolders())
@@ -273,7 +395,9 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 	TableHeaderComponent& header = songTable.getHeader();
 	header.addColumn("#", colNumber, 40, 30, 60, TableHeaderComponent::notSortable);
 	header.addColumn(TRANS("Title"), colTitle, 300, 100, -1, TableHeaderComponent::notSortable);
+	header.addColumn("BPM", colTempo, TempoColumnWidth, TempoColumnWidth, TempoColumnWidth, TableHeaderComponent::notSortable);
 	header.addColumn(TRANS("Composer"), colComposer, 220, 80, -1, TableHeaderComponent::notSortable);
+	header.addColumn(TRANS("Sound"), colAudio, AudioColumnWidth, AudioColumnWidth, AudioColumnWidth, TableHeaderComponent::notSortable);
 	header.addColumn(TRANS("Score"), colScore, 56, 56, 56, TableHeaderComponent::notSortable);
 	header.setStretchToFitActive(true);
 	header.setPopupMenuActive(false);
@@ -363,6 +487,7 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 
 SongSelectorComponent::~SongSelectorComponent()
 {
+	tempoReader = nullptr; // (stopped first: it reports to this component)
 	pianoController.RemoveListener(this);
 	folderTree.setRootItem(nullptr);
 }
@@ -527,6 +652,25 @@ void SongSelectorComponent::SetPdf(Entry& entry, const File& pdf)
 	}
 }
 
+// The recordings of an entry (see SongAudio::GetAvailable; the MIDI file is read only if
+// the song has an info file).
+void SongSelectorComponent::SetAudio(Entry& entry)
+{
+	if (entry.file == File() || !SongAudio::GetInfoFile(entry.file).existsAsFile())
+	{
+		return;
+	}
+	const SongAudio::Available available = SongAudio::GetAvailable(entry.file);
+	entry.audioSingle = available.single;
+	entry.audioParts = available.parts;
+	for (int part = 0; part < SongAudio::NumParts; part++)
+	{
+		entry.audioPart[part] = available.parts && available.info.parts.parts[part];
+	}
+	entry.audioSingleDate = available.single ? ShortDate(available.info.single.date) : String();
+	entry.audioPartsDate = available.parts ? ShortDate(available.info.parts.date) : String();
+}
+
 // Reads the songs of the folders: the piano's own songs with their MIDI files and scores,
 // and the MIDI files of the other folders with their subfolders (a song is in the folder
 // its file is in; the subfolders that have songs are shown in the tree). The folders are
@@ -546,6 +690,7 @@ void SongSelectorComponent::ScanSongs()
 		entry.file = settings.GetSongMidi(song);
 		entry.score = settings.GetSongScore(song);
 		SetPdf(entry, settings.GetSongPdf(song));
+		SetAudio(entry);
 		allEntries.push_back(entry);
 	}
 
@@ -615,6 +760,7 @@ void SongSelectorComponent::ScanSongs()
 			entry.folder = treeFolder(file);
 			entry.score = FindScore(file);
 			SetPdf(entry, file.withFileExtension(".pdf"));
+			SetAudio(entry);
 			allEntries.push_back(entry);
 
 			// its subfolder, and the subfolders above it, for the tree
@@ -729,6 +875,45 @@ void SongSelectorComponent::UpdateEntries()
 	message.clear();
 	UpdateInfo();
 	UpdateButtons();
+	ReadTempos();
+}
+
+// The tempos of the songs shown that are not known yet are read in the background.
+void SongSelectorComponent::ReadTempos()
+{
+	std::vector<File> files;
+	for (const Entry& entry : entries)
+	{
+		if (entry.file != File() && entry.tempo == 0.0)
+		{
+			files.push_back(entry.file);
+		}
+	}
+	if (tempoReader != nullptr)
+	{
+		tempoReader->Ask(files);
+	}
+}
+
+// (message thread) Tempos read by the TempoReader: put into the list (-1: cannot be read).
+void SongSelectorComponent::TemposRead(const std::vector<std::pair<String, double>>& tempos)
+{
+	std::map<String, double> byPath(tempos.begin(), tempos.end());
+	for (std::vector<Entry>* list : {&allEntries, &entries})
+	{
+		for (Entry& entry : *list)
+		{
+			if (entry.file != File() && entry.tempo == 0.0)
+			{
+				auto it = byPath.find(entry.file.getFullPathName());
+				if (it != byPath.end())
+				{
+					entry.tempo = it->second > 0.0 ? it->second : -1.0;
+				}
+			}
+		}
+	}
+	songTable.repaint();
 }
 
 void SongSelectorComponent::UpdateInfo()
@@ -874,6 +1059,38 @@ void SongSelectorComponent::paintCell(Graphics& g, int rowNumber, int columnId, 
 			g.setFont(Font(13.0f));
 			g.drawText(entry.composer, 3, 0, width - 6, height, Justification::centredLeft, true);
 			break;
+		case colTempo:
+			if (entry.tempo > 0.0)
+			{
+				g.setColour(sideColour);
+				g.setFont(Font(13.0f));
+				g.drawText(String(roundToInt(entry.tempo)), 0, 0, width - 8, height, Justification::centredRight, false);
+			}
+			break;
+		case colAudio:
+		{
+			// three places, always the same: the MIDI file ("MID", in a frame), the recording in
+			// one audio file ("AUD", in a frame), in an audio file for each part ("MAUD", filled)
+			const Colour colour = entry.available ? Colours::white : DimTextColour;
+			const float gap = ScoreLabelGap;
+			float x = (width - (MidLabelWidth + AudLabelWidth + MaudLabelWidth + 2 * gap)) / 2.0f;
+			const float top = (height - ScoreLabelHeight) / 2.0f;
+			if (entry.file != File())
+			{
+				DrawScoreLabel(g, {x, top, MidLabelWidth, ScoreLabelHeight}, "MID", false, colour);
+			}
+			x += MidLabelWidth + gap;
+			if (entry.audioSingle)
+			{
+				DrawScoreLabel(g, {x, top, AudLabelWidth, ScoreLabelHeight}, "AUD", false, colour);
+			}
+			x += AudLabelWidth + gap;
+			if (entry.audioParts)
+			{
+				DrawScoreLabel(g, {x, top, MaudLabelWidth, ScoreLabelHeight}, "MAUD", true, colour);
+			}
+			break;
+		}
 		case colScore:
 		{
 			// two places, always the same: the MusicXML score on the left ("XML" in a frame),
@@ -948,6 +1165,34 @@ String SongSelectorComponent::getCellTooltip(int rowNumber, int columnId)
 		return {};
 	}
 	const Entry& entry = entries[rowNumber];
+	if (columnId == colTempo && entry.tempo > 0.0)
+	{
+		return TRANS("The tempo at the beginning of the song (BPM), from its MIDI file");
+	}
+	if (columnId == colAudio && entry.file != File())
+	{
+		StringArray files;
+		files.add(TRANS("MIDI file") + " (MID)");
+		if (entry.audioSingle)
+		{
+			files.add(TRANS("recorded in one audio file") + " (AUD, " + entry.audioSingleDate + ")");
+		}
+		if (entry.audioParts)
+		{
+			StringArray parts;
+			const char* const names[SongAudio::NumParts] = {"right hand", "left hand", "backing"};
+			for (int part = 0; part < SongAudio::NumParts; part++)
+			{
+				if (entry.audioPart[part])
+				{
+					parts.add(TRANS(names[part]));
+				}
+			}
+			files.add(TRANS("recorded in an audio file for each part") + ": " + parts.joinIntoString(", ") +
+				" (MAUD, " + entry.audioPartsDate + ")");
+		}
+		return files.joinIntoString("; ");
+	}
 	if (columnId == colScore && (entry.score != File() || entry.pdf != File()))
 	{
 		StringArray scores;

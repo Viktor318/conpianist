@@ -105,6 +105,10 @@ public:
 	// data (JSON) of a song has them as played measures not in the score, but the piano does
 	// not play them. 0 if the file cannot be read.
 	static int EmptyLeadMeasures(const File& file);
+	// The tempo at the beginning of the song (after the measures left out, see GetLeadIn), in
+	// BPM: what GetBaseTempo gives when the song is loaded; without loading it. 0: the file
+	// cannot be read.
+	static double ReadStartTempo(const File& file);
 
 	// The place of the first note of a song file: its measure (0-based, counted from the
 	// beginning of the song, see GetLeadIn: so always 0), and how far it is from the

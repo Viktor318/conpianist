@@ -69,7 +69,7 @@ public:
 	// adds songs at the end of the playlist; play: they are played from the first one added
 	std::function<void(const std::vector<Playlist::Item>& items, bool play)> onAddToPlaylist;
 
-	static const int DefaultWidth = 760;
+	static const int DefaultWidth = 952; // (the Title and the Composer as wide as before the BPM and Sound columns)
 	static const int DefaultHeight = 520;
 	static const int MinimumWidth = 680; // (the five buttons at the bottom are in one row)
 	static const int MinimumHeight = 380;
@@ -77,7 +77,9 @@ public:
 private:
 	class FolderItem;
 
-	enum Column { colNumber = 1, colTitle, colComposer, colScore };
+	class TempoReader;
+
+	enum Column { colNumber = 1, colTitle, colComposer, colScore, colTempo, colAudio };
 
 	struct Entry
 	{
@@ -86,6 +88,16 @@ private:
 		File score;                 // the score next to it (if there is one)
 		File pdf;                   // the PDF score (if there is one and PDFs can be shown)
 		bool pdfFollows = false;    // the PDF score has its JSON file (the measures are followed)
+		// the recordings of the song (see SongAudio::GetAvailable): in one file, in a file for
+		// each part; the parts recorded, the dates of the recordings
+		bool audioSingle = false;
+		bool audioParts = false;
+		bool audioPart[3] = {false, false, false};
+		String audioSingleDate;
+		String audioPartsDate;
+		// the tempo at the beginning of the song (BPM), read in the background (see TempoReader);
+		// 0: not known (yet), or there is no MIDI file
+		double tempo = 0.0;
 		String title;
 		String composer;
 		String folder;              // its folder in the tree ("Score/50 Popular/Pop" etc.)
@@ -106,7 +118,19 @@ private:
 	FolderItem* FindFolderItem(const String& folder) const;
 	static File FindScore(const File& midiFile);
 	static void SetPdf(Entry& entry, const File& pdf);
+	static void SetAudio(Entry& entry);
 	static void DrawScoreLabel(Graphics& g, juce::Rectangle<float> area, const String& text, bool filled, Colour colour);
+	// the labels of the Sound column: the MIDI file ("MID", in a frame), the recording in one
+	// audio file ("AUD", in a frame), in an audio file for each part ("MAUD", filled)
+	static constexpr float MidLabelWidth = 26.0f;
+	static constexpr float AudLabelWidth = 28.0f;
+	static constexpr float MaudLabelWidth = 36.0f;
+	static constexpr int TempoColumnWidth = 48;
+	static constexpr int AudioColumnWidth = 112;
+	// The tempos of the songs shown are read in the background; asked when the list changes.
+	std::unique_ptr<TempoReader> tempoReader;
+	void ReadTempos();
+	void TemposRead(const std::vector<std::pair<String, double>>& tempos);
 	// the labels of the score formats in the Score column ("XML", "PDF")
 	static constexpr float ScoreLabelWidth = 24.0f;
 	static constexpr float ScoreLabelHeight = 13.0f;

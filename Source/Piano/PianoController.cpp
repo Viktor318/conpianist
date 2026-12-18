@@ -1505,8 +1505,10 @@ void PianoController::UpdateSongAudio()
 	m_songAudio->SetPartLevel(SongAudio::ptRight, m_audioLevels[paRight] / 100.0f);
 	m_songAudio->SetPartLevel(SongAudio::ptLeft, m_audioLevels[paLeft] / 100.0f);
 	m_songAudio->SetPartLevel(SongAudio::ptBacking, m_audioLevels[paBacking] / 100.0f);
-	// (the Volume of the left panel, the master of the song: in percent, see VolumeToPercent)
-	m_songAudio->SetVolume(VolumeToPercent(m_channels[chMidiMaster].volume) / 100.0f);
+	// (the Volume of the left panel, the master of the song: in percent, see VolumeToPercent;
+	// a recording in one file: times its one level, the three levels being the same)
+	const float single = m_songAudio->HasParts() ? 1.0f : m_audioLevels[paRight] / 100.0f;
+	m_songAudio->SetVolume(VolumeToPercent(m_channels[chMidiMaster].volume) / 100.0f * single);
 }
 
 void PianoController::SongAudioChanged()
@@ -1528,9 +1530,19 @@ void PianoController::SetSongAudioVolume(int percent)
 void PianoController::SetSongAudioLevel(Part part, int percent)
 {
 	percent = jlimit(0, 100, percent);
-	if (percent != m_audioLevels[part])
+	// a recording in one file: one level, the three sliders move together
+	const bool together = m_audioActive && m_songAudio != nullptr && !m_songAudio->HasParts();
+	bool changed = false;
+	for (int p = paRight; p <= paBacking; p++)
 	{
-		m_audioLevels[part] = percent;
+		if ((p == part || together) && m_audioLevels[p] != percent)
+		{
+			m_audioLevels[p] = percent;
+			changed = true;
+		}
+	}
+	if (changed)
+	{
 		UpdateSongAudio();
 		NotifyChanged(apSongAudio);
 	}
@@ -4922,7 +4934,7 @@ bool PianoController::LoadLocalSong(const File& file)
 		m_audioLevelSong = file.getFullPathName();
 		for (int& level : m_audioLevels)
 		{
-			level = 100;
+			level = DefaultAudioLevel;
 		}
 	}
 	if (file.getFullPathName() != m_audioKeptSong)

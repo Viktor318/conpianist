@@ -300,7 +300,10 @@ public:
 	int GetSongAudioVolume() { return VolumeToPercent(GetVolume(chMidiMaster)); }
 	void SetSongAudioVolume(int percent);
 	// The level of a part of the recorded sound, 0..100 percent (100: as recorded). Every
-	// new song starts at 100. Only a recording with parts has them (HasSongAudioPart).
+	// new song starts at DefaultAudioLevel: about as loud as the MIDI Out at the same
+	// Volume (measured by Viktor, 18 Dec 2026), with room to make a part louder. A
+	// recording in one file has one level: the three are set together.
+	static const int DefaultAudioLevel = 60;
 	void SetSongAudioLevel(Part part, int percent);
 	int GetSongAudioLevel(Part part) const { return m_audioLevels[part]; }
 	bool HasSongAudioPart(Part part) const;
@@ -872,7 +875,7 @@ private:
 	bool m_audioWanted = false;              // see IsAudioWanted
 	bool m_sourceHeld = false;               // see SetSourceHeld
 	bool m_switchForNewSong = false;         // SetPlaybackSource: the loaded song is not loaded again (another one follows)
-	int m_audioLevels[3] = {100, 100, 100};  // see SetSongAudioLevel
+	int m_audioLevels[3] = {DefaultAudioLevel, DefaultAudioLevel, DefaultAudioLevel}; // see SetSongAudioLevel
 	String m_audioLevelSong;                 // the song the levels belong to
 	// Before a song is loaded: the player for it, if the recorded sound is wanted. True: changed.
 	bool ChooseSourceForSong(const File& file);                // its recording could not be loaded: played on the MIDI device
