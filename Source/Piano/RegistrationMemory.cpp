@@ -652,34 +652,43 @@ void RegistrationMemory::LoadPlayback()
 				value.equalsIgnoreCase("your-tempo") ? PianoController::gtYourTempo :
 				PianoController::gtCorrectKey);
 		});
-	LoadInt(listElement, "Tempo", PianoController::MinTempo, PianoController::MaxTempo,
-		[&](int value) { pianoController.SetTempo(value); });
-	// with ConPianist's own player the tempo and the speed are restored exactly (the tempo
-	// above is only the tempo at the saved position); older files have neither
-	if ((el = listElement->getChildByName("Speed")) && pianoController.IsLocalPlayback())
+	// The settings for practising (tempo, speed, transposition, the parts and their
+	// channels): not when the state of the last run is restored (see Options::practice).
+	if (options.practice)
 	{
-		const int speed = el->getAllSubText().getIntValue();
-		XmlElement* factorElement = listElement->getChildByName("SpeedFactor");
-		const double factor = factorElement ? factorElement->getAllSubText().getDoubleValue() : 0.0;
-		if (factor > 0)
+		// with ConPianist's own player the speed is restored exactly; older files have no
+		// speed. The tempo saved is only the tempo at the saved position (it may even be
+		// the accompaniment's): with the speed saved it is not set, as it would leave a
+		// speed of its own behind (with the recorded sound one that is kept for the notes,
+		// see ApplyLocalSpeed, and used when switching to another player).
+		double speed = 0.0;
+		if ((el = listElement->getChildByName("Speed")) && pianoController.IsLocalPlayback())
 		{
-			pianoController.SetSpeedFactor(factor);
+			XmlElement* factorElement = listElement->getChildByName("SpeedFactor");
+			const double factor = factorElement ? factorElement->getAllSubText().getDoubleValue() : 0.0;
+			const int percent = el->getAllSubText().getIntValue();
+			speed = factor > 0 ? factor : percent > 0 ? percent / 100.0 : 0.0;
 		}
-		else if (speed > 0)
+		if (speed <= 0)
 		{
-			pianoController.SetSpeedFactor(speed / 100.0);
+			LoadInt(listElement, "Tempo", PianoController::MinTempo, PianoController::MaxTempo,
+				[&](int value) { pianoController.SetTempo(value); });
 		}
+		else
+		{
+			pianoController.SetSpeedFactor(speed);
+		}
+		LoadInt(listElement, "Transpose", PianoController::MinTranspose, PianoController::MaxTranspose,
+			[&](int value) { pianoController.SetTranspose(value); });
+		// the MIDI channels of the hands: a channel that is not one is left out
+		LoadInt(listElement, "RightChannel", 1, 16, [&](int value)
+			{ pianoController.SetPartChannel(PianoController::paRight, PianoController::Channel(value + PianoController::chMidi0)); }, false);
+		LoadInt(listElement, "LeftChannel", 1, 16, [&](int value)
+			{ pianoController.SetPartChannel(PianoController::paLeft, PianoController::Channel(value + PianoController::chMidi0)); }, false);
+		LoadYes(listElement, "Right", [&](bool value) { pianoController.SetPart(PianoController::paRight, value); });
+		LoadYes(listElement, "Left", [&](bool value) { pianoController.SetPart(PianoController::paLeft, value); });
+		LoadYes(listElement, "Backing", [&](bool value) { pianoController.SetPart(PianoController::paBacking, value); });
 	}
-	LoadInt(listElement, "Transpose", PianoController::MinTranspose, PianoController::MaxTranspose,
-		[&](int value) { pianoController.SetTranspose(value); });
-	// the MIDI channels of the hands: a channel that is not one is left out
-	LoadInt(listElement, "RightChannel", 1, 16, [&](int value)
-		{ pianoController.SetPartChannel(PianoController::paRight, PianoController::Channel(value + PianoController::chMidi0)); }, false);
-	LoadInt(listElement, "LeftChannel", 1, 16, [&](int value)
-		{ pianoController.SetPartChannel(PianoController::paLeft, PianoController::Channel(value + PianoController::chMidi0)); }, false);
-	LoadYes(listElement, "Right", [&](bool value) { pianoController.SetPart(PianoController::paRight, value); });
-	LoadYes(listElement, "Left", [&](bool value) { pianoController.SetPart(PianoController::paLeft, value); });
-	LoadYes(listElement, "Backing", [&](bool value) { pianoController.SetPart(PianoController::paBacking, value); });
 	if ((el = listElement->getChildByName("Loop")))
 	{
 		String value = el->getAllSubText();

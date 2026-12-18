@@ -36,6 +36,7 @@ public:
 		bool mixer = true;
 		bool balance = true;
 		bool playback = true;
+		bool practice = true;     // with "playback": tempo, speed, transposition, the parts and their channels
 		bool pianoroom = true;
 		bool settings = true;
 		bool livechannels = true; // Live Play octaves, channels used for Live Play only

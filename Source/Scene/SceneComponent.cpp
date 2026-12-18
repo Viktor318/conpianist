@@ -2055,6 +2055,9 @@ void SceneComponent::restorePianoState()
 }
 
 // Restores the settings of the song of the last state (Mixer, Playback panel, position).
+// The song starts at its own tempo, in its own key, with its own channels for the hands
+// and with all its parts on: those are set for practising, not for the next start (as the
+// piano's own player does, see resetSongSettings).
 void SceneComponent::restoreSongState()
 {
 	const File file = settings.GetLastStateFile();
@@ -2068,6 +2071,7 @@ void SceneComponent::restoreSongState()
 		opts.pianoroom = false;
 		opts.settings = false;
 		opts.style = false;
+		opts.practice = false;
 		RegistrationMemory regmem(pianoController, settings, opts, file);
 		regmem.Load();
 	}
