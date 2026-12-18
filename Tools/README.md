@@ -17,8 +17,9 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   legközelebbi egyszerű ritmusra igazítja (nyolcad, tizenhatod, harmincketted, triola).
 - **Akkordjelek** az XF akkordeseményekből, **dalszöveg** az XF szövegeseményekből. A fájlban a
   szavak egészben állnak: a több szótagú szavakat a szkript szótagokra bontja (angol kiejtési
-  szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. Ahol a jobb
-  kéz nem játssza az éneket, a szöveg dőlt betűvel a felső kottasor alá kerül.
+  szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. A szöveg,
+  amely alatt nincs jobb kezes hang (például a háttérvokálé, vagy ahol a jobb kéz nem játssza az
+  éneket), dőlt betűvel, szótagolás nélkül a két kottasor közé kerül.
 - Ütemmutató, előjegyzés és a kezdő tempó a fájlból; a beállító ütem (amelyben nem szól semmi)
   kimarad, mint a kézzel készített kottákban.
 - INTRO az első ütemben, END egy üres záró ütemben (ha a fájlban van ilyen jelölés); ezek és a

@@ -8,6 +8,9 @@ come from the XF chord events, lyrics from the XF lyric events (whole words in t
 the words of more syllables are split, the syllables go on the following notes), time and
 key signatures and the starting tempo from the meta events.
 
+Lyrics with no right-hand note under them (sung by the backing vocals, or where the right hand
+does not play the melody) are written as text between the staves, word by word as in the file.
+
 As in the hand-made scores: the setup measure(s) at the start of the file, where nothing
 sounds, are left out; the section marks INTRODUCTION and END are written as INTRO (first
 measure) and END (in an empty closing measure), these and the other section marks between the
@@ -540,7 +543,7 @@ def build(path, out_path):
         s = min(rh_starts, key=lambda x: abs(x - t)) if rh_starts else None
         if s is None or abs(s - t) > ppq:
             # the right hand does not play the sung melody here: the words go under the staff as text
-            loose.append((t, text))
+            loose.append((int(round(t / (ppq / 4)) * (ppq // 4)), text))   # (on the 16th grid)
             continue
         if s in lyric_at:
             prev_text, prev_syl = lyric_at[s]
@@ -694,7 +697,7 @@ def build(path, out_path):
                         A('   ' + harmony_xml(h[1], h[2], h[3], h[0] - ms))
                         stats['chords'] += 1
                     for lt, w in [x for x in loose if ms <= x[0] < me]:
-                        A('   <direction placement="below"><direction-type><words font-style="italic">%s</words></direction-type>'
+                        A('   <direction placement="below"><direction-type><words default-y="-40" relative-y="-37.41" font-style="italic">%s</words></direction-type>'
                           '%s<staff>1</staff></direction>' % (escape(w), '<offset>%d</offset>' % (lt - ms) if lt > ms else ''))
                         stats['lyric_text'] = stats.get('lyric_text', 0) + 1
                     loose = [x for x in loose if not ms <= x[0] < me]
@@ -751,7 +754,7 @@ def build(path, out_path):
                         here = [w for lt, w in loose if t <= lt < t + v]
                         if here:
                             first_t = min(lt for lt, w in loose if t <= lt < t + v)
-                            A('   <direction placement="below"><direction-type><words font-style="italic">%s</words></direction-type>'
+                            A('   <direction placement="below"><direction-type><words default-y="-40" relative-y="-37.41" font-style="italic">%s</words></direction-type>'
                               '%s<staff>1</staff></direction>' % (escape(' '.join(here)), '<offset>%d</offset>' % (first_t - t) if first_t > t else ''))
                             loose = [(lt, w) for lt, w in loose if not t <= lt < t + v]
                             stats['lyric_text'] = stats.get('lyric_text', 0) + len(here)
