@@ -558,97 +558,123 @@ static String ChordSymbolName(const XmlElement& harmony)
 	return name;
 }
 
-// The parts of a MusicXML text that are not elements: comments (<!-- -->) and CDATA
-// sections (<![CDATA[ ]]>), as (begin, end) positions in order. A tag written in them
-// (e.g. a commented out <harmony>) must not be taken for an element.
-using TextRanges = std::vector<std::pair<size_t, size_t>>;
-static TextRanges IgnoredRanges(const std::string& text)
+// The text of a score is prepared for Lomse on its XML tree (pugixml): the comments, the
+// CDATA sections, empty elements and the line breaks inside tags are handled by the XML
+// parser, not by the functions below.
+
+// A node of the tree that is not only white space (white space between elements is kept
+// as it is, see PrepareScoreText).
+static bool IsSignificant(pugi::xml_node node)
 {
-	TextRanges ranges;
-	for (size_t start = text.find("<!"); start != std::string::npos; start = text.find("<!", start + 1))
+	if (node.type() != pugi::node_pcdata)
 	{
-		const char* closing = text.compare(start, 4, "<!--") == 0 ? "-->" :
-			text.compare(start, 9, "<![CDATA[") == 0 ? "]]>" : nullptr;
-		if (closing == nullptr)
-		{
-			continue; // e.g. <!DOCTYPE>
-		}
-		const size_t close = text.find(closing, start + 4);
-		const size_t end = close == std::string::npos ? text.size() : close + strlen(closing);
-		ranges.push_back({start, end});
-		start = end - 1;
+		return true;
 	}
-	return ranges;
+	for (const char* c = node.value(); *c != 0; c++)
+	{
+		if (*c != ' ' && *c != '\t' && *c != '\r' && *c != '\n')
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
-// The first position of the tag from the given position on that is not in an ignored
-// range (std::string::npos if there is none).
-static size_t FindTag(const std::string& text, const std::string& tag, size_t from, const TextRanges& ignored)
+static pugi::xml_node PreviousSignificant(pugi::xml_node node)
 {
-	for (size_t start = text.find(tag, from); start != std::string::npos; start = text.find(tag, from))
+	pugi::xml_node previous = node.previous_sibling();
+	while (previous && !IsSignificant(previous))
 	{
-		auto it = std::upper_bound(ignored.begin(), ignored.end(), start,
-			[](size_t pos, const std::pair<size_t, size_t>& range) { return pos < range.first; });
-		if (it == ignored.begin() || start >= (it - 1)->second)
-		{
-			return start;
-		}
-		from = (it - 1)->second; // in a comment or CDATA: searched on after it
+		previous = previous.previous_sibling();
 	}
-	return std::string::npos;
+	return previous;
 }
 
-// The highest voice number used by the notes of a MusicXML text (0 if none).
-static int HighestVoice(const std::string& text)
+// The elements written in a piece of text, inserted after the given node (in their order);
+// returns the last one inserted (or the given node if none).
+static pugi::xml_node InsertAfter(pugi::xml_node node, const String& elements)
 {
-	static const std::string voiceTag = "<voice>";
+	pugi::xml_document fragment;
+	const std::string text = "<x>" + elements.toStdString() + "</x>";
+	if (!fragment.load_buffer(text.data(), text.size()))
+	{
+		return node;
+	}
+	for (pugi::xml_node child : fragment.first_child().children())
+	{
+		node = node.parent().insert_copy_after(child, node);
+	}
+	return node;
+}
+
+static void InsertBefore(pugi::xml_node node, const String& elements)
+{
+	pugi::xml_document fragment;
+	const std::string text = "<x>" + elements.toStdString() + "</x>";
+	if (!fragment.load_buffer(text.data(), text.size()))
+	{
+		return;
+	}
+	for (pugi::xml_node child : fragment.first_child().children())
+	{
+		node.parent().insert_copy_before(child, node);
+	}
+}
+
+// The highest voice number used in a score (0 if none).
+static int HighestVoice(const pugi::xml_document& doc)
+{
 	int highest = 0;
-	for (size_t start = text.find(voiceTag); start != std::string::npos; start = text.find(voiceTag, start + 1))
+	for (const pugi::xpath_node& voice : doc.select_nodes("//voice"))
 	{
-		highest = jmax(highest, std::atoi(text.c_str() + start + voiceTag.size()));
+		highest = jmax(highest, std::atoi(voice.node().child_value()));
 	}
 	return highest;
 }
 
-// The duration (in divisions) of the first note after the given position of a MusicXML
-// text, or 0 if it is a grace note or it has no whole number as duration. Only a note of
-// the same measure and voice counts: 0 if the measure ends or the time goes back or
-// forward (<backup>, <forward>: another voice follows) before it.
-static int NextNoteDuration(const std::string& text, size_t position, const TextRanges& ignored)
+// The duration (in divisions) of the first note after the given element (in the same
+// measure), or 0 if it is a grace note or it has no whole number as duration. Only a note
+// of the same voice counts: 0 if the time goes back or forward (<backup>, <forward>:
+// another voice follows) or the measure ends before it.
+static int NextNoteDuration(pugi::xml_node element)
 {
-	static const std::string openTag = "<note";
-	static const std::string closeTag = "</note>";
-	size_t limit = std::string::npos;
-	for (const char* stop : {"</measure>", "<backup", "<forward"})
+	for (pugi::xml_node next = element.next_sibling(); next; next = next.next_sibling())
 	{
-		limit = std::min(limit, FindTag(text, stop, position, ignored));
-	}
-	for (size_t start = FindTag(text, openTag, position, ignored); start != std::string::npos && start < limit;
-		start = FindTag(text, openTag, start + 1, ignored))
-	{
-		const char next = start + openTag.size() < text.size() ? text[start + openTag.size()] : '\0';
-		if (next != '>' && !CharacterFunctions::isWhitespace(next))
+		if (next.type() != pugi::node_element)
 		{
-			continue; // another element (e.g. <notehead>, <notations>)
+			continue;
 		}
-		const size_t close = text.find(closeTag, start);
-		if (close == std::string::npos)
+		const std::string name = next.name();
+		if (name == "backup" || name == "forward")
 		{
 			return 0;
 		}
-		const std::string_view note(text.data() + start, close - start);
-		const size_t duration = note.find("<duration>");
-		if (note.find("<grace") != std::string_view::npos || duration == std::string_view::npos)
+		if (name == "note")
 		{
-			return 0;
+			if (next.child("grace") || !next.child("duration"))
+			{
+				return 0;
+			}
+			return std::atoi(next.child_value("duration"));
 		}
-		return std::atoi(std::string(note.substr(duration + 10, 12)).c_str());
 	}
 	return 0;
 }
 
+// The text of an element (for the JUCE XML parser, see ChordSymbolName).
+static String ElementText(pugi::xml_node element)
+{
+	struct Writer : pugi::xml_writer
+	{
+		std::string text;
+		void write(const void* data, size_t size) override { text.append(static_cast<const char*>(data), size); }
+	} writer;
+	element.print(writer, "", pugi::format_raw);
+	return String::fromUTF8(writer.text.data(), (int)writer.text.size());
+}
+
 // Lomse does not show the chord symbols of MusicXML (<harmony>): they are written into the
-// text as words above the staff (<direction>), at the same place, so they are shown like
+// score as words above the staff (<direction>), at the same place, so they are shown like
 // the other texts of the score. The file itself is not changed.
 // A chord symbol may be later than the note it is written before (<offset>, e.g. more chord
 // symbols over one long note). Lomse does not use the offset of a direction, so these would
@@ -656,16 +682,16 @@ static int NextNoteDuration(const std::string& text, size_t position, const Text
 // together, and those with an offset are moved forward in a voice of their own (one that
 // no note uses; Lomse fills it with invisible rests) up to the end of that note, so that
 // there is room for them; then the time goes back to the note.
-static String ChordSymbolsAsWords(const String& content)
+// Returns false if the score has no chord symbol.
+static bool ChordSymbolsAsWords(pugi::xml_document& doc)
 {
-	// (searched in the bytes of the text: the positions of a juce::String are counted from
-	// its beginning each time, which made a large score take very long)
-	static const std::string openTag = "<harmony";
-	static const std::string closeTag = "</harmony>";
-	const std::string text = content.toStdString();
-	const TextRanges ignored = IgnoredRanges(text);
+	const pugi::xpath_node_set harmonies = doc.select_nodes("//harmony");
+	if (harmonies.empty())
+	{
+		return false;
+	}
 	// the voice for the moved chord symbols (Lomse allows 64 voices in a part)
-	const int highestVoice = HighestVoice(text);
+	const int highestVoice = HighestVoice(doc);
 	const String offsetVoice = highestVoice < 63 ? String(highestVoice + 1) : String();
 	auto words = [](const String& name, const String& staffNumber)
 		{
@@ -675,13 +701,12 @@ static String ChordSymbolsAsWords(const String& content)
 				<< name << "</words></direction-type><staff>" << staffNumber << "</staff></direction>";
 			return direction;
 		};
-	// the chord symbols with an offset of the current group (offset, words), and their staff
+	// the chord symbols with an offset of the current group (offset, words), their staff,
+	// and the last chord symbol of the group
 	std::vector<std::pair<int, String>> moved;
 	String movedStaff;
-	std::string result;
-	result.reserve(text.size() + 4096);
-	size_t position = 0; // the text before this position is in the result
-	// writes the moved chord symbols of the group that ends at the position
+	pugi::xml_node last;
+	// writes the moved chord symbols of the group after its last chord symbol
 	auto writeMoved = [&]()
 		{
 			if (moved.empty())
@@ -704,63 +729,44 @@ static String ChordSymbolsAsWords(const String& content)
 			}
 			// up to the end of the note, with an invisible word at its end (a non-breaking
 			// space): Lomse fills the voice with a rest only up to a following object
-			const int rest = NextNoteDuration(text, position, ignored) - time;
+			const int rest = NextNoteDuration(last) - time;
 			if (rest > 0)
 			{
 				chain << "<forward><duration>" << rest << forward << words(CharPointer_UTF8("\xc2\xa0"), movedStaff);
 				time += rest;
 			}
 			chain << "<backup><duration>" << time << "</duration></backup>";
-			result += chain.toStdString();
+			InsertAfter(last, chain);
 			moved.clear();
 		};
-	for (size_t start = FindTag(text, openTag, 0, ignored); start != std::string::npos;
-		start = FindTag(text, openTag, start + 1, ignored))
+	std::vector<pugi::xml_node> removed;
+	for (const pugi::xpath_node& found : harmonies)
 	{
-		const char next = start + openTag.size() < text.size() ? text[start + openTag.size()] : '\0';
-		if (next != '>' && next != '/' && !CharacterFunctions::isWhitespace(next))
-		{
-			continue; // another element whose name begins the same way
-		}
-		const size_t tagEnd = text.find('>', start);
-		if (tagEnd == std::string::npos)
-		{
-			break;
-		}
-		size_t end = tagEnd + 1;
-		if (text[tagEnd - 1] != '/')
-		{
-			const size_t close = text.find(closeTag, tagEnd);
-			if (close == std::string::npos)
-			{
-				break;
-			}
-			end = close + closeTag.size();
-		}
-		// a group ends where something else than white space comes after a chord symbol
-		if (text.find_first_not_of(" \t\r\n", position) < start)
+		const pugi::xml_node harmony = found.node();
+		// a group ends where something else than white space comes before a chord symbol
+		if (!last || PreviousSignificant(harmony) != last)
 		{
 			writeMoved();
 		}
-		std::unique_ptr<XmlElement> harmony = parseXML(String::fromUTF8(text.data() + start, (int)(end - start)));
-		result.append(text, position, start - position);
-		position = end;
-		if (harmony == nullptr || harmony->getStringAttribute("print-object") == "no")
+		last = harmony;
+		removed.push_back(harmony);
+		std::unique_ptr<XmlElement> element = parseXML(ElementText(harmony));
+		if (element == nullptr || element->getStringAttribute("print-object") == "no")
 		{
 			continue; // not shown
 		}
-		const String name = ChordSymbolName(*harmony);
+		const String name = ChordSymbolName(*element);
 		if (name.isEmpty())
 		{
 			continue;
 		}
-		const XmlElement* staff = harmony->getChildByName("staff");
+		const XmlElement* staff = element->getChildByName("staff");
 		const String staffNumber = staff != nullptr ? staff->getAllSubText().trim() : String("1");
 		const String direction = words(name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), staffNumber);
 		// the offset in divisions, if it is a whole positive number (only such a <forward>
 		// can be written)
 		int offset = 0;
-		if (const XmlElement* offsetElement = harmony->getChildByName("offset"))
+		if (const XmlElement* offsetElement = element->getChildByName("offset"))
 		{
 			const String value = offsetElement->getAllSubText().trim();
 			if (value.containsOnly("0123456789") && value.length() <= 6)
@@ -778,86 +784,66 @@ static String ChordSymbolsAsWords(const String& content)
 		}
 		else
 		{
-			result += direction.toStdString();
+			InsertBefore(harmony, direction);
 		}
 	}
 	writeMoved();
-	result.append(text, position, std::string::npos);
-	return String::fromUTF8(result.data(), (int)result.size());
+	for (pugi::xml_node harmony : removed)
+	{
+		harmony.parent().remove_child(harmony);
+	}
+	return true;
 }
 
 // A note of a chord (<chord/>) may leave out its voice (Sibelius writes it so): the voice is
 // that of the first note of the chord. Lomse crashes when laying out such a score, so the
-// voice of the note before is written into these notes. Returns false (and leaves the text
-// as it is) if there is no such note.
-static bool AddVoiceToChordNotes(String& content)
+// voice of the note before is written into these notes. Returns false if there is no such
+// note.
+static bool AddVoiceToChordNotes(pugi::xml_document& doc)
 {
-	// (searched in the bytes of the text, see ChordSymbolsAsWords)
-	static const std::string openTag = "<note";
-	static const std::string closeTag = "</note>";
 	// the elements after <voice> in a note, in their order (the voice is put before the first)
-	static const char* const after[] = { "<type", "<dot", "<accidental", "<time-modification",
-		"<stem", "<notehead", "<staff", "<beam", "<notations", "<lyric", "<play", "<listen" };
-	const std::string text = content.toStdString();
-	std::string result;
+	static const char* const after[] = { "type", "dot", "accidental", "time-modification",
+		"stem", "notehead", "staff", "beam", "notations", "lyric", "play", "listen" };
 	bool changed = false;
 	std::string voice = "1";
-	size_t position = 0; // the text before this position is in the result
-	for (size_t start = text.find(openTag); start != std::string::npos; start = text.find(openTag, start + 1))
+	for (const pugi::xpath_node& found : doc.select_nodes("//note"))
 	{
-		const char next = start + openTag.size() < text.size() ? text[start + openTag.size()] : '\0';
-		if (next != '>' && !CharacterFunctions::isWhitespace(next))
+		pugi::xml_node note = found.node();
+		if (pugi::xml_node voiceElement = note.child("voice"))
 		{
-			continue; // another element (e.g. <notehead>, <notations>)
-		}
-		const size_t close = text.find(closeTag, start);
-		if (close == std::string::npos)
-		{
-			break;
-		}
-		const std::string_view note(text.data() + start, close - start);
-		const size_t voiceStart = note.find("<voice>");
-		if (voiceStart != std::string_view::npos)
-		{
-			const size_t voiceEnd = note.find("</voice>", voiceStart);
-			if (voiceEnd != std::string_view::npos)
-			{
-				voice = String(std::string(note.substr(voiceStart + 7, voiceEnd - voiceStart - 7))).trim().toStdString();
-			}
+			voice = String(voiceElement.child_value()).trim().toStdString();
 			continue;
 		}
-		if (note.find("<chord") == std::string_view::npos)
+		if (!note.child("chord"))
 		{
 			continue;
 		}
-		size_t insert = note.size();
-		for (const char* tag : after)
+		pugi::xml_node before;
+		for (pugi::xml_node child : note.children())
 		{
-			const size_t found = note.find(tag);
-			if (found != std::string_view::npos && found < insert)
+			const std::string name = child.name();
+			for (const char* tag : after)
 			{
-				insert = found;
+				if (child.type() == pugi::node_element && name.rfind(tag, 0) == 0)
+				{
+					before = child;
+					break;
+				}
+			}
+			if (before)
+			{
+				break;
 			}
 		}
-		if (!changed)
-		{
-			result.reserve(text.size() + 4096);
-		}
-		result.append(text, position, start + insert - position);
-		result += "<voice>" + voice + "</voice>";
-		position = start + insert;
+		pugi::xml_node added = before ? note.insert_child_before("voice", before) : note.append_child("voice");
+		added.text().set(voice.c_str());
 		changed = true;
-	}
-	if (changed)
-	{
-		result.append(text, position, std::string::npos);
-		content = String::fromUTF8(result.data(), (int)result.size());
 	}
 	return changed;
 }
 
 // The side of each fingering of a MuseScore score (above or below its note) as MuseScore
-// shows it, in the order of the <fingering> elements of the text: 1 above, -1 below, 0 not
+// shows it, in the order of the <fingering> elements of the score: 1 above, -1 below, 0 not
 // known (left as it is).
 // MuseScore writes the position of a fingering relative to its note: default-y is where
 // MuseScore placed it (it is left out if the side was set by hand, then the placement
@@ -867,14 +853,9 @@ static bool AddVoiceToChordNotes(String& content)
 // default-y does not show this. A fingering moved by hand is on the other side only if it
 // was moved past all these notes: e.g. a fingering of the lower note moved down from
 // above the fingering of the upper note stays above the notes.
-static std::vector<int> FingeringSides(const std::string& text)
+static std::vector<int> FingeringSides(const pugi::xml_document& doc)
 {
 	std::vector<int> sides;
-	pugi::xml_document doc;
-	if (!doc.load_buffer(text.data(), text.size()))
-	{
-		return sides;
-	}
 
 	// the notes: their measure, staff, time in the measure and vertical place
 	struct NoteInfo
@@ -997,108 +978,45 @@ static std::vector<int> FingeringSides(const std::string& text)
 // and the placement attribute is not the side shown when a fingering was moved to the
 // other side, so e.g. the fingerings of the lower voice in the upper staff were above,
 // among those of the upper voice.
-// Returns false (and leaves the text as it is) if there is no fingering to change.
-static bool SetFingeringPlacement(String& content)
+// Returns false if there is no fingering to change.
+static bool SetFingeringPlacement(pugi::xml_document& doc)
 {
-	if (!content.contains("<fingering") || !content.contains("<software>MuseScore"))
+	const pugi::xpath_node_set fingerings = doc.select_nodes("//fingering");
+	bool museScore = false;
+	for (const pugi::xpath_node& software : doc.select_nodes("//software"))
+	{
+		museScore = museScore || String(software.node().child_value()).startsWith("MuseScore");
+	}
+	if (fingerings.empty() || !museScore)
 	{
 		return false;
 	}
-	// (searched in the bytes of the text, see ChordSymbolsAsWords)
-	static const std::string openTag = "<fingering";
-	const std::string text = content.toStdString();
-	const std::vector<int> sides = FingeringSides(text);
-	std::string result;
+	const std::vector<int> sides = FingeringSides(doc);
 	bool changed = false;
-	size_t position = 0; // the text before this position is in the result
-	size_t index = 0;    // of the <fingering> element (the order of sides)
-	for (size_t start = text.find(openTag); start != std::string::npos; start = text.find(openTag, start + 1))
+	for (size_t i = 0; i < fingerings.size() && i < sides.size(); i++)
 	{
-		const size_t attributes = start + openTag.size();
-		const char next = attributes < text.size() ? text[attributes] : '\0';
-		if (next != '>' && next != '/' && !CharacterFunctions::isWhitespace(next))
-		{
-			continue; // another element
-		}
-		const int side = index < sides.size() ? sides[index] : 0;
-		index++;
-		const size_t tagEnd = text.find('>', attributes);
-		if (tagEnd == std::string::npos)
-		{
-			break;
-		}
-		if (side == 0)
+		if (sides[i] == 0)
 		{
 			continue;
 		}
-		std::string_view tag(text.data() + attributes, tagEnd - attributes);
-		if (!tag.empty() && tag.back() == '/')
-		{
-			tag.remove_suffix(1); // an empty element
-		}
-		if (!changed)
-		{
-			result.reserve(text.size() + 4096);
-		}
-		// the tag without its placement attribute, and the new one
-		result.append(text, position, attributes - position);
-		std::string newTag(tag);
-		const size_t oldPlacement = newTag.find(" placement=\"");
-		if (oldPlacement != std::string::npos)
-		{
-			const size_t valueEnd = newTag.find('"', oldPlacement + 12);
-			newTag.erase(oldPlacement, valueEnd == std::string::npos ? std::string::npos : valueEnd + 1 - oldPlacement);
-		}
-		result += side > 0 ? " placement=\"above\"" : " placement=\"below\"";
-		result += newTag;
-		position = attributes + tag.size();
+		pugi::xml_node fingering = fingerings[i].node();
+		fingering.remove_attribute("placement");
+		fingering.prepend_attribute("placement").set_value(sides[i] > 0 ? "above" : "below");
 		changed = true;
 	}
-	if (changed && index == sides.size()) // (else the elements were not found as in the text)
-	{
-		result.append(text, position, std::string::npos);
-		content = String::fromUTF8(result.data(), (int)result.size());
-		return true;
-	}
-	return false;
+	return changed;
 }
 
-// Removes the part groups (the brackets joining instruments) from the text of a score.
-static void RemovePartGroups(String& content)
+// Removes the part groups (the brackets joining instruments) from a score; returns false if
+// it has none.
+static bool RemovePartGroups(pugi::xml_document& doc)
 {
-	if (!content.contains("<part-group"))
+	const pugi::xpath_node_set groups = doc.select_nodes("//part-group");
+	for (const pugi::xpath_node& group : groups)
 	{
-		return;
+		group.node().parent().remove_child(group.node());
 	}
-	// (searched in the bytes of the text, see ChordSymbolsAsWords)
-	const std::string text = content.toStdString();
-	const TextRanges ignored = IgnoredRanges(text);
-	std::string result;
-	result.reserve(text.size());
-	size_t position = 0; // the text before this position is in the result
-	for (size_t start = FindTag(text, "<part-group", 0, ignored); start != std::string::npos;
-		start = FindTag(text, "<part-group", position, ignored))
-	{
-		const size_t tagEnd = text.find('>', start);
-		if (tagEnd == std::string::npos)
-		{
-			break;
-		}
-		size_t end = tagEnd + 1;
-		if (text[tagEnd - 1] != '/')
-		{
-			const size_t close = text.find("</part-group>", tagEnd);
-			if (close == std::string::npos)
-			{
-				break;
-			}
-			end = close + strlen("</part-group>");
-		}
-		result.append(text, position, start - position);
-		position = end;
-	}
-	result.append(text, position, std::string::npos);
-	content = String::fromUTF8(result.data(), (int)result.size());
+	return !groups.empty();
 }
 
 // Removes the tuplet marks (<tuplet> in the notations of a note) which have no pair in the
@@ -1109,21 +1027,10 @@ static void RemovePartGroups(String& content)
 // (Classic28 Impromptu: a tuplet begun in measure 114 is not stopped until measure 168).
 // Only the bracket and the number go: the notes keep their durations (<time-modification>).
 // Returns the number of the marks removed.
-static int RemoveUnpairedTuplets(String& content)
+static int RemoveUnpairedTuplets(pugi::xml_document& doc)
 {
-	if (!content.contains("<tuplet"))
-	{
-		return 0;
-	}
-	const std::string text = content.toStdString();
-	pugi::xml_document doc;
-	if (!doc.load_buffer(text.data(), text.size()))
-	{
-		return 0;
-	}
-
-	// the tuplet marks in the order of the text (the order of the document), and which of
-	// them have no pair
+	// the tuplet marks in the order of the score, and which of them have no pair
+	std::vector<pugi::xml_node> tuplets;
 	std::vector<bool> unpaired;
 	for (pugi::xml_node part : doc.child("score-partwise").children("part"))
 	{
@@ -1144,6 +1051,7 @@ static int RemoveUnpairedTuplets(String& content)
 						const std::string number = tuplet.attribute("number").as_string("1");
 						const std::string id = key + "/" + number;
 						const size_t index = unpaired.size();
+						tuplets.push_back(tuplet);
 						unpaired.push_back(false);
 						if (type == "start")
 						{
@@ -1180,59 +1088,15 @@ static int RemoveUnpairedTuplets(String& content)
 			unpaired[left.second.first] = true; // not stopped until the end of the part
 		}
 	}
-	if (std::find(unpaired.begin(), unpaired.end(), true) == unpaired.end())
-	{
-		return 0;
-	}
-
-	// the same marks in the text (searched in its bytes, see ChordSymbolsAsWords)
-	const TextRanges ignored = IgnoredRanges(text);
-	std::string result;
-	result.reserve(text.size());
-	size_t position = 0; // the text before this position is in the result
-	size_t index = 0;
 	int removed = 0;
-	for (size_t start = FindTag(text, "<tuplet", 0, ignored); start != std::string::npos;
-		start = FindTag(text, "<tuplet", start + 1, ignored))
+	for (size_t i = 0; i < tuplets.size(); i++)
 	{
-		const char next = start + 7 < text.size() ? text[start + 7] : '>';
-		if (next != ' ' && next != '/' && next != '>' && next != '\t' && next != '\r' && next != '\n')
+		if (unpaired[i])
 		{
-			continue; // <tuplet-actual> etc.
+			tuplets[i].parent().remove_child(tuplets[i]);
+			removed++;
 		}
-		if (index >= unpaired.size())
-		{
-			break;
-		}
-		if (!unpaired[index++] || start < position)
-		{
-			continue;
-		}
-		const size_t tagEnd = text.find('>', start);
-		if (tagEnd == std::string::npos)
-		{
-			break;
-		}
-		size_t end = tagEnd + 1;
-		if (text[tagEnd - 1] != '/')
-		{
-			const size_t close = text.find("</tuplet>", tagEnd);
-			if (close == std::string::npos)
-			{
-				break;
-			}
-			end = close + strlen("</tuplet>");
-		}
-		result.append(text, position, start - position);
-		position = end;
-		removed++;
 	}
-	if (removed == 0)
-	{
-		return 0;
-	}
-	result.append(text, position, std::string::npos);
-	content = String::fromUTF8(result.data(), (int)result.size());
 	return removed;
 }
 
@@ -1263,30 +1127,47 @@ static String ReadScoreText(const File& file)
 	return file.hasFileExtension(".mxl") ? ReadCompressedMusicXml(file) : file.loadFileAsString();
 }
 
-// Prepares the text of a score for Lomse:
-// - the score has part groups (brackets joining the instruments, written e.g. by
-//   Dorico): Lomse cannot draw them if an instrument of the group is not shown,
-//   so the groups are left out;
+// Prepares the text of a score for Lomse, on its XML tree:
 // - the score has chord symbols: Lomse does not show them, they are written into
-//   the text as words above the staff (see ChordSymbolsAsWords);
-// - a note of a chord has no voice (Sibelius): it is added (see AddVoiceToChordNotes).
+//   the score as words above the staff (see ChordSymbolsAsWords);
+// - a note of a chord has no voice (Sibelius): it is added (see AddVoiceToChordNotes);
 // - the side of the fingerings is given by their position (MuseScore): it is written into
 //   them (see SetFingeringPlacement);
 // - a tuplet mark has no pair (a score converted from a PDF): it is removed (see
-//   RemoveUnpairedTuplets).
+//   RemoveUnpairedTuplets);
+// - the score has part groups (brackets joining the instruments, written e.g. by
+//   Dorico): Lomse cannot draw them if an instrument of the group is not shown,
+//   so the groups are left out.
+// If none of these is needed, the text is left exactly as it is; otherwise the tree is
+// written back with the white space between the elements as it was. A text that is not
+// well-formed XML is left as it is too (Lomse reports it).
 static void PrepareScoreText(String& content)
 {
-	if (content.contains("<harmony"))
+	const std::string text = content.toStdString();
+	pugi::xml_document doc;
+	const unsigned options = pugi::parse_default | pugi::parse_declaration | pugi::parse_doctype |
+		pugi::parse_comments | pugi::parse_pi | pugi::parse_ws_pcdata;
+	if (!doc.load_buffer(text.data(), text.size(), options))
 	{
-		content = ChordSymbolsAsWords(content);
+		return;
 	}
-	AddVoiceToChordNotes(content);
-	SetFingeringPlacement(content);
-	RemoveUnpairedTuplets(content);
-	if (content.contains("<part-group"))
+	bool changed = ChordSymbolsAsWords(doc);
+	changed = AddVoiceToChordNotes(doc) || changed;
+	changed = SetFingeringPlacement(doc) || changed;
+	changed = RemoveUnpairedTuplets(doc) > 0 || changed;
+	changed = RemovePartGroups(doc) || changed;
+	if (!changed)
 	{
-		RemovePartGroups(content);
+		return;
 	}
+	struct Writer : pugi::xml_writer
+	{
+		std::string text;
+		void write(const void* data, size_t size) override { text.append(static_cast<const char*>(data), size); }
+	} writer;
+	writer.text.reserve(text.size() + 4096);
+	doc.save(writer, "", pugi::format_raw, pugi::encoding_utf8);
+	content = String::fromUTF8(writer.text.data(), (int)writer.text.size());
 }
 
 // The missing time of a pickup (an incomplete first measure) of the score, 0 if its first
