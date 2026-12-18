@@ -260,14 +260,15 @@ private:
 	String CheckedScoreKey(const File& file, int staff = 0) const;
 	bool IsCheckedScore(const File& file, int staff = 0);
 	void AddCheckedScore(const File& file, int staff = 0);
-	// One staff of a piano score in one part (see ScoreStaffFilter): the Parts item Right
-	// shows the upper staff, Left the lower one. The text of the score shown, whether it is
-	// such a score, the staff shown (0: the whole score), the check of a staff (see
+	// One staff of a piano score in one part, or of the first part of a score for four hands
+	// (see ScoreStaffFilter): the Parts item Right shows the upper staff, Left the lower one
+	// (and Right and Left the first part of a score for four hands). The text of the score
+	// shown, its kind, the staff shown (0: the whole score), the check of a staff (see
 	// ShowStaff) and the staff it checks, the staves that could not be drawn (the whole
 	// score is shown instead) and those that could not be checked (shown unchecked, as a
 	// score is when its check cannot be done) in this run of the program.
 	String m_scoreText;
-	bool m_staffScore = false;
+	ScoreStaffFilter::Kind m_staffKind = ScoreStaffFilter::None;
 	int m_shownStaff = 0;
 	std::unique_ptr<ScoreCheck> m_staffCheck;
 	int m_checkedStaff = 0;
@@ -3464,13 +3465,13 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 {
 	Cleanup();
 
-	// One staff of a piano score in one part, if the Parts item asks for it and that staff
-	// has been drawn by the check process; otherwise the whole score (and the staff is
-	// checked, see ShowStaff).
+	// One staff (or the first part) of the score, if the Parts item asks for it and it has
+	// been drawn by the check process; otherwise the whole score (and the staff is checked,
+	// see ShowStaff).
 	if (content != m_scoreText)
 	{
 		m_scoreText = content;
-		m_staffScore = ScoreStaffFilter::Applies(content);
+		m_staffKind = ScoreStaffFilter::KindOf(content);
 	}
 	const int staff = WantedStaff();
 	String text = content;
@@ -3558,14 +3559,21 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 }
 
 // The staff the Parts item asks for: 1 (Right) or 2 (Left) in a piano score in one part
-// with two staves, 0 (the whole score) otherwise.
+// with two staves, or of the first part of a score for four hands; there Right and Left
+// asks for the first part (ScoreStaffFilter::BothStaves). 0: the whole score.
 int LomseScoreComponent::WantedStaff() const
 {
-	if (!m_staffScore)
+	if (m_staffKind == ScoreStaffFilter::None)
 	{
 		return 0;
 	}
-	return m_settings.scorePart == Settings::spRight ? 1 : m_settings.scorePart == Settings::spLeft ? 2 : 0;
+	switch (m_settings.scorePart)
+	{
+		case Settings::spRight: return 1;
+		case Settings::spLeft: return 2;
+		case Settings::spRightAndLeft: return m_staffKind == ScoreStaffFilter::FirstPart ? ScoreStaffFilter::BothStaves : 0;
+		default: return 0;
+	}
 }
 
 // Whether a staff of the score may be shown: it has been drawn by the check process (or
@@ -3639,7 +3647,9 @@ void LomseScoreComponent::StaffChecked(int number, const File& file, int staff, 
 		juce::Logger::writeToLog("[SCORE] The staff " + String(staff) + " could not be drawn, the whole score is shown: " +
 			file.getFullPathName() + ": " + details);
 		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, TRANS("Faulty score file"),
-			TRANS("This staff of the score could not be shown alone, so the whole score is shown.") + "\n\n" +
+			(staff == ScoreStaffFilter::BothStaves ?
+				TRANS("Your part of the score could not be shown alone, so the whole score is shown.") :
+				TRANS("This staff of the score could not be shown alone, so the whole score is shown.")) + "\n\n" +
 			file.getFileName() + "\n" + reason);
 	}
 	else if (details.isNotEmpty())

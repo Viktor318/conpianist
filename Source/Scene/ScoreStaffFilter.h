@@ -22,7 +22,8 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 
-// One staff of a piano score in a single part (MusicXML).
+// One staff of a piano score in a single part, or the first part of a score for more
+// players (MusicXML).
 //
 // The Parts item of the score view (Right, Left) shows the hands by the MIDI channels of the
 // parts. A piano score written as one part with two staves (the scores of pdf2musicxml, a
@@ -37,12 +38,27 @@
 // out if only one note remains), a tuplet bracket, a tie or a slur that lost one end is left
 // out. The filter goes by staff, not by hand: notes a hand plays written in the other staff
 // are left out with that staff.
+//
+// A score for four (or three) hands without MIDI channels (pdf2musicxml, Dorico) has a part
+// for each player; the first one (Piano I) is played on the piano (its hands are the
+// channels 1 and 2 of the songs), the others by the second player. There Filter can also
+// keep the first part alone (BothStaves), and a staff of it is that part's staff; the other
+// parts and their brackets are left out of the copy.
 namespace ScoreStaffFilter
 {
-	// The text is a score in one part with two staves (score-partwise).
-	bool Applies(const String& text);
+	enum Kind
+	{
+		None,		// not such a score: the Parts item goes by the MIDI channels of the parts
+		OnePart,	// one part with two staves (score-partwise)
+		FirstPart	// more parts, none with a MIDI channel, the first with two staves
+	};
+	Kind KindOf(const String& text);
 
-	// The text of the score with only the staff 1 (upper) or 2 (lower). Empty if the score is
-	// not one part with two staves, or its text cannot be read.
+	// The staves of the copy: 1 (upper) or 2 (lower) of the (first) part, or both staves of
+	// the first part (only for a FirstPart score).
+	constexpr int BothStaves = 3;
+
+	// The text of the score with only that staff (or part). Empty if the score is not of such
+	// a kind, or its text cannot be read.
 	String Filter(const String& text, int staff);
 }

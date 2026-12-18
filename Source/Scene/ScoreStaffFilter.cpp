@@ -31,14 +31,8 @@ namespace ScoreStaffFilter
 namespace
 {
 	// The one part of the score, if it has two staves (the <staves> of its attributes).
-	pugi::xml_node PianoPart(const pugi::xml_document& doc)
+	int StavesOf(pugi::xml_node part)
 	{
-		const pugi::xml_node score = doc.child("score-partwise");
-		pugi::xml_node part = score.child("part");
-		if (!part || part.next_sibling("part"))
-		{
-			return pugi::xml_node();
-		}
 		int staves = 1;
 		for (pugi::xml_node measure : part.children("measure"))
 		{
@@ -50,7 +44,50 @@ namespace
 				}
 			}
 		}
-		return staves == 2 ? part : pugi::xml_node();
+		return staves;
+	}
+
+	Kind KindOf(const pugi::xml_document& doc)
+	{
+		const pugi::xml_node score = doc.child("score-partwise");
+		const pugi::xml_node part = score.child("part");
+		if (!part || StavesOf(part) != 2)
+		{
+			return None;
+		}
+		if (!part.next_sibling("part"))
+		{
+			return OnePart;
+		}
+		// (a score whose parts have MIDI channels: the Parts item goes by them)
+		return score.child("part-list").select_node(".//midi-channel") ? None : FirstPart;
+	}
+
+	// Only the first part is left in the score (with its entry in the part list; the brackets
+	// of the parts go too).
+	void KeepFirstPart(pugi::xml_document& doc)
+	{
+		pugi::xml_node score = doc.child("score-partwise");
+		const pugi::xml_node first = score.child("part");
+		const std::string id = first.attribute("id").value();
+		while (pugi::xml_node other = first.next_sibling("part"))
+		{
+			score.remove_child(other);
+		}
+		pugi::xml_node list = score.child("part-list");
+		std::vector<pugi::xml_node> removed;
+		for (pugi::xml_node node : list.children())
+		{
+			if (std::string(node.name()) == "part-group" ||
+				(std::string(node.name()) == "score-part" && node.attribute("id").value() != id))
+			{
+				removed.push_back(node);
+			}
+		}
+		for (pugi::xml_node node : removed)
+		{
+			list.remove_child(node);
+		}
 	}
 
 	int StaffOf(pugi::xml_node node)
@@ -223,31 +260,9 @@ namespace
 	}
 }
 
-bool Applies(const String& text)
+// Only one staff of the part is left (see the header).
+static void FilterStaff(pugi::xml_node part, int staff)
 {
-	pugi::xml_document doc;
-	const std::string utf8 = text.toStdString();
-	return doc.load_buffer(utf8.data(), utf8.size()) && PianoPart(doc);
-}
-
-String Filter(const String& text, int staff)
-{
-	if (staff != 1 && staff != 2)
-	{
-		return String();
-	}
-	pugi::xml_document doc;
-	const std::string utf8 = text.toStdString();
-	if (!doc.load_buffer(utf8.data(), utf8.size(), pugi::parse_default | pugi::parse_declaration | pugi::parse_doctype | pugi::parse_comments))
-	{
-		return String();
-	}
-	pugi::xml_node part = PianoPart(doc);
-	if (!part)
-	{
-		return String();
-	}
-
 	// the notes in the order of the score, and which of them stay
 	std::vector<Note> notes;
 	for (pugi::xml_node measure : part.children("measure"))
@@ -385,6 +400,42 @@ String Filter(const String& text, int staff)
 				}
 			}
 		}
+	}
+}
+
+Kind KindOf(const String& text)
+{
+	pugi::xml_document doc;
+	const std::string utf8 = text.toStdString();
+	return doc.load_buffer(utf8.data(), utf8.size()) ? KindOf(doc) : None;
+}
+
+String Filter(const String& text, int staff)
+{
+	if (staff != 1 && staff != 2 && staff != BothStaves)
+	{
+		return String();
+	}
+	pugi::xml_document doc;
+	const std::string utf8 = text.toStdString();
+	if (!doc.load_buffer(utf8.data(), utf8.size(), pugi::parse_default | pugi::parse_declaration | pugi::parse_doctype | pugi::parse_comments))
+	{
+		return String();
+	}
+	const Kind kind = KindOf(doc);
+	if (kind == None || (staff == BothStaves && kind != FirstPart))
+	{
+		return String();
+	}
+	if (kind == FirstPart)
+	{
+		KeepFirstPart(doc);
+	}
+	pugi::xml_node part = doc.child("score-partwise").child("part");
+
+	if (staff != BothStaves)
+	{
+		FilterStaff(part, staff);
 	}
 
 	struct Writer : pugi::xml_writer

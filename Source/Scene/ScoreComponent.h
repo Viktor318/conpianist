@@ -38,8 +38,9 @@ public:
 	// the score and the path of a result file. CheckScoreFile does the drawing in that
 	// process; its result is the exit code of the process: 0 if the score could be drawn,
 	// CheckScoreError (with the reason written into the result file) if Lomse reported an error.
-	// A staff (1 or 2) after the result file: only that staff of a piano score in one part is
-	// drawn, as the Parts item of the menu shows it (see ScoreStaffFilter).
+	// A staff after the result file: 1 or 2 draws only that staff of a piano score in one part
+	// (or of the first part of a score for four hands), 3 only the first part of a score for
+	// four hands, as the Parts item of the menu shows it (see ScoreStaffFilter).
 	static constexpr const char* CheckScoreArgument = "--check-score";
 	static constexpr int CheckScoreError = 10;
 	static int CheckScoreFile(const File& file, const File& resultFile, int staff = 0);
