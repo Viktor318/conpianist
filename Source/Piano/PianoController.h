@@ -301,9 +301,9 @@ public:
 	void SetSongAudioVolume(int percent);
 	// The level of a part of the recorded sound, 0..100 percent (100: as recorded). Every
 	// new song starts at DefaultAudioLevel: about as loud as the MIDI Out at the same
-	// Volume (measured by Viktor, 18 Dec 2026), with room to make a part louder. A
-	// recording in one file has one level: the three are set together.
-	static const int DefaultAudioLevel = 60;
+	// Volume (Viktor measured 60% on 18 Dec 2026, and chose 70% after trying it), with room
+	// to make a part louder. A recording in one file has one level: the three are set together.
+	static const int DefaultAudioLevel = 70;
 	void SetSongAudioLevel(Part part, int percent);
 	int GetSongAudioLevel(Part part) const { return m_audioLevels[part]; }
 	bool HasSongAudioPart(Part part) const;

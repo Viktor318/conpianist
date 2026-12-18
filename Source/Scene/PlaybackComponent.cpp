@@ -400,7 +400,7 @@ PlaybackComponent::PlaybackComponent (Settings& settings, PianoController& piano
     speedSlider.setTooltip(speedTip);
     // the levels of the parts of the recorded sound (in the order of PianoController::Part)
     const String partLevelTitles[NumPartLevels] = {TRANS("Right hand"), TRANS("Left hand"), TRANS("Backing")};
-    const String partLevelTip = TRANS("The level of this part in the recorded sound: 60% is about as loud as the MIDI Out, 100% is as recorded. A recording in one audio file has one level: the three sliders move together. Double click: 60%.");
+    const String partLevelTip = TRANS("The level of this part in the recorded sound: 70% is the default, about as loud as the MIDI Out; 100% is as recorded. A recording in one audio file has one level: the three sliders move together. Double click: 70%.");
     for (int part = 0; part < NumPartLevels; part++)
     {
         partLevelTitleLabel[part].setText(partLevelTitles[part], NotificationType::dontSendNotification);
