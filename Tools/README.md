@@ -14,7 +14,10 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
 
 - **Ritmus:** ahol a fájlban vezérlősáv van (a két kéz hangjainak 1-es leütési erejű, rácsra
   igazított másolata), a hangok kezdete abból jön; máshol a lejátszott hangokat ütemrészenként a
-  legközelebbi egyszerű ritmusra igazítja (nyolcad, tizenhatod, harmincketted, triola).
+  legközelebbi egyszerű ritmusra igazítja (nyolcad, tizenhatod, harmincketted, triola). A
+  felvételen a billentyű felengedése ingadozik, ezért a szünet előtti hosszú hang vége kerek
+  értékre kerül: a legalább két ütemrésznyié a legközelebbi ütemrészre, az egy és két ütemrész
+  közöttié a legközelebbi fél ütemrészre (például pontozott fél, nem félhang átkötve nyolcadra).
 - **Akkordjelek** az XF akkordeseményekből, **dalszöveg** az XF szövegeseményekből. A fájlban a
   szavak egészben állnak: a több szótagú szavakat a szkript szótagokra bontja (angol kiejtési
   szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. A szöveg,

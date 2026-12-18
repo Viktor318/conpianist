@@ -222,6 +222,26 @@ def init_values(ppq):
     STRAIGHT.sort(key=lambda x: -x[0])
 
 
+def simpler_end(s, end, nxt, measures, ppq):
+    """The end of a long note before a rest, on a coarser grid: the key is let go a little early
+    or late, the value meant is simpler (a dotted half, not a half tied to an eighth). A note of
+    two beats or more ends on the nearest beat, one of a beat or more on the nearest half beat;
+    never after the next note."""
+    m = [x for x in measures if x[0] <= end][-1] if measures[0][0] <= end else measures[0]
+    beat = beats_of(m[1], m[2], ppq)[0]
+    dur = end - s
+    if dur >= 2 * beat:
+        grid = beat
+    elif dur >= beat:
+        grid = beat // 2
+    else:
+        return end
+    new = m[0] + int(round((end - m[0]) / grid)) * grid
+    if new <= s:
+        return end
+    return min(new, nxt) if nxt is not None else new
+
+
 def straight_parts(ticks):
     parts = []
     while ticks > 0:
@@ -464,6 +484,9 @@ def build(path, out_path):
                 # a short gap before the next note is the touch, not a rest (legato in the score)
                 if 0 < nxt - end <= min(ppq // 2, (nxt - s) // 2):
                     end = nxt
+            nxt = starts[k + 1] if k + 1 < len(starts) else None
+            if nxt is None or end < nxt:
+                end = simpler_end(s, end, nxt, measures, ppq)
             evs.append((s, end, sorted({n[2] for n in chord})))
         staves[st] = evs
 
