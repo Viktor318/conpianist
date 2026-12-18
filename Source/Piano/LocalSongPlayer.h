@@ -270,7 +270,7 @@ private:
 	void ResetMixer();
 	void SendEvent(const MidiMessage& message);
 	void SilenceAll();
-	void Chase(int tick);
+	void Chase(size_t end);
 	void Rebase();
 	// what GetTimeline gives: written under m_lock, read without it (the serial is odd while
 	// it is written)

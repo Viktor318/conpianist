@@ -606,8 +606,9 @@ void LocalSongPlayer::Play()
 			SeekToTick(0);
 		}
 
-		// restore controllers (e.g. sustain pedal) that were reset when pausing
-		Chase(roundToInt(SecondsToTick(m_songSeconds)));
+		// restore controllers (e.g. sustain pedal) that were reset when pausing: as the
+		// events sent so far left them
+		Chase(m_nextEvent);
 		m_playing = true;
 		Rebase();
 		changed = true;
@@ -1105,9 +1106,10 @@ void LocalSongPlayer::SilenceAll()
 }
 
 // Sends the state of the controllers, programs and pitch wheel that change during
-// the song, as it is at the given position. Setup values (sent at load time) are only
-// resent where a later change has to be undone, e.g. after jumping backwards.
-void LocalSongPlayer::Chase(int tick)
+// the song, as the events before the given one (m_events[end] and on are not sent yet)
+// leave it. Setup values (sent at load time) are only resent where a later change has to
+// be undone, e.g. after jumping backwards.
+void LocalSongPlayer::Chase(size_t end)
 {
 	int controller[NumChannels][128];
 	int program[NumChannels];
@@ -1119,12 +1121,9 @@ void LocalSongPlayer::Chase(int tick)
 		pitchWheel[ch] = NoValue;
 	}
 
-	for (const Event& event : m_events)
+	for (size_t i = 0; i < end && i < m_events.size(); i++)
 	{
-		if (event.tick >= tick)
-		{
-			break;
-		}
+		const Event& event = m_events[i];
 		if (event.setup)
 		{
 			continue;
@@ -1217,7 +1216,7 @@ void LocalSongPlayer::SeekToTick(int tick)
 	m_songSeconds = TickToSeconds(tick);
 	m_nextEvent = (size_t)(std::lower_bound(m_events.begin(), m_events.end(), tick,
 		[](const Event& event, int t) { return event.tick < t; }) - m_events.begin());
-	Chase(tick);
+	Chase(m_nextEvent);
 	Rebase();
 }
 
