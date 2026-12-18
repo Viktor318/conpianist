@@ -10,7 +10,8 @@ key signatures and the starting tempo from the meta events.
 
 As in the hand-made scores: the setup measure(s) at the start of the file, where nothing
 sounds, are left out; the section marks INTRODUCTION and END are written as INTRO (first
-measure) and END (in an empty closing measure); the score ends with a final barline. The
+measure) and END (in an empty closing measure), these and the other section marks between the
+staves; the score ends with a final barline. The
 notes are beamed by the rules of engraving, a note starting off the beat is tied over at the
 next beat, and a sung note (and the left-hand note in the same rhythm) is held until the next
 note, as the singer holds the syllable.
@@ -629,7 +630,7 @@ def build(path, out_path):
 
     def between_staves(text):
         # a section mark at the start of the measure, between the two staves, in plain letters
-        # (placed as INTRO in the hand-made scores: below the upper staff)
+        # (placed as INTRO in the hand-made scores: below the upper staff; every section mark so)
         A('   <direction placement="below"><direction-type><words default-y="-40" relative-y="-37.41">%s</words>'
           '</direction-type><staff>1</staff></direction>' % text)
 
@@ -668,8 +669,8 @@ def build(path, out_path):
                     between_staves('INTRO')
                 elif text.upper() == 'END':
                     pass                                   # (written at the last measure, below)
-                else:
-                    A('   <direction placement="above"><direction-type><words font-weight="bold">%s</words></direction-type><staff>1</staff></direction>' % escape(text))
+                else:                                      # (INTERLUDE, ENDING: in the same place)
+                    between_staves(escape(text))
         for st in (1, 2):
             if st == 2:
                 A('   <backup><duration>%d</duration></backup>' % length)

@@ -21,9 +21,9 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   kéz nem játssza az éneket, a szöveg dőlt betűvel a felső kottasor alá kerül.
 - Ütemmutató, előjegyzés és a kezdő tempó a fájlból; a beállító ütem (amelyben nem szól semmi)
   kimarad, mint a kézzel készített kottákban.
-- INTRO az első ütemben, END egy üres záró ütemben (ha a fájlban van ilyen jelölés), mindkettő a
-  két kottasor között; a kotta végén kettős záró ütemvonal. A többi szakaszjelölés (INTERLUDE,
-  ENDING) a kotta fölé kerül.
+- INTRO az első ütemben, END egy üres záró ütemben (ha a fájlban van ilyen jelölés); ezek és a
+  többi szakaszjelölés (INTERLUDE, ENDING) a két kottasor között, a felső kottasorhoz kötve; a
+  kotta végén kettős záró ütemvonal.
 - A gerendázás a kottaírás szabályai szerint; az ütemrészen átnyúló hang az ütemrész határán
   átkötve. Az énekelt hang a következő hangig kitart (a zongora rövidebben játszhatja), és vele a
   bal kéz is, ahol ugyanabban a ritmusban játszik.
