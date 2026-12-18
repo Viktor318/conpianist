@@ -38,7 +38,7 @@ public:
 		srcLayer = 18,
 		srcLeft = 19,
 		srcStyle9 = 20,     // accompaniment, MIDI channel 9..16: srcStyle9 + (channel - 9)
-		NumSources = 28
+		NumSources = srcStyle9 + 7 // (the last one: MIDI channel 16)
 	};
 
 	static const int NoValue = -1;
@@ -221,6 +221,7 @@ private:
 	int m_styleBankLsb[8] = {};
 	Setup m_styleSetup[8];
 
+	void ResetBuffers();
 	void Begin(double nowMs, bool alignToDownbeat);
 	void MoveStart(double newStartMs);
 	void Store(int source, const MidiMessage& message, double nowMs);
@@ -238,7 +239,27 @@ private:
 	// grid, e.g. 3/8 with a quarter-note grid).
 	static double SnapToGrid(double tick, double grid, const std::vector<MeasureSection>& measures);
 	double AddQuantized(MidiMessageSequence& track, int source, int channel,
-		double ticksPerMs, int grid, bool quantizeEnds, int tripletTicks, bool fillGaps,
+		int grid, bool quantizeEnds, int tripletTicks, bool fillGaps,
 		const std::vector<MeasureSection>& measures) const;
 	static bool IsRecordable(const MidiMessage& message);
+
+	// the parts of Save (see there)
+	struct TimeSignatureChange
+	{
+		double tick;
+		int numerator;
+		int denominator;
+	};
+	void MakeTempoMap(double endTime, int quantizeTicks, int& startTempo,
+		std::vector<std::pair<double, int>>& tempoChanges) const;
+	std::vector<TimeSignatureChange> MakeTimeSignatures(int beatNumerator, int beatDenominator, double endTime) const;
+	static std::vector<MeasureSection> MeasuresOf(const std::vector<TimeSignatureChange>& timeSignatures);
+	bool FindUsedSources(bool used[NumSources + 1], bool includeStyle, bool styleOnly) const;
+	static void AssignChannels(const bool used[NumSources + 1], int channelOf[NumSources + 1]);
+	MidiMessageSequence MakeConductorTrack(const std::vector<TimeSignatureChange>& timeSignatures, int startTempo,
+		const std::vector<std::pair<double, int>>& tempoChanges, const std::vector<MeasureSection>& measures,
+		double endTime, int quantizeTicks, int reverbType) const;
+	MidiMessageSequence MakeSourceTrack(int source, int channel, int quantizeTicks,
+		bool quantizeEnds, int tripletTicks, bool fillGaps, const std::vector<MeasureSection>& measures) const;
+	static bool WriteMidiFile(const File& file, const MidiFile& midiFile, String& error);
 };

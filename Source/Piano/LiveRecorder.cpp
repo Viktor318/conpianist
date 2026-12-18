@@ -34,19 +34,26 @@ bool LiveRecorder::IsRecordable(const MidiMessage& message)
 		message.isProgramChange() || message.isChannelPressure() || message.isAftertouch();
 }
 
-// alignToDownbeat: if the beats are running (the last beat was a short time ago), the
-// recording begins at the last downbeat instead of now.
-void LiveRecorder::Begin(double nowMs, bool alignToDownbeat)
+// Forgets what was recorded (the events, chords, tempos and time signatures, and the note
+// count). Lock held.
+void LiveRecorder::ResetBuffers()
 {
 	m_events.clear();
 	m_chords.clear();
 	m_tempos.clear();
 	m_timeSignatures.clear();
+	m_noteCount = 0;
+}
+
+// alignToDownbeat: if the beats are running (the last beat was a short time ago), the
+// recording begins at the last downbeat instead of now.
+void LiveRecorder::Begin(double nowMs, bool alignToDownbeat)
+{
+	ResetBuffers();
 	if (((m_currentChord >> 24) & 0x7f) != 0x7f)
 	{
 		m_chords.push_back({0.0, m_currentChord}); // the chord that is on at the beginning
 	}
-	m_noteCount = 0;
 	m_saved = false;
 	m_startMs = nowMs;
 	m_leadMs = 0;
@@ -87,11 +94,7 @@ void LiveRecorder::Begin(double nowMs, bool alignToDownbeat)
 void LiveRecorder::Arm()
 {
 	const ScopedLock lock(m_lock);
-	m_events.clear();
-	m_chords.clear();
-	m_tempos.clear();
-	m_timeSignatures.clear();
-	m_noteCount = 0;
+	ResetBuffers();
 	ClearPending();
 	m_state = stArmed;
 }
@@ -105,11 +108,7 @@ void LiveRecorder::Start()
 void LiveRecorder::StartCountIn(int measures)
 {
 	const ScopedLock lock(m_lock);
-	m_events.clear();
-	m_chords.clear();
-	m_tempos.clear();
-	m_timeSignatures.clear();
-	m_noteCount = 0;
+	ResetBuffers();
 	// the next downbeat begins the count-in; the recording starts after its measures
 	m_downbeatsLeft = std::max(0, measures) + 1;
 	ClearPending();
@@ -316,11 +315,7 @@ void LiveRecorder::Stop()
 void LiveRecorder::Clear()
 {
 	const ScopedLock lock(m_lock);
-	m_events.clear();
-	m_chords.clear();
-	m_tempos.clear();
-	m_timeSignatures.clear();
-	m_noteCount = 0;
+	ResetBuffers();
 	ClearPending();
 	m_state = stIdle;
 }
@@ -606,7 +601,7 @@ double LiveRecorder::SnapToGrid(double tick, double grid, const std::vector<Meas
 }
 
 double LiveRecorder::AddQuantized(MidiMessageSequence& track, int source, int channel,
-	double ticksPerMs, int grid, bool quantizeEnds, int tripletTicks, bool fillGaps,
+	int grid, bool quantizeEnds, int tripletTicks, bool fillGaps,
 	const std::vector<MeasureSection>& measures) const
 {
 	struct Note
@@ -823,15 +818,71 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 		return false;
 	}
 
-	const int ticksPerQuarter = TicksPerQuarter;
 	// the end of what is written: the accompaniment may go on after the player's last note
 	const double endTime = (styleOnly ? m_styleEndMs : includeStyle ? std::max(m_endMs, m_styleEndMs) : m_endMs) -
 		m_startMs + 1.0;
 
-	// The tempo of the beginning: the one when the recording was started, or the last one
-	// set before the music began (while armed or counting in, or before the first note:
-	// these changes are at the beginning of the recording).
 	int startTempo = tempo;
+	std::vector<std::pair<double, int>> tempoChanges;
+	MakeTempoMap(endTime, quantizeTicks, startTempo, tempoChanges);
+	const std::vector<TimeSignatureChange> timeSignatures = MakeTimeSignatures(beatNumerator, beatDenominator, endTime);
+	// the measures of the file, for the quantization: the notes and the chords are moved
+	// to the grid of the measure they are in
+	const std::vector<MeasureSection> measures = MeasuresOf(timeSignatures);
+
+	bool used[NumSources + 1] = {};
+	if (!FindUsedSources(used, includeStyle, styleOnly))
+	{
+		error = "No accompaniment was recorded";
+		return false;
+	}
+	int channelOf[NumSources + 1] = {};
+	AssignChannels(used, channelOf);
+
+	MidiFile midiFile;
+	midiFile.setTicksPerQuarterNote(TicksPerQuarter);
+	midiFile.addTrack(MakeConductorTrack(timeSignatures, startTempo, tempoChanges, measures, endTime,
+		quantizeTicks, reverbType));
+	int skipped = 0;
+	for (int source = 1; source <= NumSources; source++)
+	{
+		if (!used[source])
+		{
+			continue;
+		}
+		if (channelOf[source] == 0)
+		{
+			skipped++; // no free channel
+			continue;
+		}
+		midiFile.addTrack(MakeSourceTrack(source, channelOf[source], quantizeTicks, quantizeEnds,
+			tripletTicks, fillGaps, measures));
+	}
+
+	// the file is written without the lock (the MIDI file is complete): the recording of
+	// incoming notes is not held up while the disk is busy
+	const ScopedUnlock unlock(m_lock);
+	if (!WriteMidiFile(file, midiFile, error))
+	{
+		return false;
+	}
+	if (skipped > 0)
+	{
+		error = "Not all parts fit into the 16 MIDI channels";
+	}
+	return true;
+}
+
+// The tempo of the beginning: the one when the recording was started (startTempo, in), or
+// the last one set before the music began (while armed or counting in, or before the first
+// note: these changes are at the beginning of the recording). The tempo map
+// (m_saveTempoMap, see TickOf): the tempo of the beginning, then the changes made while
+// recording (tempoChanges: tick, tempo); the same tempo again is not a change. A change at
+// the very beginning becomes the tempo of the beginning (startTempo, out). Lock held.
+void LiveRecorder::MakeTempoMap(double endTime, int quantizeTicks, int& startTempo,
+	std::vector<std::pair<double, int>>& tempoChanges) const
+{
+	const int ticksPerQuarter = TicksPerQuarter;
 	for (const TempoEvent& event : m_tempos)
 	{
 		if (event.time < 1.0)
@@ -841,11 +892,8 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 	}
 	const double ticksPerMs = startTempo * ticksPerQuarter / 60000.0;
 
-	// The tempo map: the tempo of the beginning, then the changes made while recording.
-	// The same tempo again is not a change.
 	m_saveTempoMap.clear();
 	m_saveTempoMap.push_back({0.0, 0.0, ticksPerMs});
-	std::vector<std::pair<double, int>> tempoChanges; // tick, tempo
 	{
 		int lastTempo = startTempo;
 		for (const TempoEvent& event : m_tempos)
@@ -887,18 +935,17 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 			lastTempo = event.tempo;
 		}
 	}
+}
 
-	// The time signatures: the one of the beginning, then the changes made while recording,
-	// each moved to the measure line (of the time signature before it) nearest to it, so
-	// the measures of the file stay whole. Two changes at the same line: the later one
-	// counts (e.g. the piano sets the style's own time signature, then the program the one
-	// in its name); a change to the same time signature is not written.
-	struct TimeSignatureChange
-	{
-		double tick;
-		int numerator;
-		int denominator;
-	};
+// The time signatures: the one of the beginning, then the changes made while recording,
+// each moved to the measure line (of the time signature before it) nearest to it, so
+// the measures of the file stay whole. Two changes at the same line: the later one
+// counts (e.g. the piano sets the style's own time signature, then the program the one
+// in its name); a change to the same time signature is not written. Lock held.
+std::vector<LiveRecorder::TimeSignatureChange> LiveRecorder::MakeTimeSignatures(int beatNumerator,
+	int beatDenominator, double endTime) const
+{
+	const int ticksPerQuarter = TicksPerQuarter;
 	std::vector<TimeSignatureChange> timeSignatures{{0.0, beatNumerator, beatDenominator}};
 	for (const TimeSignatureEvent& event : m_timeSignatures)
 	{
@@ -932,17 +979,25 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 			i++;
 		}
 	}
-	// the measures of the file, for the quantization: the notes and the chords are moved
-	// to the grid of the measure they are in
+	return timeSignatures;
+}
+
+std::vector<LiveRecorder::MeasureSection> LiveRecorder::MeasuresOf(const std::vector<TimeSignatureChange>& timeSignatures)
+{
+	const int ticksPerQuarter = TicksPerQuarter;
 	std::vector<MeasureSection> measures;
 	for (const TimeSignatureChange& change : timeSignatures)
 	{
 		measures.push_back({change.tick,
 			ticksPerQuarter * 4.0 * std::max(1, change.numerator) / std::max(1, change.denominator)});
 	}
+	return measures;
+}
 
-	// the sources that played notes
-	bool used[NumSources + 1] = {};
+// The sources that played notes (used): without the accompaniment unless it is asked for;
+// only the accompaniment with styleOnly (false if it played nothing). Lock held.
+bool LiveRecorder::FindUsedSources(bool used[NumSources + 1], bool includeStyle, bool styleOnly) const
+{
 	for (const Event& event : m_events)
 	{
 		if (event.message.isNoteOn())
@@ -970,15 +1025,17 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 		}
 		if (!any)
 		{
-			error = "No accompaniment was recorded";
 			return false;
 		}
 	}
+	return true;
+}
 
-	// MIDI channel of each source: the accompaniment keeps its channels (9..16); a Mixer
-	// channel keeps its number if it is free; the keyboard parts take the first free
-	// channels (channel 10 is the drum channel)
-	int channelOf[NumSources + 1] = {};
+// MIDI channel of each source: the accompaniment keeps its channels (9..16); a Mixer
+// channel keeps its number if it is free; the keyboard parts take the first free
+// channels (channel 10 is the drum channel). 0: no free channel.
+void LiveRecorder::AssignChannels(const bool used[NumSources + 1], int channelOf[NumSources + 1])
+{
 	bool taken[17] = {};
 	for (int source = srcStyle9; source <= NumSources; source++)
 	{
@@ -1018,12 +1075,14 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 			taken[channel] = true;
 		}
 	}
-	taken[0] = false;
+}
 
-	MidiFile midiFile;
-	midiFile.setTicksPerQuarterNote(ticksPerQuarter);
-
-	// conductor track: tempo, beat, reverb type
+// The conductor track: time signatures, tempo, key, the chords the piano recognized, the
+// reverb type. Lock held.
+MidiMessageSequence LiveRecorder::MakeConductorTrack(const std::vector<TimeSignatureChange>& timeSignatures,
+	int startTempo, const std::vector<std::pair<double, int>>& tempoChanges,
+	const std::vector<MeasureSection>& measures, double endTime, int quantizeTicks, int reverbType) const
+{
 	MidiMessageSequence conductor;
 	for (const TimeSignatureChange& change : timeSignatures)
 	{
@@ -1097,94 +1156,87 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 			(uint8)((reverbType >> 8) & 0x7f), (uint8)(reverbType & 0x7f)};
 		conductor.addEvent(MidiMessage::createSysExMessage(data, sizeof(data)), 0);
 	}
-	midiFile.addTrack(conductor);
+	return conductor;
+}
 
+// The track of a source on its MIDI channel: its name and voice, its mixer settings, and
+// what it played (moved to the grid with quantization, except the accompaniment). Lock
+// held.
+MidiMessageSequence LiveRecorder::MakeSourceTrack(int source, int channel, int quantizeTicks,
+	bool quantizeEnds, int tripletTicks, bool fillGaps, const std::vector<MeasureSection>& measures) const
+{
 	static const char* names[] = {"", "", "", "Main", "Layer", "Left"};
 	// the parts of the accompaniment on MIDI channel 9..16, as Yamaha names them
 	static const char* styleNames[] = {"Rhythm 1", "Rhythm 2", "Bass", "Chord 1", "Chord 2", "Pad", "Phrase 1", "Phrase 2"};
-	int skipped = 0;
-	for (int source = 1; source <= NumSources; source++)
+
+	MidiMessageSequence track;
+	// voice and mixer settings
+	const Setup& setup = source >= srcStyle9 ? m_styleSetup[source - srcStyle9] : m_setup[source];
+
+	// the name of the track: the part and its voice (e.g. "Main: Pop Grand"); the
+	// voice also as the instrument name of the track
+	String name = source < srcMain ? "Mixer " + String(source) :
+		source < srcStyle9 ? String(names[source - srcMain + 3]) :
+		String(styleNames[jlimit(0, 7, source - srcStyle9)]);
+	const String voiceName = setup.voice != NoValue ? Presets::VoiceName(setup.voice) : String();
+	if (voiceName.isNotEmpty())
 	{
-		if (!used[source])
-		{
-			continue;
-		}
-		const int channel = channelOf[source];
-		if (channel == 0)
-		{
-			skipped++; // no free channel
-			continue;
-		}
-
-		MidiMessageSequence track;
-		// voice and mixer settings
-		const Setup& setup = source >= srcStyle9 ? m_styleSetup[source - srcStyle9] : m_setup[source];
-
-		// the name of the track: the part and its voice (e.g. "Main: Pop Grand"); the
-		// voice also as the instrument name of the track
-		String name = source < srcMain ? "Mixer " + String(source) :
-			source < srcStyle9 ? String(names[source - srcMain + 3]) :
-			String(styleNames[jlimit(0, 7, source - srcStyle9)]);
-		const String voiceName = setup.voice != NoValue ? Presets::VoiceName(setup.voice) : String();
-		if (voiceName.isNotEmpty())
-		{
-			name += ": " + voiceName;
-		}
-		track.addEvent(MidiMessage::textMetaEvent(3, name), 0);
-		if (voiceName.isNotEmpty())
-		{
-			track.addEvent(MidiMessage::textMetaEvent(4, voiceName), 0);
-		}
-		if (setup.partMode != NoValue)
-		{
-			const uint8 data[] = {0x43, 0x10, 0x4c, 0x08, (uint8)(channel - 1), 0x07, (uint8)setup.partMode};
-			track.addEvent(MidiMessage::createSysExMessage(data, sizeof(data)), 0);
-		}
-		if (setup.voice != NoValue)
-		{
-			track.addEvent(MidiMessage::controllerEvent(channel, 0, (setup.voice >> 16) & 0x7f), 0);
-			track.addEvent(MidiMessage::controllerEvent(channel, 32, (setup.voice >> 8) & 0x7f), 0);
-			track.addEvent(MidiMessage::programChange(channel, setup.voice & 0x7f), 0);
-		}
-		if (setup.volume != NoValue) track.addEvent(MidiMessage::controllerEvent(channel, 7, jlimit(0, 127, setup.volume)), 0);
-		if (setup.pan != NoValue) track.addEvent(MidiMessage::controllerEvent(channel, 10, jlimit(0, 127, setup.pan)), 0);
-		if (setup.reverb != NoValue) track.addEvent(MidiMessage::controllerEvent(channel, 91, jlimit(0, 127, setup.reverb)), 0);
-
-		double lastTick = 0;
-		if (quantizeTicks > 0 && source < srcStyle9)
-		{
-			lastTick = AddQuantized(track, source, channel, ticksPerMs, quantizeTicks, quantizeEnds,
-				tripletTicks, fillGaps, measures);
-		}
-		else
-		{
-			for (const Event& event : m_events)
-			{
-				if (event.source != source)
-				{
-					continue;
-				}
-				MidiMessage message(event.message);
-				message.setChannel(channel);
-				// addEvent adds its time to the time stamp of the message: messages coming from a
-				// MIDI input carry the time of their arrival, which must not be added
-				message.setTimeStamp(0);
-				const double tick = std::floor(TickOf(event.time) + 0.5);
-				track.addEvent(message, tick);
-				lastTick = std::max(lastTick, tick);
-			}
-		}
-		track.addEvent(MidiMessage::endOfTrack(), lastTick + 1);
-		track.updateMatchedPairs();
-		midiFile.addTrack(track);
+		name += ": " + voiceName;
 	}
+	track.addEvent(MidiMessage::textMetaEvent(3, name), 0);
+	if (voiceName.isNotEmpty())
+	{
+		track.addEvent(MidiMessage::textMetaEvent(4, voiceName), 0);
+	}
+	if (setup.partMode != NoValue)
+	{
+		const uint8 data[] = {0x43, 0x10, 0x4c, 0x08, (uint8)(channel - 1), 0x07, (uint8)setup.partMode};
+		track.addEvent(MidiMessage::createSysExMessage(data, sizeof(data)), 0);
+	}
+	if (setup.voice != NoValue)
+	{
+		track.addEvent(MidiMessage::controllerEvent(channel, 0, (setup.voice >> 16) & 0x7f), 0);
+		track.addEvent(MidiMessage::controllerEvent(channel, 32, (setup.voice >> 8) & 0x7f), 0);
+		track.addEvent(MidiMessage::programChange(channel, setup.voice & 0x7f), 0);
+	}
+	if (setup.volume != NoValue) track.addEvent(MidiMessage::controllerEvent(channel, 7, jlimit(0, 127, setup.volume)), 0);
+	if (setup.pan != NoValue) track.addEvent(MidiMessage::controllerEvent(channel, 10, jlimit(0, 127, setup.pan)), 0);
+	if (setup.reverb != NoValue) track.addEvent(MidiMessage::controllerEvent(channel, 91, jlimit(0, 127, setup.reverb)), 0);
 
-	// the file is written without the lock (the MIDI file is complete): the recording of
-	// incoming notes is not held up while the disk is busy
-	const ScopedUnlock unlock(m_lock);
-	// The file is written into a temporary file next to it first, and replaces the old file
-	// only if every byte was written (e.g. not on a full disk): so a failed save neither
-	// destroys an earlier recording of the same name nor reports success.
+	double lastTick = 0;
+	if (quantizeTicks > 0 && source < srcStyle9)
+	{
+		lastTick = AddQuantized(track, source, channel, quantizeTicks, quantizeEnds,
+			tripletTicks, fillGaps, measures);
+	}
+	else
+	{
+		for (const Event& event : m_events)
+		{
+			if (event.source != source)
+			{
+				continue;
+			}
+			MidiMessage message(event.message);
+			message.setChannel(channel);
+			// addEvent adds its time to the time stamp of the message: messages coming from a
+			// MIDI input carry the time of their arrival, which must not be added
+			message.setTimeStamp(0);
+			const double tick = std::floor(TickOf(event.time) + 0.5);
+			track.addEvent(message, tick);
+			lastTick = std::max(lastTick, tick);
+		}
+	}
+	track.addEvent(MidiMessage::endOfTrack(), lastTick + 1);
+	track.updateMatchedPairs();
+	return track;
+}
+
+// The file is written into a temporary file next to it first, and replaces the old file
+// only if every byte was written (e.g. not on a full disk): so a failed save neither
+// destroys an earlier recording of the same name nor reports success.
+bool LiveRecorder::WriteMidiFile(const File& file, const MidiFile& midiFile, String& error)
+{
 	file.getParentDirectory().createDirectory();
 	TemporaryFile temporary(file);
 	{
@@ -1205,10 +1257,6 @@ bool LiveRecorder::Save(const File& file, int tempo, int beatNumerator, int beat
 	{
 		error = "Cannot write the file";
 		return false;
-	}
-	if (skipped > 0)
-	{
-		error = "Not all parts fit into the 16 MIDI channels";
 	}
 	return true;
 }
