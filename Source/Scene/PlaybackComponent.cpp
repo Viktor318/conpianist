@@ -670,9 +670,23 @@ void PlaybackComponent::sliderValueChanged (Slider* sliderThatWasMoved)
     else if (sliderThatWasMoved == volumeSlider.get())
     {
         //[UserSliderCode_volumeSlider] -- add your slider handling code here..
+        if (pianoController.IsSongAudioActive())
+        {
+            // the recorded sound: in percent (see PianoController::VolumeToPercent)
+            const int percent = roundToInt(volumeSlider->getValue());
+            volumeLabel->setText(String(percent) + "%", NotificationType::dontSendNotification);
+            if (percent != pianoController.GetSongAudioVolume())
+            {
+                inVolumeChange++;
+                pianoController.SetSongAudioVolume(percent);
+            }
+        }
+        else
+        {
         inVolumeChange++;
 		volumeLabel->setText(String(volumeSlider->getValue()), NotificationType::dontSendNotification);
         pianoController.SetVolume(PianoController::chMidiMaster, volumeSlider->getValue());
+        }
         //[/UserSliderCode_volumeSlider]
     }
     else if (sliderThatWasMoved == tempoSlider.get())
@@ -1007,6 +1021,16 @@ void PlaybackComponent::updatePlaybackState(PianoController::Aspect aspect)
 
 void PlaybackComponent::updateChannelState()
 {
+	if (pianoController.IsSongAudioActive())
+	{
+		// the recorded sound: 0..100%, the whole way of the slider (127 of the others is 100%)
+		const int percent = pianoController.GetSongAudioVolume();
+		volumeSlider->setRange(0, 100, 1);
+		volumeLabel->setText(String(percent) + "%", NotificationType::dontSendNotification);
+		volumeSlider->setValue(percent, NotificationType::dontSendNotification);
+		return;
+	}
+	volumeSlider->setRange(0, 127, 1);
 	volumeLabel->setText(String(pianoController.GetVolume(PianoController::chMidiMaster)),
 	 	NotificationType::dontSendNotification);
 	volumeSlider->setValue(pianoController.GetVolume(PianoController::chMidiMaster),
@@ -1073,6 +1097,7 @@ void PlaybackComponent::updateEnabledControls()
 		}
 	}
 	updatePartLevelState();
+	updateChannelState(); // (the Volume: in percent while the recorded sound is played)
 
 	// the player can be chosen also without a loaded song
 	updatePlaybackSourceState();

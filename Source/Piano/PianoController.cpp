@@ -1505,8 +1505,8 @@ void PianoController::UpdateSongAudio()
 	m_songAudio->SetPartLevel(SongAudio::ptRight, m_audioLevels[paRight] / 100.0f);
 	m_songAudio->SetPartLevel(SongAudio::ptLeft, m_audioLevels[paLeft] / 100.0f);
 	m_songAudio->SetPartLevel(SongAudio::ptBacking, m_audioLevels[paBacking] / 100.0f);
-	// (the Volume of the left panel: the master of the song; not above the level of the recording)
-	m_songAudio->SetVolume(jlimit(0.0f, 1.0f, m_channels[chMidiMaster].volume / (float)DefaultVolume));
+	// (the Volume of the left panel, the master of the song: in percent, see VolumeToPercent)
+	m_songAudio->SetVolume(VolumeToPercent(m_channels[chMidiMaster].volume) / 100.0f);
 }
 
 void PianoController::SongAudioChanged()
@@ -1514,6 +1514,15 @@ void PianoController::SongAudioChanged()
 	m_audioCheckedSong = String();
 	m_audioFailedSong = String();
 	NotifyChanged(apSongAudio);
+}
+
+void PianoController::SetSongAudioVolume(int percent)
+{
+	percent = jlimit(0, 100, percent);
+	if (percent != GetSongAudioVolume())
+	{
+		SetVolume(chMidiMaster, PercentToVolume(percent));
+	}
 }
 
 void PianoController::SetSongAudioLevel(Part part, int percent)

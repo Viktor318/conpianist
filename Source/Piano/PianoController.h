@@ -291,6 +291,14 @@ public:
 	// While held, the player is not changed for the song being loaded (Convert to FLAC).
 	void SetSourceHeld(bool held) { m_sourceHeld = held; }
 	bool IsSourceHeld() const { return m_sourceHeld; }
+	// The volume of the recorded sound in percent: the master volume of the song (0..127,
+	// the Volume of the left panel) on a scale of 0..100, 127 being 100% (the level of the
+	// recording) and the default 100 being 79%. Setting the percent the volume already
+	// shows leaves the volume as it is, so going there and back does not change it.
+	static int VolumeToPercent(int volume) { return jlimit(0, 100, roundToInt(volume * 100.0 / MaxVolume)); }
+	static int PercentToVolume(int percent) { return jlimit((int)MinVolume, (int)MaxVolume, roundToInt(percent * MaxVolume / 100.0)); }
+	int GetSongAudioVolume() { return VolumeToPercent(GetVolume(chMidiMaster)); }
+	void SetSongAudioVolume(int percent);
 	// The level of a part of the recorded sound, 0..100 percent (100: as recorded). Every
 	// new song starts at 100. Only a recording with parts has them (HasSongAudioPart).
 	void SetSongAudioLevel(Part part, int percent);
