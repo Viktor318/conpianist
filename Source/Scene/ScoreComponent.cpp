@@ -37,6 +37,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile, int
 
 #include <filesystem>
 #include <map>
+#include <tuple>
 
 #include <lomse_doorway.h>
 #include <lomse_document.h>
@@ -918,20 +919,48 @@ static std::vector<int> FingeringSides(const pugi::xml_document& doc)
 		return placement == "above" ? 1 : placement == "below" ? -1 : (staff == "1" ? 1 : -1);
 	};
 
-	for (const pugi::xpath_node& found : doc.select_nodes("//fingering"))
+	// the notes sounding at the same time in a staff (not the rests), by measure, staff and time
+	std::map<std::tuple<int, std::string, int>, std::vector<size_t>> together;
+	for (size_t i = 0; i < notes.size(); i++)
 	{
-		const pugi::xml_node fingering = found.node();
-		int side = 0;
-		pugi::xml_node note = fingering.parent();
+		if (!notes[i].rest)
+		{
+			together[{notes[i].measure, notes[i].staff, notes[i].time}].push_back(i);
+		}
+	}
+
+	// the note of each fingering (its index in notes, or none), and how many fingerings
+	// each note has on each side given
+	const pugi::xpath_node_set fingerings = doc.select_nodes("//fingering");
+	const size_t noNote = notes.size();
+	std::vector<size_t> fingeringNote;
+	fingeringNote.reserve(fingerings.size());
+	std::vector<int> givenAbove(notes.size(), 0), givenBelow(notes.size(), 0);
+	for (const pugi::xpath_node& found : fingerings)
+	{
+		pugi::xml_node note = found.node().parent();
 		while (note && std::string(note.name()) != "note")
 		{
 			note = note.parent();
 		}
 		const auto entry = note ? noteIndex.find(note.internal_object()) : noteIndex.end();
-		if (entry != noteIndex.end() &&
+		const size_t index = entry != noteIndex.end() ? entry->second : noNote;
+		fingeringNote.push_back(index);
+		if (index != noNote)
+		{
+			(givenSide(found.node(), notes[index].staff) > 0 ? givenAbove : givenBelow)[index]++;
+		}
+	}
+
+	for (size_t number = 0; number < fingerings.size(); number++)
+	{
+		const pugi::xml_node fingering = fingerings[number].node();
+		int side = 0;
+		const size_t index = fingeringNote[number];
+		if (index != noNote &&
 			(fingering.attribute("default-y") || fingering.attribute("relative-y")))
 		{
-			const NoteInfo& info = notes[entry->second];
+			const NoteInfo& info = notes[index];
 			side = givenSide(fingering, info.staff);
 			const double moved = fingering.attribute("relative-y").as_double();
 			if (moved != 0.0)
@@ -940,21 +969,16 @@ static std::vector<int> FingeringSides(const pugi::xml_document& doc)
 				// fingerings of the other notes on the same side
 				double top = 0.0, bottom = 0.0;
 				int stacked = 0;
-				for (const NoteInfo& other : notes)
+				static const std::vector<size_t> none;
+				const auto group = together.find({info.measure, info.staff, info.time});
+				for (const size_t i : group != together.end() ? group->second : none)
 				{
-					if (other.measure != info.measure || other.staff != info.staff ||
-						other.time != info.time || other.rest)
-					{
-						continue;
-					}
+					const NoteInfo& other = notes[i];
 					top = std::max(top, other.y - info.y);
 					bottom = std::min(bottom, other.y - info.y);
 					if (other.node != info.node)
 					{
-						for (const pugi::xpath_node& f : other.node.select_nodes(".//fingering"))
-						{
-							stacked += givenSide(f.node(), other.staff) == side ? 1 : 0;
-						}
+						stacked += side > 0 ? givenAbove[i] : givenBelow[i];
 					}
 				}
 				// MuseScore puts a fingering about 1.5 spaces from the notes, one space apart

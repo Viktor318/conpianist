@@ -626,14 +626,127 @@ SongSelectorComponent::FolderItem* SongSelectorComponent::FindFolderItem(const S
 	return item;
 }
 
+// The files of the folders read in one scan (see ScanSongs). A folder is listed once, with
+// the names, sizes and modification times of its files, and the files are looked up in
+// the list instead of asking the file system about each name (a song of the piano is looked
+// for with up to five names and several extensions, which were thousands of questions at
+// each opening). The rules are those of the file system: on Windows, macOS and iOS the
+// case of the letters does not matter. A name with other than ASCII characters that is not
+// in the list is asked from the file system after all: on macOS and iOS such a name may be
+// written with its accents in another form than the one the folder gives back.
+class SongSelectorComponent::FileListing
+{
+public:
+	struct Info
+	{
+		int64 size = 0;
+		Time modified;
+	};
+
+	// The file if it exists (as File::existsAsFile tells it), or nullptr.
+	const Info* Find(const File& file)
+	{
+		const auto& folder = Folder(file.getParentDirectory());
+		const auto it = folder.find(Key(file.getFileName()));
+		if (it != folder.end())
+		{
+			return &it->second;
+		}
+		if (file.getFileName().containsOnly(AsciiCharacters()) || !file.existsAsFile())
+		{
+			return nullptr;
+		}
+		Info& info = asked[file.getFullPathName()];
+		info.size = file.getSize();
+		info.modified = file.getLastModificationTime();
+		return &info;
+	}
+
+	bool Exists(const File& file)
+	{
+		return Find(file) != nullptr;
+	}
+
+	// it exists and is not empty
+	bool Usable(const File& file)
+	{
+		const Info* info = Find(file);
+		return info != nullptr && info->size > 0;
+	}
+
+	// The files of a folder and of its subfolders matching the wildcards, in the order
+	// File::findChildFiles gives them; the folders are listed at the same time.
+	Array<File> FindRecursively(const File& directory, const StringArray& wildcards)
+	{
+		Array<File> found;
+		folders[directory.getFullPathName()]; // (listed even if it has no files)
+		for (const DirectoryEntry& entry : RangedDirectoryIterator(directory, true, "*", File::findFiles))
+		{
+			const File file = entry.getFile();
+			folders[file.getParentDirectory().getFullPathName()][Key(file.getFileName())] =
+				{entry.getFileSize(), entry.getModificationTime()};
+			for (const String& wildcard : wildcards)
+			{
+				if (file.getFileName().matchesWildcard(wildcard, !File::areFileNamesCaseSensitive()))
+				{
+					found.add(file);
+					break;
+				}
+			}
+		}
+		return found;
+	}
+
+private:
+	using Names = std::map<String, Info>; // the key of a file name -> its information
+
+	static String Key(const String& name)
+	{
+		return File::areFileNamesCaseSensitive() ? name : name.toLowerCase();
+	}
+
+	static const String& AsciiCharacters()
+	{
+		static const String characters = []()
+			{
+				String all;
+				for (juce_wchar c = 1; c < 128; c++)
+				{
+					all += String::charToString(c);
+				}
+				return all;
+			}();
+		return characters;
+	}
+
+	// the files of a folder (only of the folder itself), listed at the first question
+	const Names& Folder(const File& directory)
+	{
+		const String path = directory.getFullPathName();
+		auto it = folders.find(path);
+		if (it == folders.end())
+		{
+			it = folders.emplace(path, Names()).first;
+			for (const DirectoryEntry& entry : RangedDirectoryIterator(directory, false, "*", File::findFiles))
+			{
+				it->second[Key(entry.getFile().getFileName())] = {entry.getFileSize(), entry.getModificationTime()};
+			}
+		}
+		return it->second;
+	}
+
+	std::map<String, Names> folders; // the full path of a folder -> its files
+	std::map<String, Info> asked;    // the files asked from the file system (full path)
+};
+
 // The score of a MIDI file: a file with the same name and the extension .musicxml, .xml
 // or .mxl (as the Score tab looks for it).
-File SongSelectorComponent::FindScore(const File& midiFile)
+File SongSelectorComponent::FindScore(const File& midiFile, FileListing& listing)
 {
 	for (const char* extension : {".musicxml", ".xml", ".mxl"})
 	{
 		const File score = midiFile.withFileExtension(extension);
-		if (score.existsAsFile() && score.getSize() > 0)
+		if (listing.Usable(score))
 		{
 			return score;
 		}
@@ -643,24 +756,39 @@ File SongSelectorComponent::FindScore(const File& midiFile)
 
 // The PDF score of an entry (as the Score tab looks for it), only where PDFs can be shown;
 // its measures are followed if the JSON file of the score is next to it.
-void SongSelectorComponent::SetPdf(Entry& entry, const File& pdf)
+void SongSelectorComponent::SetPdf(Entry& entry, const File& pdf, FileListing& listing)
 {
-	if (PdfDocument::IsAvailable() && pdf.existsAsFile() && pdf.getSize() > 0)
+	if (PdfDocument::IsAvailable() && listing.Usable(pdf))
 	{
 		entry.pdf = pdf;
-		entry.pdfFollows = pdf.withFileExtension(".json").existsAsFile();
+		entry.pdfFollows = listing.Exists(pdf.withFileExtension(".json"));
 	}
 }
 
 // The recordings of an entry (see SongAudio::GetAvailable; the MIDI file is read only if
-// the song has an info file).
-void SongSelectorComponent::SetAudio(Entry& entry)
+// the song has an info file, and only if it changed since it was read the last time).
+void SongSelectorComponent::SetAudio(Entry& entry, FileListing& listing)
 {
-	if (entry.file == File() || !SongAudio::GetInfoFile(entry.file).existsAsFile())
+	if (entry.file == File() || !listing.Exists(SongAudio::GetInfoFile(entry.file)))
 	{
 		return;
 	}
-	const SongAudio::Available available = SongAudio::GetAvailable(entry.file);
+	const SongAudio::Available available = SongAudio::GetAvailable(entry.file, [this, &entry, &listing]()
+		{
+			const FileListing::Info* info = listing.Find(entry.file);
+			if (info == nullptr)
+			{
+				return SongAudio::GetFingerprint(entry.file); // (it has just been removed)
+			}
+			KnownFingerprint& known = knownFingerprints[entry.file.getFullPathName()];
+			if (!known.fingerprint.IsValid() || known.size != info->size || known.modified != info->modified)
+			{
+				known.size = info->size;
+				known.modified = info->modified;
+				known.fingerprint = SongAudio::GetFingerprint(entry.file);
+			}
+			return known.fingerprint;
+		});
 	entry.audioSingle = available.single;
 	entry.audioParts = available.parts;
 	for (int part = 0; part < SongAudio::NumParts; part++)
@@ -674,11 +802,14 @@ void SongSelectorComponent::SetAudio(Entry& entry)
 // Reads the songs of the folders: the piano's own songs with their MIDI files and scores,
 // and the MIDI files of the other folders with their subfolders (a song is in the folder
 // its file is in; the subfolders that have songs are shown in the tree). The folders are
-// read only here, not each time the list changes (e.g. at each key typed in the search).
+// read only here, not each time the list changes (e.g. at each key typed in the search),
+// each folder once (see FileListing).
 void SongSelectorComponent::ScanSongs()
 {
 	allEntries.clear();
 	StringArray diskFolders; // the subfolders with songs, each with the folders above it
+	FileListing listing;
+	const auto usable = [&listing](const File& file) { return listing.Usable(file); };
 
 	for (const Song& song : Presets::Songs())
 	{
@@ -687,10 +818,10 @@ void SongSelectorComponent::ScanSongs()
 		entry.title = song.title;
 		entry.composer = song.composer;
 		entry.folder = song.folder;
-		entry.file = settings.GetSongMidi(song);
-		entry.score = settings.GetSongScore(song);
-		SetPdf(entry, settings.GetSongPdf(song));
-		SetAudio(entry);
+		entry.file = settings.GetSongMidi(song, usable);
+		entry.score = settings.GetSongScore(song, usable);
+		SetPdf(entry, settings.GetSongPdf(song, usable), listing);
+		SetAudio(entry, listing);
 		allEntries.push_back(entry);
 	}
 
@@ -702,7 +833,7 @@ void SongSelectorComponent::ScanSongs()
 			continue;
 		}
 		const File directory = songsDirectory.getChildFile(folder);
-		Array<File> files = directory.findChildFiles(File::findFiles, true, "*.mid;*.midi");
+		Array<File> files = listing.FindRecursively(directory, {"*.mid", "*.midi"});
 		// the folder of a file in the tree: "Music Library/Hymns/2026"
 		auto treeFolder = [&folder, &directory](const File& file)
 			{
@@ -758,9 +889,9 @@ void SongSelectorComponent::ScanSongs()
 				entry.composer = song->composer;
 			}
 			entry.folder = treeFolder(file);
-			entry.score = FindScore(file);
-			SetPdf(entry, file.withFileExtension(".pdf"));
-			SetAudio(entry);
+			entry.score = FindScore(file, listing);
+			SetPdf(entry, file.withFileExtension(".pdf"), listing);
+			SetAudio(entry, listing);
 			allEntries.push_back(entry);
 
 			// its subfolder, and the subfolders above it, for the tree

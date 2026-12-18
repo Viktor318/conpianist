@@ -25,6 +25,8 @@
 #include "Playlist.h"
 #include "Settings.h"
 #include "GuiHelper.h"
+#include "SongAudio.h"
+#include <map>
 
 // Song Selector: the folders of the songs folder on the left (the piano's own song
 // categories, Bonus Songs, Music Library and the user's folders), the songs of the chosen
@@ -79,6 +81,8 @@ private:
 
 	class TempoReader;
 
+	class FileListing;
+
 	enum Column { colNumber = 1, colTitle, colComposer, colScore, colTempo, colAudio };
 
 	struct Entry
@@ -116,9 +120,9 @@ private:
 	static Playlist::Item PlaylistItem(const Entry& entry);
 	bool IsPresetFolder(const String& folder) const;
 	FolderItem* FindFolderItem(const String& folder) const;
-	static File FindScore(const File& midiFile);
-	static void SetPdf(Entry& entry, const File& pdf);
-	static void SetAudio(Entry& entry);
+	static File FindScore(const File& midiFile, FileListing& listing);
+	static void SetPdf(Entry& entry, const File& pdf, FileListing& listing);
+	void SetAudio(Entry& entry, FileListing& listing);
 	static void DrawScoreLabel(Graphics& g, juce::Rectangle<float> area, const String& text, bool filled, Colour colour);
 	// the labels of the Sound column: the MIDI file ("MID", in a frame), the recording in one
 	// audio file ("AUD", in a frame), in an audio file for each part ("MAUD", filled)
@@ -157,6 +161,15 @@ private:
 	// list shows the ones in the chosen folder or matching the search
 	std::vector<Entry> allEntries;
 	bool scanned = false;
+	// the fingerprints of the MIDI files with recordings (see SetAudio), kept while the
+	// program runs: read again only if the file's size or modification time changed
+	struct KnownFingerprint
+	{
+		int64 size = 0;
+		Time modified;
+		SongAudio::Fingerprint fingerprint;
+	};
+	std::map<String, KnownFingerprint> knownFingerprints;
 	std::vector<Entry> entries;
 	String message; // shown in the info line instead of the hint until the selection changes
 	// a song loaded with a double click is played when the player reports it loaded

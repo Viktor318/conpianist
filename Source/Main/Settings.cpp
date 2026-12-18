@@ -426,19 +426,19 @@ void Settings::CreateSongFolders() const
 	}
 }
 
-File Settings::GetSongScore(const Song& song) const
+File Settings::GetSongScore(const Song& song, const std::function<bool(const File&)>& usable) const
 {
-	return FindSongFile(song, {".musicxml", ".xml", ".mxl"});
+	return FindSongFile(song, {".musicxml", ".xml", ".mxl"}, usable);
 }
 
-File Settings::GetSongPdf(const Song& song) const
+File Settings::GetSongPdf(const Song& song, const std::function<bool(const File&)>& usable) const
 {
-	return FindSongFile(song, {".pdf"});
+	return FindSongFile(song, {".pdf"}, usable);
 }
 
-File Settings::GetSongMidi(const Song& song) const
+File Settings::GetSongMidi(const Song& song, const std::function<bool(const File&)>& usable) const
 {
-	return FindSongFile(song, {".mid", ".midi"});
+	return FindSongFile(song, {".mid", ".midi"}, usable);
 }
 
 // The title as Windows allows it in a file name: without the characters < > : " / \ | ? *
@@ -462,7 +462,8 @@ File Settings::GetNewSongMidi(const Song& song) const
 		(title.isEmpty() ? song.key : song.key + " " + title) + ".mid");
 }
 
-File Settings::FindSongFile(const Song& song, const StringArray& extensions) const
+File Settings::FindSongFile(const Song& song, const StringArray& extensions,
+	const std::function<bool(const File&)>& usable) const
 {
 	const File folder = GetSongsDirectory().getChildFile(song.folder);
 	const String title = SongFileTitle(song);
@@ -476,7 +477,7 @@ File Settings::FindSongFile(const Song& song, const StringArray& extensions) con
 		for (const String& extension : extensions)
 		{
 			const File file = folder.getChildFile(name + extension);
-			if (file.existsAsFile() && file.getSize() > 0)
+			if (usable ? usable(file) : file.existsAsFile() && file.getSize() > 0)
 			{
 				return file;
 			}

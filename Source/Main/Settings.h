@@ -50,13 +50,15 @@ public:
 	// title of the song (without the characters a file name cannot have), its short name
 	// (e.g. Pop01) or both ("Pop01 Let It Go"); .musicxml, .xml or .mxl. A non-existing
 	// file if there is none.
-	File GetSongScore(const Song& song) const;
+	// usable: whether a file found can be used; by default it must exist and not be empty
+	// (the Song Selector looks in its list of the folder instead of asking the file system).
+	File GetSongScore(const Song& song, const std::function<bool(const File&)>& usable = nullptr) const;
 	// The PDF score of a song of the piano: named like the score, with the extension .pdf
 	// (as in Songs › PDF Score, next to its JSON file). A non-existing file if there is none.
-	File GetSongPdf(const Song& song) const;
+	File GetSongPdf(const Song& song, const std::function<bool(const File&)>& usable = nullptr) const;
 	// The MIDI file of a song of the piano, for playback via USB or MIDI device: named
 	// like the score, with the extension .mid or .midi. A non-existing file if there is none.
-	File GetSongMidi(const Song& song) const;
+	File GetSongMidi(const Song& song, const std::function<bool(const File&)>& usable = nullptr) const;
 	// The MIDI file to create for a song of the piano (e.g. saved from the piano): in the
 	// folder of its category, named after its short name and title ("Pop01 Let It Go"), as
 	// GetSongMidi finds it.
@@ -240,7 +242,8 @@ private:
 
 	void PrepareResources();
 	// a song's file with one of the extensions in the folder of its category (see GetSongScore)
-	File FindSongFile(const Song& song, const StringArray& extensions) const;
+	File FindSongFile(const Song& song, const StringArray& extensions,
+		const std::function<bool(const File&)>& usable) const;
 	// the title as Windows allows it in a file name
 	static String SongFileTitle(const Song& song);
 };

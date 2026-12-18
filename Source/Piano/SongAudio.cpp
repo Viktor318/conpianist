@@ -154,9 +154,14 @@ bool WriteInfo(const File& midiFile, const Info& info)
 
 Available GetAvailable(const File& midiFile)
 {
+	return GetAvailable(midiFile, [&midiFile]() { return GetFingerprint(midiFile); });
+}
+
+Available GetAvailable(const File& midiFile, const std::function<Fingerprint()>& midiFingerprint)
+{
 	Available available;
 	if (!ReadInfo(midiFile, available.info) || !available.info.midi.IsValid() ||
-		available.info.midi != GetFingerprint(midiFile))
+		available.info.midi != midiFingerprint())
 	{
 		return available;
 	}

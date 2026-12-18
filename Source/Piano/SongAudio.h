@@ -95,4 +95,8 @@ namespace SongAudio
 		Info info;
 	};
 	Available GetAvailable(const File& midiFile);
+	// The same with the fingerprint of the MIDI file given by the caller (asked only if the
+	// info file names recordings; e.g. the Song Selector keeps the fingerprints of the files
+	// that have not changed).
+	Available GetAvailable(const File& midiFile, const std::function<Fingerprint()>& midiFingerprint);
 }
