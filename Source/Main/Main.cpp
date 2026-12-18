@@ -55,7 +55,8 @@ public:
 			const int index = arguments.indexOf(ScoreComponent::CheckScoreArgument);
 			const File score(arguments[index + 1].unquoted());
 			const File result(arguments[index + 2].unquoted());
-			setApplicationReturnValue(ScoreComponent::CheckScoreFile(score, result));
+			const int staff = arguments[index + 3].unquoted().getIntValue(); // (0 if there is none)
+			setApplicationReturnValue(ScoreComponent::CheckScoreFile(score, result, staff));
 			quit();
 			return;
 		}

@@ -209,6 +209,7 @@ countries: hu
 "Smaller" = "Kisebb"
 "Original size (100%)" = "Alapméret (100%)"
 "The score could not be shown, so it was not loaded." = "A kottát nem lehetett megjeleníteni, ezért nem töltődött be."
+"This staff of the score could not be shown alone, so the whole score is shown." = "Ez a kottasor egymagában nem jeleníthető meg, ezért a teljes kotta látszik."
 "The file is not a readable MusicXML file (error in line LINE)." = "A fájl nem olvasható MusicXML-fájl (hiba a LINE. sorban)."
 "The compressed score file (.mxl) has no score in it." = "A tömörített kottafájlban (.mxl) nincs kotta."
 "Drawing the score did not finish in SECONDS seconds (it froze)." = "A kotta megrajzolása SECONDS másodperc alatt nem fejeződött be (lefagyott)."

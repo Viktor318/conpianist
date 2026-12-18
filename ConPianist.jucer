@@ -279,6 +279,10 @@
               file="Source/Scene/ScoreComponent.cpp"/>
         <FILE id="OgwLWJ" name="ScoreComponent.h" compile="0" resource="0"
               file="Source/Scene/ScoreComponent.h"/>
+        <FILE id="ScSf4m" name="ScoreStaffFilter.cpp" compile="1" resource="0"
+              file="Source/Scene/ScoreStaffFilter.cpp"/>
+        <FILE id="ScSf8h" name="ScoreStaffFilter.h" compile="0" resource="0"
+              file="Source/Scene/ScoreStaffFilter.h"/>
         <FILE id="PdfS7v" name="PdfScoreComponent.cpp" compile="1" resource="0"
               file="Source/Scene/PdfScoreComponent.cpp"/>
         <FILE id="PdfS2q" name="PdfScoreComponent.h" compile="0" resource="0"

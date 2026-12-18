@@ -27,7 +27,7 @@ ScoreComponent* ScoreComponent::Create(Settings& settings, PianoController& pian
 	return new ScoreComponent();
 }
 
-int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
+int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile, int staff)
 {
 	return 0;
 }
@@ -65,6 +65,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 #include "ScoreComponent.h"
 #include "PdfScoreComponent.h"
 #include "ScoreZoom.h"
+#include "ScoreStaffFilter.h"
 #include "ScoreSync.h"
 #include "ScoreCheckWindow.h"
 
@@ -256,9 +257,26 @@ private:
 	void ShowScore(const File& file, const String& content);
 	void ScoreChecked(int number, const File& file, bool ok, const String& reason, const String& details);
 	void ReportFaultyScore(const File& file, const String& reason, const String& details);
-	String CheckedScoreKey(const File& file) const;
-	bool IsCheckedScore(const File& file);
-	void AddCheckedScore(const File& file);
+	String CheckedScoreKey(const File& file, int staff = 0) const;
+	bool IsCheckedScore(const File& file, int staff = 0);
+	void AddCheckedScore(const File& file, int staff = 0);
+	// One staff of a piano score in one part (see ScoreStaffFilter): the Parts item Right
+	// shows the upper staff, Left the lower one. The text of the score shown, whether it is
+	// such a score, the staff shown (0: the whole score), the check of a staff (see
+	// ShowStaff) and the staff it checks, the staves that could not be drawn (the whole
+	// score is shown instead) and those that could not be checked (shown unchecked, as a
+	// score is when its check cannot be done) in this run of the program.
+	String m_scoreText;
+	bool m_staffScore = false;
+	int m_shownStaff = 0;
+	std::unique_ptr<ScoreCheck> m_staffCheck;
+	int m_checkedStaff = 0;
+	StringArray m_failedStaves;
+	StringArray m_uncheckedStaves;
+	int WantedStaff() const;
+	bool IsStaffReady(const File& file, int staff);
+	void ShowStaff();
+	void StaffChecked(int number, const File& file, int staff, bool ok, const String& reason, const String& details);
 	void LoadScore(const URL& url);
 	void ChooseScoreFile();
 	void ShowMenu();
@@ -3040,6 +3058,8 @@ void LomseScoreComponent::LoadSong()
 	Cleanup();
 	m_pianoController.SetScoreEnd({0,0}); // until the score of the song is shown
 	m_check.reset(); // the check of the score of the previous song
+	m_staffCheck.reset();
+	m_checkedStaff = 0;
 	m_checkNumber++;
 	m_checkedScore = File();
 	m_checkedScoreText = String();
@@ -3187,8 +3207,8 @@ class LomseScoreComponent::ScoreCheck : public Thread
 public:
 	using Callback = std::function<void(const File& file, bool ok, const String& reason, const String& details)>;
 
-	ScoreCheck(const File& file, Callback callback) :
-		Thread("Score check"), m_file(file), m_callback(std::move(callback))
+	ScoreCheck(const File& file, Callback callback, int staff = 0) :
+		Thread("Score check"), m_file(file), m_staff(staff), m_callback(std::move(callback))
 	{
 		startThread();
 	}
@@ -3204,8 +3224,12 @@ public:
 		// output is not read: Lomse writes many notes there, a full pipe would stop the process)
 		TemporaryFile resultFile(".txt");
 		ChildProcess process;
-		const StringArray arguments{ File::getSpecialLocation(File::currentExecutableFile).getFullPathName(),
+		StringArray arguments{ File::getSpecialLocation(File::currentExecutableFile).getFullPathName(),
 			ScoreComponent::CheckScoreArgument, m_file.getFullPathName(), resultFile.getFile().getFullPathName() };
+		if (m_staff > 0)
+		{
+			arguments.add(String(m_staff)); // only this staff (see ScoreStaffFilter)
+		}
 		if (!process.start(arguments, 0))
 		{
 			m_callback(m_file, true, String(), "the check process could not be started");
@@ -3233,7 +3257,7 @@ public:
 
 		const uint32 exitCode = process.getExitCode();
 		const String output = resultFile.getFile().loadFileAsString().trim();
-		juce::Logger::writeToLog("[SCORE] Checked " + m_file.getFileName() + " in " +
+		juce::Logger::writeToLog("[SCORE] Checked " + m_file.getFileName() + (m_staff > 0 ? " (staff " + String(m_staff) + ")" : String()) + " in " +
 			String(Time::getMillisecondCounter() - start) + " ms, exit code " + String((int)exitCode));
 		if (exitCode == 0)
 		{
@@ -3263,13 +3287,14 @@ private:
 #endif
 
 	File m_file;
+	int m_staff;
 	Callback m_callback;
 };
 
 // The check process (the program started with --check-score): draws the score as the score
 // window does and returns 0 if it went well; the reason of an error is written into
 // resultFile. It writes nothing anywhere else.
-int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
+int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile, int staff)
 {
 	if (!file.existsAsFile())
 	{
@@ -3292,6 +3317,16 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile)
 		{
 			resultFile.replaceWithText("the compressed file has no score in it");
 			return CheckScoreError;
+		}
+		if (staff > 0)
+		{
+			// one staff of a piano score, as the score window shows it (see ShowStaff)
+			content = ScoreStaffFilter::Filter(content, staff);
+			if (content.isEmpty())
+			{
+				resultFile.replaceWithText("the staff " + String(staff) + " could not be taken out of the score");
+				return CheckScoreError;
+			}
 		}
 		PrepareScoreText(content);
 		std::unique_ptr<Presenter> presenter(
@@ -3370,6 +3405,8 @@ void LomseScoreComponent::LoadScore(const File& file)
 	// score turns out to be faulty (LoadSong does this too)
 	m_pianoController.SetScoreEnd({0,0});
 	m_check.reset(); // an earlier check is not needed any more
+	m_staffCheck.reset();
+	m_checkedStaff = 0;
 	m_checkNumber++;
 	m_checkedScore = File();
 	m_checkedScoreText = String();
@@ -3427,12 +3464,36 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 {
 	Cleanup();
 
+	// One staff of a piano score in one part, if the Parts item asks for it and that staff
+	// has been drawn by the check process; otherwise the whole score (and the staff is
+	// checked, see ShowStaff).
+	if (content != m_scoreText)
+	{
+		m_scoreText = content;
+		m_staffScore = ScoreStaffFilter::Applies(content);
+	}
+	const int staff = WantedStaff();
+	String text = content;
+	m_shownStaff = 0;
+	if (staff > 0 && IsStaffReady(file, staff))
+	{
+		text = ScoreStaffFilter::Filter(content, staff);
+		m_shownStaff = staff;
+		if (text.isEmpty())
+		{
+			// (cannot happen after the check, which filtered the same text)
+			m_failedStaves.addIfNotAlreadyThere(CheckedScoreKey(file, staff));
+			text = content;
+			m_shownStaff = 0;
+		}
+	}
+
 	const uint32 start = Time::getMillisecondCounter();
 	// an exception from Lomse must not reach the message loop (the program would stop)
 	String error;
 	try
 	{
-		LoadDocument(content);
+		LoadDocument(text);
 	}
 	catch (const std::exception& e)
 	{
@@ -3441,6 +3502,22 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 	catch (...)
 	{
 		error = "unknown error";
+	}
+	if (error.isNotEmpty() && m_shownStaff > 0)
+	{
+		// one staff could not be loaded (though it was drawn by the check): the whole score
+		juce::Logger::writeToLog("[SCORE] Loading the staff " + String(m_shownStaff) + " failed: " + error);
+		m_failedStaves.addIfNotAlreadyThere(CheckedScoreKey(file, m_shownStaff));
+		try
+		{
+			Cleanup();
+		}
+		catch (...)
+		{
+			m_presenter.release(); // (as below)
+		}
+		ShowScore(file, content);
+		return;
 	}
 	if (error.isNotEmpty())
 	{
@@ -3460,8 +3537,8 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 		}
 		return;
 	}
-	juce::Logger::writeToLog("[SCORE] Loaded " + file.getFileName() + " in " +
-		String(Time::getMillisecondCounter() - start) + " ms");
+	juce::Logger::writeToLog("[SCORE] Loaded " + file.getFileName() + (m_shownStaff > 0 ? " (staff " + String(m_shownStaff) + ")" : String()) +
+		" in " + String(Time::getMillisecondCounter() - start) + " ms");
 
 	if (m_presenter)
 	{
@@ -3473,6 +3550,110 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 
 	loadButton->setVisible(m_presenter == nullptr);
 	repaint();
+
+	if (m_presenter != nullptr && staff != m_shownStaff)
+	{
+		ShowStaff(); // (the staff is checked first)
+	}
+}
+
+// The staff the Parts item asks for: 1 (Right) or 2 (Left) in a piano score in one part
+// with two staves, 0 (the whole score) otherwise.
+int LomseScoreComponent::WantedStaff() const
+{
+	if (!m_staffScore)
+	{
+		return 0;
+	}
+	return m_settings.scorePart == Settings::spRight ? 1 : m_settings.scorePart == Settings::spLeft ? 2 : 0;
+}
+
+// Whether a staff of the score may be shown: it has been drawn by the check process (or
+// could not be checked), and it has not failed.
+bool LomseScoreComponent::IsStaffReady(const File& file, int staff)
+{
+	const String key = CheckedScoreKey(file, staff);
+	return !m_failedStaves.contains(key) && (m_uncheckedStaves.contains(key) || IsCheckedScore(file, staff));
+}
+
+// The Parts item has changed (or a score has been shown): the staff it asks for is shown,
+// in place of the score shown. A staff not yet drawn by the check process is checked first
+// while the score shown stays (StaffChecked shows it); after a staff that could not be
+// drawn, the whole score stays.
+void LomseScoreComponent::ShowStaff()
+{
+	const File file = m_shownScore;
+	const int staff = WantedStaff();
+	if (file == File() || m_presenter == nullptr || staff == m_shownStaff)
+	{
+		return;
+	}
+	const bool failed = staff > 0 && m_failedStaves.contains(CheckedScoreKey(file, staff));
+	if (staff == 0 || IsStaffReady(file, staff) || failed)
+	{
+		if (failed && m_shownStaff == 0)
+		{
+			return; // (the whole score is shown already)
+		}
+		ShowScore(file, m_scoreText); // (the staff, or the whole score)
+		UpdateTempoLine(true); // (the place played or stopped at stays in view)
+		return;
+	}
+	if (m_staffCheck != nullptr && m_checkedStaff == staff)
+	{
+		return; // (being checked)
+	}
+	const int number = m_checkNumber;
+	m_checkedStaff = staff;
+	m_staffCheck.reset(new ScoreCheck(file,
+		[this, number, staff, self = Component::SafePointer<Component>(this)](const File& checked, bool ok,
+			const String& reason, const String& details)
+		{
+			MessageManager::callAsync([=]()
+				{
+					if (self != nullptr)
+					{
+						StaffChecked(number, checked, staff, ok, reason, details);
+					}
+				});
+		}, staff));
+}
+
+void LomseScoreComponent::StaffChecked(int number, const File& file, int staff, bool ok, const String& reason,
+	const String& details)
+{
+	if (number != m_checkNumber || file != m_shownScore)
+	{
+		return; // another score has been loaded meanwhile
+	}
+	if (staff == m_checkedStaff)
+	{
+		m_staffCheck.reset();
+		m_checkedStaff = 0;
+	}
+	const String key = CheckedScoreKey(file, staff);
+	if (!ok)
+	{
+		// the whole score stays (told once for each staff of a score)
+		m_failedStaves.addIfNotAlreadyThere(key);
+		juce::Logger::writeToLog("[SCORE] The staff " + String(staff) + " could not be drawn, the whole score is shown: " +
+			file.getFullPathName() + ": " + details);
+		AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, TRANS("Faulty score file"),
+			TRANS("This staff of the score could not be shown alone, so the whole score is shown.") + "\n\n" +
+			file.getFileName() + "\n" + reason);
+	}
+	else if (details.isNotEmpty())
+	{
+		// the check could not be done: the staff is shown unchecked (as ScoreChecked does)
+		juce::Logger::writeToLog("[SCORE] The staff " + String(staff) + " could not be checked: " +
+			file.getFullPathName() + ": " + details);
+		m_uncheckedStaves.addIfNotAlreadyThere(key);
+	}
+	else
+	{
+		AddCheckedScore(file, staff);
+	}
+	ShowStaff(); // (if the Parts item still asks for that staff)
 }
 
 void LomseScoreComponent::ScoreChecked(int number, const File& file, bool ok, const String& reason,
@@ -3527,17 +3708,19 @@ static File CheckedScoresFile(const Settings& settings)
 	return settings.GetLastStateFile().getSiblingFile("CheckedScores.txt");
 }
 
-String LomseScoreComponent::CheckedScoreKey(const File& file) const
+String LomseScoreComponent::CheckedScoreKey(const File& file, int staff) const
 {
 	// the revision of the check: increased when the check does more (2: the playback order)
 	// or the score is prepared differently (3: chord symbols moved by their offset), so the
 	// scores already checked are checked again
 	const int checkRevision = 3;
-	return JUCEApplication::getInstance()->getApplicationVersion() + "/" + String(checkRevision) + "\t" + file.getFullPathName() + "\t" +
+	// (one staff of a piano score has an entry of its own, see ShowStaff)
+	return JUCEApplication::getInstance()->getApplicationVersion() + "/" + String(checkRevision) + "\t" + file.getFullPathName() +
+		(staff > 0 ? "#staff" + String(staff) : String()) + "\t" +
 		String(file.getSize()) + "\t" + String(file.getLastModificationTime().toMilliseconds());
 }
 
-bool LomseScoreComponent::IsCheckedScore(const File& file)
+bool LomseScoreComponent::IsCheckedScore(const File& file, int staff)
 {
 	if (!m_checkedScoresRead)
 	{
@@ -3545,13 +3728,13 @@ bool LomseScoreComponent::IsCheckedScore(const File& file)
 		CheckedScoresFile(m_settings).readLines(m_checkedScores);
 		m_checkedScores.removeEmptyStrings();
 	}
-	return m_checkedScores.contains(CheckedScoreKey(file));
+	return m_checkedScores.contains(CheckedScoreKey(file, staff));
 }
 
-void LomseScoreComponent::AddCheckedScore(const File& file)
+void LomseScoreComponent::AddCheckedScore(const File& file, int staff)
 {
 	IsCheckedScore(file); // reads the file if not yet read
-	const String key = CheckedScoreKey(file);
+	const String key = CheckedScoreKey(file, staff);
 	const String prefix = key.upToLastOccurrenceOf("\t", false, false).upToLastOccurrenceOf("\t", false, false) + "\t";
 	for (int i = m_checkedScores.size() - 1; i >= 0; i--)
 	{
@@ -4234,6 +4417,7 @@ void LomseScoreComponent::ApplySettings()
 		m_scoreShowMidiChannel != m_settings.scoreShowMidiChannel)
 	{
 		UpdateInstruments(true);
+		ShowStaff(); // (one staff of a piano score in one part)
 	}
 }
 
