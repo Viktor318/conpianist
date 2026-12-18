@@ -14,6 +14,8 @@
 #include "lomse_visual_effect.h"
 #include "lomse_renderer.h"
 
+#include <algorithm>
+
 namespace lomse
 {
 
@@ -57,6 +59,19 @@ void OverlaysGenerator::add_visual_effect(VisualEffect* pEffect)
 void OverlaysGenerator::remove_visual_effect(VisualEffect* pEffect)
 {
     m_effects.remove(pEffect);
+}
+
+//---------------------------------------------------------------------------------------
+void OverlaysGenerator::delete_visual_effect(VisualEffect* pEffect)
+{
+    //ConPianist fork: VisualEffect has a protected destructor, so the owner of a mark
+    //(this class) must delete it; otherwise every removed mark was leaked
+    list<VisualEffect*>::iterator it = find(m_effects.begin(), m_effects.end(), pEffect);
+    if (it != m_effects.end())
+    {
+        m_effects.erase(it);
+        delete pEffect;
+    }
 }
 
 //---------------------------------------------------------------------------------------

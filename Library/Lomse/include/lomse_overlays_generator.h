@@ -59,6 +59,9 @@ public:
     void on_new_background();
     void add_visual_effect(VisualEffect* pEffect);
     void remove_visual_effect(VisualEffect* pEffect);
+    //ConPianist fork: removes the visual effect and deletes it (only one in the list: an
+    //effect owned elsewhere is not deleted)
+    void delete_visual_effect(VisualEffect* pEffect);
 
     //info
     URect get_damaged_rectangle();

@@ -1837,7 +1837,9 @@ FragmentMark* GraphicView::add_fragment_mark_at_staffobj(ImoStaffObj* pSO)
 //---------------------------------------------------------------------------------------
 void GraphicView::remove_mark(VisualEffect* mark)
 {
-    m_pOverlaysGenerator->remove_visual_effect(mark);
+    //ConPianist fork: the mark is deleted too, as documented (it was only removed from
+    //the list of the visual effects, and it leaked)
+    m_pOverlaysGenerator->delete_visual_effect(mark);
 }
 
 //---------------------------------------------------------------------------------------

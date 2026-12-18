@@ -287,6 +287,7 @@ private:
 	void UpdateInstruments(bool force);
 	int MidiChannelOfInstrument(ImoInstrument* instr);
 	void Cleanup();
+	void ResetScoreState();
 
 	// Piano controller callbacks
 	void UpdateSongState();
@@ -1235,6 +1236,24 @@ static int RemoveUnpairedTuplets(String& content)
 	return removed;
 }
 
+// What went wrong, in a catch block of loading, preparing or drawing a score (an exception
+// from Lomse must not reach the message loop: the program would stop).
+static String CurrentExceptionText()
+{
+	try
+	{
+		throw;
+	}
+	catch (const std::exception& e)
+	{
+		return String(e.what()).isNotEmpty() ? String(e.what()) : String("unknown error");
+	}
+	catch (...)
+	{
+		return "unknown error";
+	}
+}
+
 // The text of a score file; a compressed MusicXML (.mxl) is unpacked (empty if it has no
 // score in it). The file is read only once: the text is checked, prepared (see
 // PrepareScoreText) and passed to Lomse as text, so Lomse does not open the file itself
@@ -1544,16 +1563,10 @@ void LomseScoreComponent::PrepareImage()
 		juce::Logger::writeToLog("[SCORE] Drawn in " + String(Time::getMillisecondCounter() - start) +
 			" ms (" + String(width) + " x " + String(height) + " pixels)");
 	}
-	catch (const std::exception& e)
-	{
-		m_image.reset();
-		m_error = e.what();
-		juce::Logger::writeToLog("[SCORE] Drawing failed: " + m_error);
-	}
 	catch (...)
 	{
 		m_image.reset();
-		m_error = "unknown error";
+		m_error = CurrentExceptionText();
 		juce::Logger::writeToLog("[SCORE] Drawing failed: " + m_error);
 	}
 }
@@ -2991,6 +3004,7 @@ void LomseScoreComponent::UpdateABMarks(bool force)
 		loop = curLoop;
 		loopStart = curLoopStart;
 
+		// (removed and deleted: own Lomse fix, see GraphicView::remove_mark)
 		interactor->remove_mark(loopStartMark);
 		interactor->remove_mark(loopEndMark);
 		loopStartMark = nullptr;
@@ -3056,15 +3070,7 @@ void LomseScoreComponent::LoadSong()
 	m_scoreSongName = m_pianoController.GetSongName();
 	m_shownScore = File();
 	HidePdfScore();
-	Cleanup();
-	m_pianoController.SetScoreEnd({0,0}); // until the score of the song is shown
-	m_check.reset(); // the check of the score of the previous song
-	m_staffCheck.reset();
-	m_checkedStaff = 0;
-	m_checkNumber++;
-	m_checkedScore = File();
-	m_checkedScoreText = String();
-	m_faultyScore = String();
+	ResetScoreState();
 
 	// a song of the playlist is played without its score (see Playlist): nothing is looked
 	// for, as for a song that has no score (a score can still be loaded by hand)
@@ -3383,14 +3389,9 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile, int
 		interactor->set_rendering_buffer(bitmap.data(), bitmapWidth, bitmapHeight);
 		interactor->redraw_bitmap();
 	}
-	catch (const std::exception& e)
-	{
-		resultFile.replaceWithText(String(e.what()).substring(0, 500));
-		return CheckScoreError;
-	}
 	catch (...)
 	{
-		resultFile.replaceWithText("unknown exception");
+		resultFile.replaceWithText(CurrentExceptionText().substring(0, 500));
 		return CheckScoreError;
 	}
 	return 0;
@@ -3401,17 +3402,7 @@ int ScoreComponent::CheckScoreFile(const File& file, const File& resultFile, int
 void LomseScoreComponent::LoadScore(const File& file)
 {
 	HidePdfScore(); // a MusicXML score chosen by the user comes in place of the PDF
-	Cleanup();
-	// the end of the score shown before must not stop the song any more, even if this
-	// score turns out to be faulty (LoadSong does this too)
-	m_pianoController.SetScoreEnd({0,0});
-	m_check.reset(); // an earlier check is not needed any more
-	m_staffCheck.reset();
-	m_checkedStaff = 0;
-	m_checkNumber++;
-	m_checkedScore = File();
-	m_checkedScoreText = String();
-	m_faultyScore = String();
+	ResetScoreState();
 
 	// a file that is not well-formed XML is found without drawing it
 	const bool compressed = file.hasFileExtension(".mxl");
@@ -3496,13 +3487,9 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 	{
 		LoadDocument(text);
 	}
-	catch (const std::exception& e)
-	{
-		error = e.what();
-	}
 	catch (...)
 	{
-		error = "unknown error";
+		error = CurrentExceptionText();
 	}
 	if (error.isNotEmpty() && m_shownStaff > 0)
 	{
@@ -4212,17 +4199,11 @@ void LomseScoreComponent::UpdateInstruments(bool force)
 			ConfigureInstruments();
 			PrepareImage();
 		}
-		catch (const std::exception& e)
+		catch (...)
 		{
 			// shown in the window instead of the score (see paint)
 			m_image.reset();
-			m_error = e.what();
-			juce::Logger::writeToLog("[SCORE] Configuring the parts failed: " + m_error);
-		}
-		catch (...)
-		{
-			m_image.reset();
-			m_error = "unknown error";
+			m_error = CurrentExceptionText();
 			juce::Logger::writeToLog("[SCORE] Configuring the parts failed: " + m_error);
 		}
 		repaint();
@@ -4393,6 +4374,22 @@ int LomseScoreComponent::MidiChannelOfInstrument(ImoInstrument* instr)
 		instr->get_sound_info(0)->get_midi_info()->get_midi_channel() + 1 : 0;
 
 	return midiChannel;
+}
+
+// A new score (LoadScore) or a new song (LoadSong): the score shown is taken away, its
+// checks are stopped (their results are not waited for any more), and its end must not
+// stop the song any more (until the new score is shown; also if it turns out to be faulty).
+void LomseScoreComponent::ResetScoreState()
+{
+	Cleanup();
+	m_pianoController.SetScoreEnd({0,0});
+	m_check.reset();
+	m_staffCheck.reset();
+	m_checkedStaff = 0;
+	m_checkNumber++;
+	m_checkedScore = File();
+	m_checkedScoreText = String();
+	m_faultyScore = String();
 }
 
 void LomseScoreComponent::Cleanup()
