@@ -33,6 +33,26 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   A jel azt mutatja, ami a MIDI-fájlban szól; ez eltérhet a nyomtatott kiadástól. A hosszabb
   trillák hangonként kiírva maradnak. A tört akkord (legalább három hang gyorsan egymás után,
   alulról felfelé, együtt kitartva – a két kéz hangjai együtt) egy akkordként áll arpeggio-jellel.
+- **Vezérlősáv nélküli, szerkesztett zongoradarabok** (például a Bach-invenciók MIDI-fájljai, ahol
+  minden hang a rácson van, a díszítések gyors hangokként kijátszva): a szkript a két kezet külön
+  igazítja ritmusra, a pontosan illeszkedő felosztással, és előtte a kijátszott díszítéseket egy
+  hanggá vonja össze, jellel:
+  - mordent és Pralltriller: három gyors hang (a hang, a szomszédja, újra a hang); ha ugyanaz a
+    hang szól közvetlenül előtte, és a díszítés nem a tizenhatod-rácson kezdődik, az ugyanaz a hang
+    (a díszítés a hang közepén van);
+  - trilla: két szomszédos hang legalább négyszer váltakozva, legfeljebb két hang bevezetéssel és
+    két hang zárással; a rövid, sima (legfeljebb öt hang) Pralltriller-jelet kap, a hosszabb „tr”
+    jelet;
+  - a díszített hang a következő hangig tart;
+  - a háromhangos alak nem díszítés, ha közvetlenül előtte vagy utána gyors hang van (kiírt
+    figura); ha egy darabban több ilyen kiírt figura van, mint díszítés (mint a 6. invencióban), a
+    darab háromhangos alakjai mind kiírt hangok maradnak;
+  - a rácsra eső rés szünet marad (nem zárul be), mert a szerkesztett fájlban az írott szünet;
+  - ha a fájlban nincs előjegyzés, a hangnemet a hangokból állapítja meg (a dúr és moll hangnemek
+    közül az, amelyikhez a hangok időtartama a legjobban illik; ha a záró basszushang hangneme
+    majdnem ugyanolyan jó, az); a módosított hangok a hangnemtől két kvinttel lejjebb kezdődő
+    kvintsor szerint kapnak nevet (moll hangnemben a vezetőhang és a felemelt negyedik fok kereszt,
+    például a-mollban gisz és disz, g-mollban fisz és cisz).
 - **Kulcsváltás** (minden kottában, mindkét kézben; a cél a jól olvasható kotta):
   - a bal kéz ott áll violinkulcsban, ahol a hangok a basszuskulcs két felső pótvonala fölé mennek
     (F4 vagy magasabb), a jobb kéz ott basszuskulcsban, ahol a violinkulcs két alsó pótvonala alá
@@ -50,6 +70,11 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   szótagon kell énekelni: ív köti össze őket a szótag hangjától az utolsóig, mindig a hangok fölött.
   A szavak a MIDI-fájl szerinti helyükön maradnak. Négynél több ilyen hang (`MELISMA_MAX`) már
   zongorás átvezetés, oda nem kerül ív.
+- **Szinkópa:** a nyolcadnyi késéssel kezdődő, egy negyed hosszú hang (nyolcad, negyed, nyolcad)
+  egy negyedként áll, nem két átkötött nyolcadként; 4/4-ben csak ha nem lépi át az ütem közepét.
+- **Zongoradarab vége:** a darab az utolsó megütött hang ütemével ér véget; az azon túl kitartott
+  záróhangok (a fájlban kijátszott korona) az ütemvonalnál végződnek, koronával (a felső
+  kottasoron a hangok fölött, az alsón alattuk), és nem lesz belőlük üres záróütem.
 - A szünet előtti hang, amely fél ütemrésznél hosszabb és egy ütemrésznél rövidebb (fél ütemrészen
   kezdődik, páros lüktetésű ütemben), a közelebbi kerek értéket kapja, félúton a rövidebbet:
   nyolcad, nem nyolcad átkötve tizenhatodra. Az énekelt, kitartott hangokra ez nem vonatkozik.
@@ -94,24 +119,35 @@ A kották Yamaha dalokból készülnek: saját használatra valók, nem kerülne
 ## pdf_ujjrend.py és pdf_json.py – ujjrend és ütemkövetés vektoros kotta-PDF-ből
 
 Két segédprogram egy darab vektoros kotta-PDF-jéhez és a midi2musicxml.py-val készült
-MusicXML-kottájához (például a 50 Greats for the Piano darabjaihoz). A PDF-et a közös
-`pdf_vektor.py` olvassa: a hangjegyfejeket, az ujjrendszámokat, a kottasorokat és az
-ütemvonalakat, és ütemenként párosítja a PDF hangjait a kotta hangjaival (az n-edik hangjegyfej
-az n-edik hang; ha a kettő egy hanggal eltér – például egy átkötött hang csak egyszer van
-lerajzolva –, a dallamvonal alapján dönti el, melyik marad ki).
+MusicXML-kottájához (például a 50 Greats for the Piano darabjaihoz és a Bach-invenciókhoz). A
+PDF-et a közös `pdf_vektor.py` olvassa: a hangjegyfejeket, az ujjrendszámokat, a kulcsokat (a sor
+közbeni kulcsváltással együtt), a kottasorokat és az ütemvonalakat; így minden hangjegyfejnek
+tudja a hangmagasságát (a vonalat vagy közt). A PDF hangjait a kotta hangjaival hangmagasság
+szerint, azonos sorrendben párosítja, kezenként: először az egész darabon, hogy megtalálja, a
+kotta ütemei a PDF melyik ütemében vannak, aztán ütemenként. Egy hang többlet vagy hiány
+bármelyik oldalon (kiírt díszítés, csak egyszer lerajzolt átkötött hang) csak saját magát ejti
+ki; két párosított hang között, ha ugyanannyi hang maradt mindkét oldalon, azok is sorban
+párosulnak (például másként írt módosított hang). A sor elején az ismétlőjel előtti üres rész nem
+ütem.
+
+- **Ismétlés:** ha a kotta (a MIDI-fájl) egy legalább négyütemes szakaszt kétszer játszik, amelyet
+  a PDF ismétlőjellel egyszer ír le (a 6. invenció), a második kör ugyanazokat a PDF-ütemeket kapja.
+- **Kétszeres hangértékek:** ha egy PDF-ütembe a kotta két üteme esik (a 14. invenció MIDI-fájlja
+  kétszeres hangértékekkel van felvéve), mindkettő a PDF-ütem saját részéhez tartozik.
 
 - **pdf_ujjrend.py** – az ujjrendeket a PDF-ből a kottába írja, a PDF szerinti oldalra (a hang
-  fölé vagy alá); a díszítések ujjai („3 2”) külön-külön, balról jobbra. A kottában lévő
-  ujjrendeket lecseréli, így többször is futtatható. Ha egy ütemben a PDF és a kotta egynél több
-  hanggal eltér, annak az ütemnek az ujjrendje kimarad, és a végén kiírja, hol.
+  fölé vagy alá); a díszítések ujjai („3 2”) külön-külön, balról jobbra; az ismételt szakaszban
+  mindkét körbe. A kottában lévő ujjrendeket lecseréli, így többször is futtatható. A végén kiírja,
+  hány ujjrend került a kottába, és azokat, amelyeknek a hangját nem találta.
 - **pdf_json.py** – a ConPianist ütemkövetéséhez a JSON-fájlt készíti el a PDF mellé, azonos
   néven, a Yamaha-kották JSON-jaival azonos formában: ütemenként az oldal, az ütem helye és az
-  ütemrészek helye, a kottasorok helye és a lejátszási sorrend (ismétlés nélkül, egyenesen). Egy
-  ütemrész a rajta kezdődő hang hangjegyfejénél van; ha ott nem kezdődik hang (szünet, kitartott
-  hang), a szomszédos hangok közé kerül, az idő arányában. Az üres kezdő ütemek számát a PDF
-  melletti, azonos nevű MIDI-fájlból számolja ki: az elsőt (a beállító ütemet) a zongora és a
-  ConPianist is kihagyja, a többi a kottában nem szereplő ütemként kerül a JSON-ba (mint a Yamaha
-  fájljaiban; a 50 Classics négy darabján ellenőrizve).
+  ütemrészek helye, a kottasorok helye és a lejátszási sorrend (az ismétléssel együtt, mint a
+  Yamaha fájljaiban). A kétszeres hangértékű MIDI-fájl ütemei a PDF-ütem két felét kapják, a
+  második rész első hangjánál elválasztva. Egy ütemrész a rajta kezdődő hang hangjegyfejénél van;
+  ha ott nem kezdődik hang (szünet, kitartott hang), a szomszédos hangok közé kerül, az idő
+  arányában. Az üres kezdő ütemek számát a PDF melletti, azonos nevű MIDI-fájlból számolja ki: az
+  elsőt (a beállító ütemet) a zongora és a ConPianist is kihagyja, a többi a kottában nem szereplő
+  ütemként kerül a JSON-ba (mint a Yamaha fájljaiban; a 50 Classics négy darabján ellenőrizve).
 
 Csak vektoros PDF-fel működnek, amelynek kottafontja az Opus (Sibelius-kiadás, például a Piano
 Street kottái); szkennelt PDF-nél és más kottaírók PDF-jénél kiírják, hogy nem találtak

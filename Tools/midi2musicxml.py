@@ -18,12 +18,22 @@ neighbour, the note) becomes one note with a mordent (neighbour below) or an inv
 (neighbour above) sign above the staff, and a rolled chord (three or more notes starting quickly
 one after the other, upwards, all held on) becomes a chord with an arpeggio sign.
 
+A piano piece with no guide tracks (a sequenced file, as the Bach inventions, whose ornaments are
+played out in quick notes) is quantized hand by hand on the grid its notes fit, and its written-out
+ornaments are folded back first: a mordent or an inverted mordent (three quick notes), a trill (two
+neighbouring notes alternating at least four times, with a turn into it or out of it). Where the
+file has no key signature, the key is found from the notes.
+
 In every score a staff is written in the other clef where its notes go beyond the second ledger
 line on the far side (the left hand above the two ledger lines over the bass staff, the right hand
 below the two ledger lines under the treble staff) in at least two measures one after the other; a
 single such measure does not change the clef. Only the notes struck count, not the ones held over. The other clef stays while the notes still reach the second ledger line, and changes back
 where they stay within one ledger line. The clef changes only at a barline that no held note
 crosses, never under a tie, and not there and back within a few measures.
+A note of one beat from the middle of a beat (an eighth, a quarter, an eighth) is written as one
+note, not as two tied ones (in 4/4 where it does not cross the middle of the measure). A piano
+piece ends with the measure of its last struck note: the last notes held on past it (the fermata
+played out in the file) end at its barline, with a fermata.
 A note before a rest that is longer than half a beat and shorter than a beat (and starts on a half
 beat, in simple time) is rounded to half a beat or a beat, halfway to the shorter: an eighth, not
 an eighth tied to a 16th.
@@ -178,9 +188,10 @@ def beats_of(num, den, ppq):
 
 # ---------------------------------------------------------------- quantizing
 
-def quantize(song, measures, hand_notes, exact=False):
+def quantize(song, measures, hand_notes, exact=False, exact_ends=False):
     """Returns the notes with quantized start and end, and for each beat (start tick)
-    the subdivision chosen."""
+    the subdivision chosen. exact_ends: an end that is on the grid of a subdivision stays there
+    (in a sequenced file, where a beat with a single note would get the coarse grid of that note)."""
     ppq = song.ppq
     beats = []                                            # (start, length, choices)
     for ms, num, den, length in measures:
@@ -220,8 +231,13 @@ def quantize(song, measures, hand_notes, exact=False):
         u = bl / division[bi]
         start = bs + int(round(round((n[0] - bs) / u) * u))
         ebi = beat_index(n[1])
-        ebs, ebl, _ = beats[ebi]
+        ebs, ebl, ebc = beats[ebi]
         eu = ebl / division.get(ebi, max(1, ebl // (ppq // 4)))   # (no notes start there: 16ths)
+        if exact_ends:
+            fit = [ebl / d for d, _ in sorted(ebc) if abs((n[1] - ebs) / (ebl / d)
+                                                          - round((n[1] - ebs) / (ebl / d))) * ebl / d <= 1]
+            if fit:
+                eu = fit[0]
         end = ebs + int(round(round((n[1] - ebs) / eu) * eu))
         if end <= start:
             end = start + int(round(u))
@@ -396,6 +412,92 @@ def fold_ornaments(notes, ppq):
     return out + [n for n in ns if id(n) not in skip], signs
 
 
+def fold_played_ornaments(notes, ppq, figures=True):
+    """The written-out ornaments of a hand in a sequenced file with no guide tracks (as the Bach
+    inventions), folded back into one note with its sign, before quantizing. Quick notes (closer than
+    a 16th) one after the other make a run; in a run
+    - three notes, the note - its neighbour - the note, are a mordent (neighbour below) or an inverted
+      mordent (neighbour above); where the same note sounds right before them and they start off
+      the 16th grid, it is the same note (the ornament comes in the middle of it);
+    - two neighbouring notes alternating at least four times are a trill on the lower one, with at
+      most two notes before (a turn into it) and two after (a turn out of it); a short one (at most
+      five notes, plain) is written as an inverted mordent, a longer one as a trill (tr).
+    The last note of a run belongs to the ornament if it is the main note; a longer last note of
+    another pitch is the next note of the melody. Three notes as a mordent with quick notes right
+    before or after them are a written figure, not an ornament; where a piece has more such figures
+    than mordents (as the 32nds of the Invention 6), its mordents are written figures too.
+    figures=False: only the trills are folded (the piece is full of such figures written out).
+    Returns the notes, {(start, pitch): sign} and the number of figures left written out."""
+    quick = ppq // 5                                      # (a little less than a 16th apart)
+    ns = sorted(notes)
+    starts = [n[0] for n in ns]
+    single = [n for n in ns if starts.count(n[0]) == 1]
+    out, signs, skip = [], {}, set()
+    written = 0
+    i = 0
+    while i < len(single):
+        run = [single[i]]
+        while i + len(run) < len(single) and single[i + len(run)][0] - run[-1][0] <= quick \
+                and run[-1][1] - run[-1][0] <= quick:
+            run.append(single[i + len(run)])
+        if len(run) < 3:
+            i += 1
+            continue
+        pitches = [n[2] for n in run]
+        folded = None
+        if len(run) == 3 and pitches[0] == pitches[2] and 0 < abs(pitches[1] - pitches[0]) <= 2:
+            main = pitches[0]
+            folded = (run, main, 'mordent' if pitches[1] < main else 'inverted-mordent')
+        else:
+            # the longest stretch of two neighbouring notes alternating
+            best = (0, 0)
+            for a in range(len(pitches) - 1):
+                if not 0 < abs(pitches[a + 1] - pitches[a]) <= 2:
+                    continue
+                b = a + 2
+                while b < len(pitches) and pitches[b] == pitches[b - 2]:
+                    b += 1
+                if b - a > best[1] - best[0]:
+                    best = (a, b)
+            a, b = best
+            main = min(pitches[a], pitches[a + 1]) if b else None
+            tail = run[b:]
+            if tail and tail[-1][2] != main and tail[-1][1] - tail[-1][0] > quick:
+                tail = tail[:-1]                          # (the next note of the melody)
+            if b - a >= 4 and a <= 2 and len(tail) <= 2 + (len(tail) and tail[-1][2] == main):
+                run = run[:b] + tail
+                plain = a == 0 and len(run) <= 5
+                folded = (run, main, 'inverted-mordent' if plain else 'trill-mark')
+        if folded is None:
+            i += 1
+            continue
+        run, main, sign = folded
+        first = run[0]
+        k = ns.index(first)
+        prev = ns[k - 1] if k else None
+        nxt = ns[ns.index(run[-1]) + 1] if ns.index(run[-1]) + 1 < len(ns) else None
+        if len(run) == 3 and (not figures or prev is not None and prev[1] - prev[0] <= quick
+                              or nxt is not None and nxt[1] - nxt[0] <= quick):
+            written += 1                                  # (a figure of written quick notes)
+            i += 1
+            continue
+        if prev is not None and prev[2] == main and prev[1] >= first[0] - ppq // 48 \
+                and first[0] % (ppq // 4) and starts.count(prev[0]) == 1 and id(prev) not in skip:
+            out = [n for n in out if n is not prev]
+            skip.add(id(prev))
+            first = prev
+        skip.update(id(n) for n in run)
+        # (the ornamented note lasts until the next note: its quick notes may stop a little before)
+        end = run[-1][1]
+        later = [n[0] for n in ns if n[0] > run[-1][0]]
+        if later and 0 < min(later) - end <= ppq // 2:
+            end = min(later)
+        out.append((first[0], end, main, first[3], first[4]))
+        signs[(first[0], main)] = sign
+        i += len(run)
+    return out + [n for n in ns if id(n) not in skip], signs, written
+
+
 # ---------------------------------------------------------------- durations
 
 STRAIGHT = []                                             # (ticks, type, dots) for ppq 1920, longest first
@@ -549,17 +651,61 @@ SHARP = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B']
 SHARP_ALT = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0]
 FLAT = ['C', 'D', 'D', 'E', 'E', 'F', 'G', 'G', 'A', 'A', 'B', 'B']
 FLAT_ALT = [0, -1, 0, -1, 0, 0, -1, 0, -1, 0, -1, 0]
+STEP_PC = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 ORDER_SHARPS = 'FCGDAEB'
 
 
-def spell(pitch, fifths):
+def spell(pitch, fifths, minor=None):
     pc, octave = pitch % 12, pitch // 12 - 1
+    if minor is not None:
+        # (a key found from the notes: the names of the twelve notes along the line of fifths from two
+        #  fifths below the key - the leading tone and the raised fourth of a minor key are sharp, as
+        #  G# and D# in A minor, F# and C# in G minor; the lowered seventh of a major key is flat)
+        lo = fifths - 2
+        for i in range(lo, lo + 12):
+            step, alter = 'FCGDAEB'[(i + 1) % 7], (i + 1) // 7
+            v = STEP_PC[step] + alter
+            if v % 12 == pc:                              # (C flat is in the next octave, B sharp in the last)
+                return step, alter, octave + (1 if v < 0 else 0) - (1 if v > 11 else 0)
     if fifths >= 0:
         step, alter = SHARP[pc], SHARP_ALT[pc]
     else:
         step, alter = FLAT[pc], FLAT_ALT[pc]
     # B sharp / E sharp keys and C flat are left out: good enough for these songs
     return step, alter, octave
+
+
+# the key profiles of Krumhansl and Kessler (major, minor), from the tonic up
+MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+
+
+def key_of_notes(notes):
+    """The key signature (fifths) and the mode (minor?) of a file with no key events: the major or minor key whose profile
+    fits best the time each pitch class sounds (the Krumhansl-Schmuckler method) - the one on the
+    lowest of the last notes, if it fits nearly as well (a piece ends on its tonic)."""
+    weight = [0.0] * 12
+    for n in notes:
+        weight[n[2] % 12] += n[1] - n[0]
+    if not any(weight):
+        return 0
+
+    def corr(a, b):
+        ma, mb = sum(a) / 12, sum(b) / 12
+        num = sum((x - ma) * (y - mb) for x, y in zip(a, b))
+        den = (sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b)) ** 0.5
+        return num / den if den else 0
+    fits = sorted(((corr(weight, [profile[(pc - tonic) % 12] for pc in range(12)]), tonic, minor)
+                   for tonic in range(12)
+                   for profile, minor in ((MAJOR_PROFILE, False), (MINOR_PROFILE, True))), reverse=True)
+    # a piece ends on its tonic: the lowest of the last notes, where its key fits nearly as well
+    end = max(n[1] for n in notes)
+    final = min(n[2] for n in notes if n[1] >= end - 1) % 12
+    on_final = [f for f in fits if f[1] == final and f[0] >= fits[0][0] - 0.15]
+    _, tonic, minor = (on_final or fits)[0]
+    major_tonic = (tonic + 3) % 12 if minor else tonic
+    fifths = (major_tonic * 7) % 12                       # (C 0, G 1, D 2 ... F 11)
+    return (fifths - 12 if fifths > 6 else fifths), minor  # (F# major: 6 sharps; C# / Db: 5 flats)
 
 
 def key_alters(fifths):
@@ -687,17 +833,39 @@ def build(path, out_path):
             snapped += 1
             start = best
         hands.append((start, n[1] - n[0] + start, n[2], n[3], n[4]))
+    # a piano piece with no guide tracks (a sequenced file, as the Bach inventions): the written-out
+    # ornaments are folded back before quantizing (their quick notes are off the grid)
+    pending = {}                                          # {index in hands: (staff, sign)}
+    sequenced = not song.chords and not song.lyrics and not guide_ch
+    if sequenced:
+        played, hands = hands, []
+        by_hand = {ch: fold_played_ornaments([n for n in played if n[3] == ch], ppq) for ch in (1, 2)}
+        written = sum(r[2] for r in by_hand.values())
+        if written > sum(1 for r in by_hand.values() for sign in r[1].values() if sign != 'trill-mark'):
+            # (more written figures than mordents: the mordents are written figures too)
+            by_hand = {ch: fold_played_ornaments([n for n in played if n[3] == ch], ppq, figures=False)
+                       for ch in (1, 2)}
+        for ch in (1, 2):
+            ns, signs, _ = by_hand[ch]
+            for n in ns:
+                if (n[0], n[2]) in signs:
+                    pending[len(hands)] = (ch, signs[(n[0], n[2])])
+                hands.append(n)
     # (where both hands come from guide tracks, each hand by itself: one may play triplets while
     #  the other plays 16ths; elsewhere the two hands together, as the played notes are less exact)
-    if whole_guide == {1, 2}:
+    # (so too in a sequenced piano piece: its notes are on the grid, as the guide notes)
+    if whole_guide == {1, 2} or sequenced:
         q, divisions_of = [], {}
         for ch in (1, 2):
-            qh, dh = quantize(song, measures, [n for n in hands if n[3] == ch], exact=True)
+            qh, dh = quantize(song, measures, [n for n in hands if n[3] == ch], exact=True,
+                              exact_ends=sequenced)
             q += qh
             divisions_of[ch] = dh
     else:
         q, dh = quantize(song, measures, hands)
         divisions_of = {1: dh, 2: dh}
+    for k, (ch, sign) in pending.items():
+        ornaments[(ch, q[k][0], q[k][2])] = sign
 
     # events per staff: (start, end, [pitches]) - one voice, chords by start
     staves = {}
@@ -711,8 +879,10 @@ def build(path, out_path):
             if k + 1 < len(starts):
                 nxt = starts[k + 1]
                 end = min(end, nxt)
-                # a short gap before the next note is the touch, not a rest (legato in the score)
-                if 0 < nxt - end <= min(ppq // 2, (nxt - s) // 2):
+                # a short gap before the next note is the touch, not a rest (legato in the score);
+                # in a sequenced file a gap from the 16th grid is a written rest
+                if 0 < nxt - end <= min(ppq // 2, (nxt - s) // 2) \
+                        and not (sequenced and end % (ppq // 4) == 0 and (nxt - end) % (ppq // 4) == 0):
                     end = nxt
             nxt = starts[k + 1] if k + 1 < len(starts) else None
             if nxt is None or end < nxt:
@@ -720,7 +890,8 @@ def build(path, out_path):
             evs.append((s, end, sorted({n[2] for n in chord})))
         staves[st] = evs
 
-    keys = sorted(song.keys) or [(0, 0)]
+    found_key = None if song.keys else key_of_notes(song.notes)   # (fifths, minor)
+    keys = sorted(song.keys) or [(0, found_key[0])]
     tempos = sorted(song.tempos)
     chords = []
     for t, r, ct, bn, bt in sorted(song.chords):
@@ -914,6 +1085,19 @@ def build(path, out_path):
     # the score ends with the last measure in which a note sounds or a chord is marked (the empty
     # measures after it - made only by lyric events of the file - are left out); a song with an END mark of
     # the file gets one more, empty closing measure with the END mark in it
+    # a piano piece (no chord symbols, no lyrics) ends with the measure of its last struck note: the
+    # last notes held on past it (the fermata played out in the file) end at its barline and get a
+    # fermata - above the notes on the upper staff, below them on the lower one
+    fermata_ends = set()
+    if not song.chords and not song.lyrics:
+        last_start = max(e[0] for st in (1, 2) for e in staves[st] if e[2])
+        lm = [m for m in measures if m[0] <= last_start][-1]
+        bar_end = lm[0] + lm[3]
+        for st in (1, 2):
+            for k, (s_, e_, ps_) in enumerate(staves[st]):
+                if ps_ and e_ > bar_end:
+                    staves[st][k] = (s_, bar_end, ps_)
+                    fermata_ends.add((st, bar_end))
     last_sound = max([e[1] for st in (1, 2) for e in staves[st] if e[2]] + [1])
     last_sound = max([last_sound] + [t + 1 for t, cr, ct, *_ in song.chords if ct != 34])   # (the accompaniment plays on)
     measures = [m for m in measures if m[0] < last_sound] or measures[:1]
@@ -1012,9 +1196,14 @@ def build(path, out_path):
                         cuts.append(bstart)
                     if trip and s < bstart + blen < e:
                         cuts.append(bstart + blen)
-                # a note starting off the beat is tied over at the next beat (the beat stays visible)
+                # a note starting off the beat is tied over at the next beat (the beat stays visible);
+                # but a note of one beat from the middle of a beat (an eighth, a quarter, an eighth) is
+                # written as one note, as the rules of engraving have it - in 4/4 only where it does not
+                # cross the middle of the measure
                 bl = beats_of(num, den, ppq)[0]
-                if (s - ms) % bl and not any(trip and bs <= s < bs + bln for bs, (bln, d, trip) in divisions.items()):
+                syncope = (bl == ppq * 4 // den and (s - ms) % bl == bl // 2 and e - s == bl
+                           and not (num == 4 and s < ms + 2 * bl < e))
+                if (s - ms) % bl and not syncope and not any(trip and bs <= s < bs + bln for bs, (bln, d, trip) in divisions.items()):
                     nb = ms + ((s - ms) // bl + 1) * bl
                     if nb < e:
                         cuts.append(nb)
@@ -1064,7 +1253,7 @@ def build(path, out_path):
                         events.append((t, v, typ, True, bstart if mark else None, None))
                     else:
                         for j, p in enumerate(sorted(ps)):
-                            step, alter, octv = spell(p, fifths)
+                            step, alter, octv = spell(p, fifths, found_key[1] if found_key else None)
                             acc = ''
                             cur = state_oct.get((step, octv), state.get(step, 0))
                             if alter != cur and not (tin and first):
@@ -1085,6 +1274,9 @@ def build(path, out_path):
                                 nots += ('<slur type="start" number="1" placement="above" orientation="over"/>'
                                          if t in slur_start else '<slur type="stop" number="1"/>')
                                 stats['melismas'] = stats.get('melismas', 0) + (t in slur_start)
+                            if j == 0 and last and not tout and t + v == e and (st, e) in fermata_ends:
+                                nots += '<fermata type="%s"/>' % ('upright' if st == 1 else 'inverted')
+                                stats['fermatas'] = stats.get('fermatas', 0) + 1
                             if first and not tin and (st, t) in arpeggios:
                                 nots += '<arpeggiate/>'
                                 stats['arpeggios'] = stats.get('arpeggios', 0) + 1
