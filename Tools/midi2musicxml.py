@@ -13,7 +13,17 @@ whose guide track holds all its notes (channel 15 for the right hand, 16 for the
 from the guide track itself, as the played notes may be far from the beat (rubato); where both
 hands are taken so, each hand is quantized by itself (one may play triplets while the other plays
 16ths), with the subdivision its notes fit exactly. A guide track may have a few notes louder
-than velocity 1.
+than velocity 1. In these pieces a written-out ornament of three quick notes (the note, its
+neighbour, the note) becomes one note with a mordent (neighbour below) or an inverted mordent
+(neighbour above) sign above the staff, and a rolled chord (three or more notes starting quickly
+one after the other, upwards, all held on) becomes a chord with an arpeggio sign.
+
+In every score the clef of a staff changes measure by measure where the notes of a whole measure
+need, in the other clef, at least one ledger line less each on the average (the left hand high up
+in the treble clef, the right hand low down in the bass clef), and changes back by the same rule.
+A note before a rest that is longer than half a beat and shorter than a beat (and starts on a half
+beat, in simple time) is rounded to half a beat or a beat, halfway to the shorter: an eighth, not
+an eighth tied to a 16th.
 
 Lyrics with no right-hand note under them (sung by the backing vocals, or where the right hand
 does not play the melody) are written as text between the staves, word by word as in the file.
@@ -216,6 +226,104 @@ def quantize(song, measures, hand_notes, exact=False):
     # (beat length, subdivision, in triplets?) - in a compound beat 3, 6 and 12 are the plain ones
     return out, {beats[bi][0]: (beats[bi][1], d, d % 3 == 0 and beats[bi][1] != ppq * 3 // 2)
                  for bi, d in division.items()}
+
+
+CLEFS = {'G': ('<sign>G</sign><line>2</line>', 30, 38),    # (the lowest and the highest line of the staff,
+         'F': ('<sign>F</sign><line>4</line>', 18, 26)}    #  in steps from C0: E4 and F5, G2 and A3)
+
+
+def ledger_lines(pitch, clef):
+    step = (pitch // 12 - 1) * 7 + (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)[pitch % 12]
+    low, high = CLEFS[clef][1:]
+    return max(0, (low - step) // 2, (step - high) // 2)
+
+
+def clef_plan(events, measures, home):
+    """The clef of a staff measure by measure: it changes where the notes of a whole measure need, in
+    the other clef, at least one ledger line less each on the average - a measure too high in the bass
+    clef or too low in the treble clef - and it changes back by the same rule. An empty measure keeps
+    the clef."""
+    plan, cur = [], home
+    for ms, num, den, length in measures:
+        ps = [p for s, e, pitches in events if ms <= s < ms + length for p in pitches]
+        other = 'F' if cur == 'G' else 'G'
+        if ps and sum(ledger_lines(p, cur) for p in ps) - sum(ledger_lines(p, other) for p in ps) >= len(ps):
+            cur = other
+        plan.append(cur)
+    return plan
+
+
+def fold_arpeggios(notes, ppq):
+    """The rolled chords of the guide notes (both hands together) put back on their beat: three or more
+    notes starting quickly one after the other, upwards, from a note on the 16th grid, all of them held
+    on together. Returns the notes and the set of (hand, start) of the chords that get an arpeggio sign."""
+    quick = ppq // 8 + ppq // 48
+    ns = sorted(notes)
+    starts = sorted({n[0] for n in ns})
+    at = {t: [n for n in ns if n[0] == t] for t in starts}
+    moved, marks = {}, set()
+    i = 0
+    while i < len(starts):
+        t0 = starts[i]
+        j = i
+        while j + 1 < len(starts) and starts[j + 1] - starts[j] <= quick:
+            j += 1
+        chain = starts[i:j + 1]
+        group = [n for t in chain for n in at[t]]
+        rising = all(max(n[2] for n in at[a]) < min(n[2] for n in at[b]) for a, b in zip(chain, chain[1:]))
+        held = all(n[1] >= chain[-1] + ppq // 4 for n in group)
+        if len(chain) >= 2 and len(group) >= 3 and t0 % (ppq // 4) == 0 and rising and held \
+                and chain[-1] - t0 <= ppq // 2:
+            for n in group:
+                moved[id(n)] = (t0, n[1], n[2], n[3], n[4])
+                marks.add((n[3], t0))
+        i = j + 1
+    return [moved.get(id(n), n) for n in ns], marks
+
+
+def fold_ornaments(notes, ppq):
+    """The written-out ornaments of a hand (guide notes, on the grid) folded back into one note with
+    its sign: three quick notes, the note - its neighbour - the note, are a mordent (neighbour below)
+    or an inverted mordent (neighbour above). The note before them is at least a 16th away and is not
+    the end of quick notes itself (otherwise they close a trill or are a part of a run); longer trills
+    stay written out.
+    Returns the notes and {(start, pitch): sign}."""
+    quick = ppq // 8 + ppq // 48                          # (a 32nd, or a little more)
+    ns = sorted(notes)
+    starts = sorted({n[0] for n in ns})
+    alone = {t for t in starts if sum(1 for n in ns if n[0] == t) == 1}
+    out, signs, skip = [], {}, set()
+    i = 0
+    single = [n for n in ns if n[0] in alone]
+    while i < len(single):
+        run = [single[i]]
+        while i + len(run) < len(single) and single[i + len(run)][0] - run[-1][0] <= quick \
+                and not any(run[-1][0] < t < single[i + len(run)][0] for t in starts):
+            run.append(single[i + len(run)])
+        first, last = run[0], run[-1]
+        pitches = [n[2] for n in run]
+        two = sorted(set(pitches))
+        prev = max((t for t in starts if t < first[0]), default=None)
+        nxt = min((t for t in starts if t > last[0]), default=None)
+        prev2 = max((t for t in starts if prev is not None and t < prev), default=None)
+        after_trill = prev2 is not None and prev - prev2 <= ppq // 6 + ppq // 48   # (the closing notes of a trill)
+        ok = len(run) >= 3 and len(two) == 2 and two[1] - two[0] <= 2 \
+            and all(a != b for a, b in zip(pitches, pitches[1:])) \
+            and first[0] % (ppq // 4) == 0 \
+            and (prev is None or first[0] - prev >= ppq // 4) and (nxt is None or nxt - last[0] > quick) \
+            and not after_trill
+        if ok and len(run) == 3:
+            main = pitches[0]
+            signs[(first[0], main)] = 'mordent' if pitches[1] < main else 'inverted-mordent'
+        else:
+            ok = False
+        if ok:
+            skip.update(id(n) for n in run)
+            out.append((first[0], last[1], main, first[3], first[4]))
+            i += len(run)
+        else:
+            i += 1
+    return out + [n for n in ns if id(n) not in skip], signs
 
 
 # ---------------------------------------------------------------- durations
@@ -487,11 +595,15 @@ def build(path, out_path):
                 same += 1
         if same >= len(gs) * 0.95:
             whole_guide.add(ch)
-    for ch, gch in ((1, 15), (2, 16)):
-        if ch in whole_guide:
-            gs = [n for n in song.notes if n[3] == gch]
-            hands += [(n[0], n[1], n[2], ch, n[4]) for n in gs]
-            snapped += len(gs)
+    ornaments = {}                                        # {(staff, start, pitch): sign}
+    gs_all = [(n[0], n[1], n[2], ch, n[4]) for ch, gch in ((1, 15), (2, 16)) if ch in whole_guide
+              for n in song.notes if n[3] == gch]
+    snapped += len(gs_all)
+    gs_all, arpeggios = fold_arpeggios(gs_all, ppq)       # {(staff, start)} of the rolled chords
+    for ch in sorted(whole_guide):
+        gs, signs = fold_ornaments([n for n in gs_all if n[3] == ch], ppq)
+        hands += gs
+        ornaments.update({(ch, t, p): sign for (t, p), sign in signs.items()})
     for n in song.notes:
         if n[3] not in (1, 2) or n[3] in whole_guide:
             continue
@@ -679,6 +791,21 @@ def build(path, out_path):
             lh[k] = (s, lh[k + 1][0], ps)
             stats_held[0] += 1
 
+    # A note before a rest, longer than half a beat and shorter than a beat, starting on a half beat:
+    # half a beat or a whole one, whichever is nearer, halfway the shorter (an eighth, not an eighth
+    # tied to a 16th: the key is let go a little late). In simple time; not the notes held above.
+    for evs in (staves[1], staves[2]):
+        for k, (s, e, ps) in enumerate(evs):
+            nxt = evs[k + 1][0] if k + 1 < len(evs) else None
+            m = [x for x in measures if x[0] <= s][-1] if measures[0][0] <= s else measures[0]
+            beat = beats_of(m[1], m[2], ppq)[0]
+            half = beat // 2
+            if not ps or beat == ppq * 3 // 2 or (s - m[0]) % half or not half < e - s < beat \
+                    or (nxt is not None and e >= nxt):
+                continue
+            new = s + (half if 2 * (e - s) <= 3 * half else beat)
+            evs[k] = (s, min(new, nxt) if nxt is not None else new, ps)
+
     o = ['<?xml version="1.0" encoding="UTF-8"?>',
          '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
          '<score-partwise version="4.0">',
@@ -708,6 +835,7 @@ def build(path, out_path):
         A('   <direction placement="below"><direction-type><words default-y="-40" relative-y="-37.41">%s</words>'
           '</direction-type><staff>1</staff></direction>' % text)
 
+    clefs = {1: clef_plan(staves[1], measures, 'G'), 2: clef_plan(staves[2], measures, 'F')}
     for mi, (ms, num, den, length) in enumerate(measures):
         me = ms + length
         fifths = [f for t, f in keys if t <= ms + ppq // 4][-1] if [f for t, f in keys if t <= ms + ppq // 4] else 0
@@ -722,7 +850,12 @@ def build(path, out_path):
             attrs += '<time><beats>%d</beats><beat-type>%d</beat-type></time>' % (num, den)
             prev_sig = (num, den)
         if mi == 0:
-            attrs += '<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>'
+            attrs += '<staves>2</staves>'
+        for st in (1, 2):
+            if mi == 0 or clefs[st][mi] != clefs[st][mi - 1]:
+                attrs += '<clef number="%d">%s</clef>' % (st, CLEFS[clefs[st][mi]][0])
+                if mi:
+                    stats['clefs'] = stats.get('clefs', 0) + 1
         if attrs:
             A('   <attributes>%s</attributes>' % attrs)
         if mi == end_mi:
@@ -852,6 +985,13 @@ def build(path, out_path):
                                 lyr_xml = '<lyric number="1"><syllabic>%s</syllabic><text>%s</text></lyric>' % (syl, escape(text))
                                 stats['lyrics'] += 1
                             nots = tied + (tup if j == 0 else '')
+                            if first and not tin and (st, t) in arpeggios:
+                                nots += '<arpeggiate/>'
+                                stats['arpeggios'] = stats.get('arpeggios', 0) + 1
+                            if first and not tin and (st, t, p) in ornaments:
+                                # (always above the staff, whichever way the stem goes)
+                                nots += '<ornaments><%s placement="above"/></ornaments>' % ornaments[(st, t, p)]
+                                stats['ornaments'] = stats.get('ornaments', 0) + 1
                             A('   <note>%s<pitch><step>%s</step>%s<octave>%d</octave></pitch><duration>%d</duration>%s<voice>%d</voice>'
                               '<type>%s</type>%s%s%s<staff>%d</staff>%s%s%s</note>' % (
                                   '<chord/>' if j else '', step, '<alter>%d</alter>' % alter if alter else '', octv, v, ties, voice,

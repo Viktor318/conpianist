@@ -439,6 +439,23 @@ Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem 
 - **Saját élő beállítások (Viktor ötlete):** a zongora OTS-e (három szólam) Keverő módban nem hallatszana, és szűk is lenne; helyette külön OTS-könyvtár ehhez az esethez, a stílusfájlokból generálva, a Bal, a Jobb 1, a Jobb 2 és a Layer (Jobb 3) hangszínével, ahogy egyes Yamaha hangszereken (például a Genoson) az OTS eleve működik; a mostani gyári OTS ezeket a CSP három szólamára szűkíti. Csatornánként: részt vesz-e az élő játékban, hangszín, hangerő, panoráma, zengetés, kórus (Viktor kérése, december 17.: az OTS-beállítások a kórus értékeit is alkalmazzák), oktáv, billentyűtartomány (tetszőleges rétegek és osztások).
 - **Eldöntendő a skiccnél:** a behívás (saját gombok; behívódjon-e szakaszváltáskor, mint az OTS Link a Main A–D-nél); a zongora OTS-e Keverő módban (a három szólam tükrözése a Keverőre, vagy szürke gombok); a mentés stílusonként vagy stílustól függetlenül (esetleg mindkettő); kell-e külön kapcsoló, vagy a „Keverő csatornái” választás magától bekapcsolja; a stílusfájlok hangszíneinek átfordítása a Keverő (XG) hangszínkészletére; a késés hálózaton (a hang a zongorától a programhoz, majd vissza megy; USB-n alig érezhető).
 
+### 5.5 – Audio mód: MP3 és AAC fájlok lejátszása
+
+Felvéve: december 19. (Viktor kérése). Ha a dalhoz nincs FLAC-felvétel, az Audio mód fogadja el hangfájlként a tömörített változatot is: Windowson az MP3-at, iPaden az AAC-t (`.m4a` / `.aac`). A FLAC az elsődleges, a tömörített fájl csak annak hiányában számít. Cél: ha kevés a tárhely, a FLAC-fájlok egy külső programmal átkonvertálhatók. A Windows- és az iPad-változat itt eltér egymástól.
+
+- **Csúszás a kottához képest:** az MP3- és az AAC-kódolók néhány tizedmásodpercnyi csendet tesznek a fájl elejére, ezért a hang elcsúszhat a kottához képest; ki kell mérni, és szükség esetén korrigálni.
+- **Eldöntendő – szólamonkénti felvételek:** a külön fájlokra (kíséret, jobb kéz, bal kéz) is vonatkozzon-e a szabály, vagy csak az egyfájlos felvételre.
+- **A felvétel adatfájlja:** a FLAC mellé írt `.audio.xml` a FLAC-fájlokra hivatkozik (a MIDI-fájl ujjlenyomatával), így az átkonvertált fájlok felismerését külön meg kell oldani.
+- **Megnézendő:** mivel olvassa a program a két formátumot (a JUCE beépített olvasói Windowson és iPaden).
+
+### 5.5 – Kotta létrehozása MIDI-fájlból a Dalválasztóban
+
+Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kottát készítő script (`Tools/midi2musicxml.py`). Ha a Dalválasztóban olyan dalt töltünk be, amelyhez nincs kotta, a program ajánlja fel a MusicXML-kotta automatikus létrehozását.
+
+- **Később:** a Dalválasztóban egy adott mappa összes hiányzó kottájának létrehozása egy lépésben.
+- **Eldöntendő a tervezésnél:** a program a Python-scriptet hívja-e (ehhez Python kell a gépre, iPaden nem megy), vagy a kottakészítés a programba kerül át; hová kerül a kész kotta, és hogyan különbözik a kézzel készített vagy vásárolt kottától; a felajánlás hogyan kapcsolható ki („ne kérdezze többet”); a Lejátszási listából betöltött dalnál ne kérdezzen.
+- UI-munka: előtte skicc.
+
 ### 5.6 – Kotta
 
 | Tétel | Leírás | Munka | Megjegyzés |

@@ -27,6 +27,18 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   illeszkednek. A vezérlősávban néhány hang leütési ereje lehet 1-nél nagyobb. Ahol a díszítő
   futamok semmilyen felosztásra nem illeszkednek (például a Nocturne op. 9/2-ben, vagy a 6/8-os
   ütemben egy nyolcadon belüli triola a Blumenliedben), ott a hangok a legközelebbi helyre kerülnek.
+- **Díszítések és tört akkordok** (zongoradaraboknál): a hangonként kiírt háromhangos díszítés (a
+  hang, a szomszédja, újra a hang) helyett egy hang áll a hagyományos jellel, mindig a kottasor
+  fölött – áthúzott jel (mordent), ha a szomszéd alul van, áthúzás nélküli (Pralltriller), ha felül.
+  A jel azt mutatja, ami a MIDI-fájlban szól; ez eltérhet a nyomtatott kiadástól. A hosszabb
+  trillák hangonként kiírva maradnak. A tört akkord (legalább három hang gyorsan egymás után,
+  alulról felfelé, együtt kitartva – a két kéz hangjai együtt) egy akkordként áll arpeggio-jellel.
+- **Kulcsváltás** (minden kottában, mindkét kézben): ütemenként; a kulcs ott vált, ahol egy egész
+  ütem hangjaihoz a másik kulcsban hangonként átlagosan legalább egy pótvonallal kevesebb kell (a
+  bal kéz túl magasan, a jobb kéz túl mélyen jár), és ugyanezzel a szabállyal vált vissza.
+- A szünet előtti hang, amely fél ütemrésznél hosszabb és egy ütemrésznél rövidebb (fél ütemrészen
+  kezdődik, páros lüktetésű ütemben), a közelebbi kerek értéket kapja, félúton a rövidebbet:
+  nyolcad, nem nyolcad átkötve tizenhatodra. Az énekelt, kitartott hangokra ez nem vonatkozik.
 - **Akkordjelek** az XF akkordeseményekből, **dalszöveg** az XF szövegeseményekből. A fájlban a
   szavak egészben állnak: a több szótagú szavakat a szkript szótagokra bontja (angol kiejtési
   szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. A szöveg,
