@@ -18,9 +18,13 @@ neighbour, the note) becomes one note with a mordent (neighbour below) or an inv
 (neighbour above) sign above the staff, and a rolled chord (three or more notes starting quickly
 one after the other, upwards, all held on) becomes a chord with an arpeggio sign.
 
-In every score the clef of a staff changes measure by measure where the notes of a whole measure
-need, in the other clef, at least one ledger line less each on the average (the left hand high up
-in the treble clef, the right hand low down in the bass clef), and changes back by the same rule.
+In every score a staff is written in the other clef where its notes go beyond the second ledger
+line on the far side (the left hand above the two ledger lines over the bass staff, the right hand
+below the two ledger lines under the treble staff) in at least two measures one after the other, or
+in one measure where most of the notes are that far. Only the notes struck count, not the ones held
+over. The other clef stays while the notes still reach the second ledger line, and changes back
+where they stay within one ledger line. The clef changes only at a barline that no held note
+crosses, never under a tie, and not there and back within a few measures.
 A note before a rest that is longer than half a beat and shorter than a beat (and starts on a half
 beat, in simple time) is rounded to half a beat or a beat, halfway to the shorter: an eighth, not
 an eighth tied to a 16th.
@@ -232,24 +236,89 @@ CLEFS = {'G': ('<sign>G</sign><line>2</line>', 30, 38),    # (the lowest and the
          'F': ('<sign>F</sign><line>4</line>', 18, 26)}    #  in steps from C0: E4 and F5, G2 and A3)
 
 
+def staff_step(pitch):
+    return (pitch // 12 - 1) * 7 + (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)[pitch % 12]
+
+
 def ledger_lines(pitch, clef):
-    step = (pitch // 12 - 1) * 7 + (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)[pitch % 12]
+    step = staff_step(pitch)
     low, high = CLEFS[clef][1:]
     return max(0, (low - step) // 2, (step - high) // 2)
 
 
 def clef_plan(events, measures, home):
-    """The clef of a staff measure by measure: it changes where the notes of a whole measure need, in
-    the other clef, at least one ledger line less each on the average - a measure too high in the bass
-    clef or too low in the treble clef - and it changes back by the same rule. An empty measure keeps
-    the clef."""
-    plan, cur = [], home
+    """The clef of a staff measure by measure, for a score that reads well:
+    - a passage is written in the other clef where the notes go beyond the second ledger line on the
+      far side - the left hand above the two ledger lines over the bass staff (F4 and higher), the
+      right hand below the two ledger lines under the treble staff (G3 and lower) - in at least two
+      measures one after the other, or in one measure where most of the notes are that far;
+    - only the notes struck in a measure count: a note merely held over does not start a change;
+    - a measure where the other clef would need more ledger lines altogether does not count;
+    - the other clef stays while the measures still reach the second ledger line on that side, and
+      it changes back where the notes stay within one ledger line of the staff of the hand;
+    - the clef changes only at a barline that no held note of the staff crosses: the change moves to
+      the nearest such barline (so the clef never changes under a tied note);
+    - two such passages with one or two measures between them that are not worse in the other clef
+      are one passage (the clef does not change there and back within a few measures)."""
+    other = 'F' if home == 'G' else 'G'
+    low, high = CLEFS[home][1:]
+    n = len(measures)
+    trigger, strong, stay, near, free = [], [], [], [], []
     for ms, num, den, length in measures:
+        free.append(not any(s < ms < e for s, e, pitches in events))      # (no note held over this barline)
         ps = [p for s, e, pitches in events if ms <= s < ms + length for p in pitches]
-        other = 'F' if cur == 'G' else 'G'
-        if ps and sum(ledger_lines(p, cur) for p in ps) - sum(ledger_lines(p, other) for p in ps) >= len(ps):
-            cur = other
-        plan.append(cur)
+        if not ps:
+            trigger.append(None)                          # nothing struck here: neither for nor against
+            strong.append(False)
+            stay.append(False)
+            near.append(True)
+            continue
+        steps = [staff_step(p) for p in ps]
+        beyond = [st > high + 4 if home == 'F' else st < low - 4 for st in steps]
+        second = any(st >= high + 4 if home == 'F' else st <= low - 4 for st in steps)
+        near.append(sum(ledger_lines(p, other) for p in ps) <= sum(ledger_lines(p, home) for p in ps))
+        trigger.append(any(beyond) and near[-1])
+        strong.append(trigger[-1] and 2 * sum(beyond) > len(beyond))
+        stay.append(second and near[-1])
+    runs = []                                             # [first measure, last measure] in the other clef
+    i = 0
+    while i < n:
+        if trigger[i]:
+            j, last, count = i, i, 0
+            while j < n and trigger[j] is not False:
+                if trigger[j]:
+                    last, count = j, count + 1
+                j += 1
+            if count >= 2 or strong[i]:
+                runs.append([i, last])
+            i = j
+        else:
+            i += 1
+    for run in runs:                                      # it stays while the second ledger line is reached
+        j = run[1] + 1
+        while j < n and (trigger[j] is None or stay[j]):
+            if trigger[j] is not None:
+                run[1] = j
+            j += 1
+    fixed = []
+    for a, b in runs:                                     # the changes only at barlines free of held notes
+        while b + 1 < n and not free[b + 1]:
+            b += 1
+        if not free[a]:
+            if a >= 1 and free[a - 1] and near[a - 1] and not (fixed and fixed[-1][1] >= a - 1):
+                a -= 1
+            else:
+                while a <= b and not free[a]:
+                    a += 1
+        if a > b:
+            continue
+        if fixed and (a <= fixed[-1][1] + 1 or (a - fixed[-1][1] - 1 <= 2 and all(near[k] for k in range(fixed[-1][1] + 1, a)))):
+            fixed[-1][1] = max(fixed[-1][1], b)
+        else:
+            fixed.append([a, b])
+    plan = [home] * n
+    for a, b in fixed:
+        plan[a:b + 1] = [other] * (b + 1 - a)
     return plan
 
 

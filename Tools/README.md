@@ -33,9 +33,18 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   A jel azt mutatja, ami a MIDI-fájlban szól; ez eltérhet a nyomtatott kiadástól. A hosszabb
   trillák hangonként kiírva maradnak. A tört akkord (legalább három hang gyorsan egymás után,
   alulról felfelé, együtt kitartva – a két kéz hangjai együtt) egy akkordként áll arpeggio-jellel.
-- **Kulcsváltás** (minden kottában, mindkét kézben): ütemenként; a kulcs ott vált, ahol egy egész
-  ütem hangjaihoz a másik kulcsban hangonként átlagosan legalább egy pótvonallal kevesebb kell (a
-  bal kéz túl magasan, a jobb kéz túl mélyen jár), és ugyanezzel a szabállyal vált vissza.
+- **Kulcsváltás** (minden kottában, mindkét kézben; a cél a jól olvasható kotta):
+  - a bal kéz ott áll violinkulcsban, ahol a hangok a basszuskulcs két felső pótvonala fölé mennek
+    (F4 vagy magasabb), a jobb kéz ott basszuskulcsban, ahol a violinkulcs két alsó pótvonala alá
+    (G3 vagy mélyebb) – legalább két egymást követő ütemben, vagy egy ütemben, ha ott a hangok
+    többsége ilyen messze van;
+  - csak az ütemben megütött hangok számítanak, az áthúzódó, kitartott hang nem indít váltást;
+  - nem számít az az ütem, amelyhez a másik kulcsban összesen több pótvonal kellene;
+  - a kulcs addig marad, amíg az ütemek hangjai még elérik a második pótvonalat (bal kéz: E4, jobb
+    kéz: A3), és ott vált vissza, ahol a hangok legfeljebb egy pótvonalig mennek;
+  - a kulcs csak olyan ütemvonalon vált, amelyen abban a kézben nem megy át kitartott hang (átkötés
+    alatt soha): a váltás a legközelebbi ilyen ütemvonalra kerül;
+  - két ilyen szakasz között egy-két ütemre, amely a másik kulcsban sem rosszabb, nem vált vissza.
 - A szünet előtti hang, amely fél ütemrésznél hosszabb és egy ütemrésznél rövidebb (fél ütemrészen
   kezdődik, páros lüktetésű ütemben), a közelebbi kerek értéket kapja, félúton a rövidebbet:
   nyolcad, nem nyolcad átkötve tizenhatodra. Az énekelt, kitartott hangokra ez nem vonatkozik.
