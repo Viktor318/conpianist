@@ -68,6 +68,34 @@ static void conpianist_fingering_beyond_tuplet(GmoShape* pParentShape, GmoShape*
 }
 
 //---------------------------------------------------------------------------------------
+//ConPianist: a fingering never touches its notehead. center_on_parent() moves the fingering
+//away from the note only by the height of their overlap, which leaves it on the notehead
+//of a note far from the staff (e.g. on the second ledger line above it). Now a fingering
+//above the note stands at least half a space above the notehead, one below the note at
+//least half a space below it. Where the space was enough, nothing changes.
+static void conpianist_fingering_clear_of_notehead(GmoShape* pParentShape,
+                                                   GmoShape* pMainShape,
+                                                   bool fAbove, LUnits space)
+{
+    if (!pParentShape || !pMainShape || !pParentShape->is_shape_note())
+        return;
+
+    GmoShapeNote* pNote = static_cast<GmoShapeNote*>(pParentShape);
+    if (fAbove)
+    {
+        LUnits limit = pNote->get_notehead_top() - space;
+        if (pMainShape->get_bottom() > limit)
+            pMainShape->shift_origin(USize(0.0f, limit - pMainShape->get_bottom()));
+    }
+    else
+    {
+        LUnits limit = pNote->get_notehead_bottom() + space;
+        if (pMainShape->get_top() < limit)
+            pMainShape->shift_origin(USize(0.0f, limit - pMainShape->get_top()));
+    }
+}
+
+//---------------------------------------------------------------------------------------
 GmoShapeFingeringContainer* FingeringEngraver::create_shape(ImoFingering* pFingering,
                                                             UPoint pos, Color UNUSED(color),
                                                             GmoShape* pParentShape)
@@ -83,6 +111,8 @@ GmoShapeFingeringContainer* FingeringEngraver::create_shape(ImoFingering* pFinge
     create_main_container_shape();
     add_fingering_shapes();
     center_on_parent();
+    conpianist_fingering_clear_of_notehead(m_pParentShape, m_pMainShape, m_fAbove,
+                                           tenths_to_logical(5.0f));
     shift_shape_if_collision();
     conpianist_fingering_beyond_tuplet(m_pParentShape, m_pMainShape, m_fAbove,
                         tenths_to_logical(LOMSE_FINGERING_SPACING_STACKED_ARTICULATIONS));
