@@ -404,6 +404,9 @@ void PianoController::Reset()
 
 void PianoController::Disconnect()
 {
+	// the messages of the piano that came before are handled first (as they were handled
+	// when they came, before the connection was lost)
+	ProcessPianoMessages();
 	{
 		// the messages still waiting are dropped with the connection
 		const ScopedLock lock(m_stringLock);
@@ -1945,8 +1948,15 @@ void PianoController::IncomingMidiMessage(const MidiMessage& message)
 	}
 }
 
+// A message of the piano, on the thread of the connection. Here only what must be done when
+// it comes is done: the messages that are not used are dropped (in the order they come, like
+// the repeats), and what is recorded with the music goes to the recorder (see
+// TakePianoMessageNow). The rest is done on the message thread, in the order the messages
+// came (see HandlePianoMessage): the values kept for the windows are written and read on
+// one thread, and the windows are told about them from there.
 void PianoController::IncomingPianoMessage(const PianoMessage& message)
 {
+	const uint32 arrivalMs = Time::getMillisecondCounter();
 	std::unique_ptr<PianoMessage> pm = std::make_unique<PianoMessage>(message);
 
 	if (m_forgetLastMessage.exchange(false))
@@ -1980,6 +1990,136 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		return;
 	}
 
+	// the tempo of the piano itself (index 1 is the tempo of its song): a change is recorded
+	// with the music; the rest is done on the message thread (see HandlePianoMessage)
+	const bool pianoTempo = property == Property::Tempo && pm->GetIndex() != 1;
+	if (pianoTempo)
+	{
+		m_recorder.AddTempo(pm->GetIntValue());
+	}
+
+	if (m_localPlayback &&
+		(property == Property::Position || property == Property::Length ||
+		property == Property::Play || property == Property::SongName ||
+		property == Property::Loop || property == Property::Tempo ||
+		(property == Property::Transpose && pm->GetIndex() != 1) || property == Property::Present ||
+		property == Property::Part || property == Property::PartChannel ||
+		property == Property::PartAuto ||
+		(property == Property::Active &&
+			(IsSongChannel((Channel)pm->GetIndex()) || pm->GetIndex() == chMidiMaster))))
+	{
+		// ConPianist plays the song itself; these values belong to the piano's own
+		// (unused) song player and would overwrite the local playback state (of the tempo
+		// of the piano itself only that is taken, see HandlePianoMessage)
+		if (pianoTempo)
+		{
+			QueuePianoMessage(*pm, arrivalMs, true);
+		}
+		return;
+	}
+
+	if (TakePianoMessageNow(*pm))
+	{
+		QueuePianoMessage(*pm, arrivalMs, false);
+	}
+	lastMessage = std::move(pm);
+}
+
+void PianoController::QueuePianoMessage(const PianoMessage& message, uint32 arrivalMs, bool pianoTempoOnly)
+{
+	{
+		const ScopedLock lock(m_pendingPianoLock);
+		m_pendingPianoMessages.push_back({message, arrivalMs, pianoTempoOnly});
+		if (m_pendingPianoScheduled)
+		{
+			return; // (they are all handled at once)
+		}
+		m_pendingPianoScheduled = true;
+	}
+	std::weak_ptr<bool> alive = m_alive;
+	MessageManager::callAsync([this, alive]()
+		{
+			if (alive.lock())
+			{
+				ProcessPianoMessages();
+			}
+		});
+}
+
+// The messages of the piano that have come, in their order (on the message thread).
+void PianoController::ProcessPianoMessages()
+{
+	std::deque<PendingPianoMessage> pending;
+	{
+		const ScopedLock lock(m_pendingPianoLock);
+		pending.swap(m_pendingPianoMessages);
+		m_pendingPianoScheduled = false;
+	}
+	for (const PendingPianoMessage& item : pending)
+	{
+		HandlePianoMessage(item.message, item.arrivalMs, item.pianoTempoOnly);
+	}
+}
+
+// What is done with a message of the piano when it comes (on the thread of the connection):
+// what is recorded with the music is recorded at its time, and the beats of the metronome
+// are counted then (a recording waiting for a downbeat begins with it, before the notes
+// that come after it). Returns false if nothing more is done with the message.
+bool PianoController::TakePianoMessageNow(const PianoMessage& message)
+{
+	const PianoMessage* pm = &message;
+	const Property property = pm->GetProperty();
+	const uint8_t* data = pm->GetRawValue();
+	const int size = pm->GetSize();
+	const int intValue = pm->GetIntValue();
+
+	if (property == Property::StyleChord && size == 4)
+	{
+		m_styleChord = (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
+		m_recorder.AddChord(m_styleChord); // recorded with the music
+	}
+	else if (property == Property::MetronomeBeat && size == 2)
+	{
+		if (data[0] > 0 && data[1] > 0)
+		{
+			m_metronomeNumerator = data[0];
+			m_metronomeDenominator = data[1];
+			m_pianoCountPeriod = 0;
+			// (the piano sets the time signature of a style when it is loaded: a change
+			// while recording is written into the recording, only if it changed)
+			m_recorder.AddTimeSignature(data[0], data[1]);
+		}
+	}
+	else if (property == Property::MetronomeCount)
+	{
+		if (!m_genericDevice)
+		{
+			// The piano reports a beat when it ends, i.e. together with the click of the
+			// next beat: the count of the last beat of the measure arrives on the downbeat
+			// (on the bell). The length of the measure is learned from the wrap of the
+			// count; until then the beat setting of the metronome is used.
+			const uint32 now = Time::getMillisecondCounter();
+			if (intValue == 1 && m_pianoCount > 1 && now - m_lastBeatMs < 2500)
+			{
+				m_pianoCountPeriod = m_pianoCount;
+			}
+			m_pianoCount = intValue;
+			const int period = m_pianoCountPeriod > 0 ? (int)m_pianoCountPeriod : jmax(1, (int)m_metronomeNumerator);
+			OnBeat(intValue >= period ? 1 : intValue + 1);
+		}
+		return false;
+	}
+	return true;
+}
+
+// A message of the piano on the message thread (see IncomingPianoMessage): the values are
+// kept and the windows are told. arrivalMs: when the message came; pianoTempoOnly: only the
+// tempo of the piano itself is taken from it (ConPianist plays the song itself).
+void PianoController::HandlePianoMessage(const PianoMessage& message, uint32 arrivalMs, bool pianoTempoOnly)
+{
+	const PianoMessage* pm = &message;
+	const Property property = pm->GetProperty();
+
 	if (property == Property::Tempo && pm->GetIndex() != 1)
 	{
 		// the tempo of the piano itself (index 1 is the tempo of its song): the
@@ -1987,7 +2127,6 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		const int pianoTempo = pm->GetIntValue();
 		const bool changed = m_pianoTempoKnown && pianoTempo != m_pianoTempo;
 		m_pianoTempo = pianoTempo;
-		m_recorder.AddTempo(pianoTempo); // a change of the tempo is recorded with the music
 		m_pianoTempoKnown = true;
 		NotifyChanged(apStyle);
 
@@ -1998,7 +2137,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		// of a tempo that was just sent to the piano.
 		if (changed && m_localPlayback && pianoTempo != m_tempo &&
 			m_localPlayer && m_localPlayer->IsPlaying() &&
-			Time::getMillisecondCounter() - m_tempoSentMs > 700)
+			arrivalMs - m_tempoSentMs > 700)
 		{
 			std::weak_ptr<bool> alive = m_alive;
 			MessageManager::callAsync([this, alive, pianoTempo]()
@@ -2014,18 +2153,8 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		}
 	}
 
-	if (m_localPlayback &&
-		(property == Property::Position || property == Property::Length ||
-		property == Property::Play || property == Property::SongName ||
-		property == Property::Loop || property == Property::Tempo ||
-		(property == Property::Transpose && pm->GetIndex() != 1) || property == Property::Present ||
-		property == Property::Part || property == Property::PartChannel ||
-		property == Property::PartAuto ||
-		(property == Property::Active &&
-			(IsSongChannel((Channel)pm->GetIndex()) || pm->GetIndex() == chMidiMaster))))
+	if (pianoTempoOnly)
 	{
-		// ConPianist plays the song itself; these values belong to the piano's own
-		// (unused) song player and would overwrite the local playback state
 		return;
 	}
 
@@ -2248,7 +2377,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		// panel then (just after its name is reported; its tempo reported just before the
 		// name is taken then, see SongName). The echo of the accompaniment's tempo sent by
 		// the program is never the song's.
-		const uint32 now = Time::getMillisecondCounter();
+		const uint32 now = arrivalMs;
 		if (m_playing)
 		{
 			m_tempo = intValue;
@@ -2458,8 +2587,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 	}
 	else if (property == Property::StyleChord && size == 4)
 	{
-		m_styleChord = (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
-		m_recorder.AddChord(m_styleChord); // recorded with the music
+		// (taken and recorded when it came, see TakePianoMessageNow)
 		NotifyChanged(apStyle);
 	}
 	else if (property == Property::Metronome)
@@ -2490,31 +2618,8 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 	{
 		if (data[0] > 0 && data[1] > 0)
 		{
-			m_metronomeNumerator = data[0];
-			m_metronomeDenominator = data[1];
-			m_pianoCountPeriod = 0;
-			// (the piano sets the time signature of a style when it is loaded: a change
-			// while recording is written into the recording, only if it changed)
-			m_recorder.AddTimeSignature(data[0], data[1]);
+			// (taken and recorded when it came, see TakePianoMessageNow)
 			NotifyChanged(apMetronome);
-		}
-	}
-	else if (property == Property::MetronomeCount)
-	{
-		if (!m_genericDevice)
-		{
-			// The piano reports a beat when it ends, i.e. together with the click of the
-			// next beat: the count of the last beat of the measure arrives on the downbeat
-			// (on the bell). The length of the measure is learned from the wrap of the
-			// count; until then the beat setting of the metronome is used.
-			const uint32 now = Time::getMillisecondCounter();
-			if (intValue == 1 && m_pianoCount > 1 && now - m_lastBeatMs < 2500)
-			{
-				m_pianoCountPeriod = m_pianoCount;
-			}
-			m_pianoCount = intValue;
-			const int period = m_pianoCountPeriod > 0 ? m_pianoCountPeriod : jmax(1, (int)m_metronomeNumerator);
-			OnBeat(intValue >= period ? 1 : intValue + 1);
 		}
 	}
 	else if (property == Property::Transpose && index == 1)
@@ -2688,7 +2793,7 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 			// the piano's player has loaded a song: its tempo reports are the song's for a
 			// while, and the song's tempo reported just before the name is its own tempo
 			// (see the Tempo report)
-			const uint32 now = Time::getMillisecondCounter();
+			const uint32 now = arrivalMs;
 			m_songLoadedMs = now;
 			m_songOwnTempo = 0;
 			const int reported = m_songTempoReport.exchange(0);
@@ -2746,7 +2851,6 @@ void PianoController::IncomingPianoMessage(const PianoMessage& message)
 		}
 	}
 
-	lastMessage = std::move(pm);
 }
 
 //==============================================================================

@@ -27,6 +27,10 @@
 #include "MidiConnector.h"
 #include "PianoMessage.h"
 
+#include <atomic>
+#include <deque>
+#include <mutex>
+
 class SeqPianoConnector : public PianoConnector, public MidiConnector::Listener, public Thread
 {
 public:
@@ -38,15 +42,14 @@ public:
 	void SendPianoMessage(const PianoMessage& message) override;
 	bool IsConnected() override;
 	void IncomingMidiMessage(const MidiMessage& message) override;
+	// (read on the message thread: the attempt and the time the message got stuck)
 	int GetAttempt() { return m_attempt; }
-	Time GetStallTime() { return m_stallTime; }
+	Time GetStallTime() { return Time(m_stallTimeMs.load()); }
 	void run() override;
 	int QueueSize();
 	// Nothing is waiting to be sent or for the confirmation of the piano.
 	bool IsIdle();
 	void ClearQueue();
-	// With a general MIDI device (not a Yamaha piano) no piano messages are sent.
-	void SetPianoMessagesEnabled(bool enabled);
 
 private:
 	MidiConnector* m_midiConnector = nullptr;
@@ -59,9 +62,8 @@ private:
 	MidiMessage m_lastMessage;
 	bool m_waitConfirmation = false;
 	Time m_lastTime;
-	Time m_stallTime;
-	int m_attempt = 0;
-	bool m_pianoMessagesEnabled = true;
+	std::atomic<int64> m_stallTimeMs{0}; // when the message being repeated was sent first
+	std::atomic<int> m_attempt{0};
 	int m_repeatInterval = 0;
 	const static int DefaultRepeatInterval = 5000; // milliseconds
 	const static int StallRepeatInterval = 500; // milliseconds

@@ -72,35 +72,8 @@ void SeqPianoConnector::SendPianoMessage(const PianoMessage& message)
 	MidiMessage midiMessage = MidiMessage::createSysExMessage(
 		message.GetSysExData().getData(), (int)message.GetSysExData().getSize());
 	std::lock_guard<std::mutex> guard(m_mutex);
-	if (!m_pianoMessagesEnabled)
-	{
-		return;
-	}
 	PrintLog("ENQUEUE", midiMessage);
 	m_queue.push_back(midiMessage);
-}
-
-void SeqPianoConnector::SetPianoMessagesEnabled(bool enabled)
-{
-	std::lock_guard<std::mutex> guard(m_mutex);
-	m_pianoMessagesEnabled = enabled;
-	if (!enabled)
-	{
-		// Drop the piano messages that are still waiting (other MIDI messages stay). The
-		// ones that stay are copied into a new queue: moving a MidiMessage onto another
-		// one (as std::remove_if does) loses the memory of the one written over.
-		std::deque<MidiMessage> kept;
-		for (const MidiMessage& message : m_queue)
-		{
-			if (!PianoMessage::IsCspMessage(message.getSysExData(), message.getSysExDataSize()))
-			{
-				kept.push_back(message);
-			}
-		}
-		m_queue.swap(kept);
-		m_waitConfirmation = false;
-		m_attempt = 0;
-	}
 }
 
 void SeqPianoConnector::IncomingMidiMessage(const MidiMessage& message)
@@ -202,7 +175,7 @@ void SeqPianoConnector::ProcessQueue()
 				m_lastTime = Time::getCurrentTime();
 				if (m_attempt == 1)
 				{
-					m_stallTime = m_lastTime;
+					m_stallTimeMs = m_lastTime.toMilliseconds();
 				}
 				PianoMessage pm(message.getSysExData(), message.getSysExDataSize());
 				m_repeatInterval = pm.GetProperty(true).repeatInterval;

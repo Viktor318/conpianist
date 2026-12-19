@@ -24,12 +24,14 @@
 #include "../JuceLibraryCode/JuceHeader.h"
 
 #include "PianoConnector.h"
+#include "PianoMessage.h"
 #include "LocalSongPlayer.h"
 #include "LiveRecorder.h"
 
 #include "SysExSongDownloader.h"
 
 #include <atomic>
+#include <deque>
 
 class SysExSongUploader;
 
@@ -771,6 +773,23 @@ public:
 	void IncomingTransferMessage(const MidiMessage& message) override;
 
 private:
+	// The messages of the piano are taken on the thread of the connection (see
+	// IncomingPianoMessage) and handled on the message thread, in the order they came.
+	struct PendingPianoMessage
+	{
+		PianoMessage message;
+		uint32 arrivalMs = 0;       // when it came (Time::getMillisecondCounter)
+		bool pianoTempoOnly = false; // only the piano's tempo is taken from it (see IncomingPianoMessage)
+	};
+	CriticalSection m_pendingPianoLock;
+	std::deque<PendingPianoMessage> m_pendingPianoMessages; // m_pendingPianoLock
+	bool m_pendingPianoScheduled = false;                    // m_pendingPianoLock
+	// what must be done when the message comes; false: nothing more is done with it
+	bool TakePianoMessageNow(const PianoMessage& message);
+	void QueuePianoMessage(const PianoMessage& message, uint32 arrivalMs, bool pianoTempoOnly);
+	void ProcessPianoMessages();
+	void HandlePianoMessage(const PianoMessage& message, uint32 arrivalMs, bool pianoTempoOnly);
+
 	PianoConnector* m_pianoConnector = nullptr;
 	std::unique_ptr<SysExSongUploader> m_sysExUploader;
 	std::unique_ptr<SysExSongDownloader> m_sysExDownloader;
@@ -838,8 +857,9 @@ private:
 	int m_damperResonance = DefaultResonance;
 	int m_stringResonance = DefaultResonance;
 	int m_keyOffSampling = DefaultKeyOffSampling;
-	std::unique_ptr<PianoMessage> lastMessage;
-	bool m_localPlayback = false;
+	std::unique_ptr<PianoMessage> lastMessage; // (used on the thread of the connection only)
+	// also read on the thread of the connection (see IncomingPianoMessage)
+	std::atomic<bool> m_localPlayback{false};
 	std::unique_ptr<LocalSongPlayer> m_localPlayer;
 	bool m_networkPlaybackAvailable = true;
 	bool m_localPlaybackAvailable = false;
@@ -983,8 +1003,8 @@ private:
 	void StyleRestoreAfter(int ms, int stage);
 	void StyleRestoreSendStyle();
 	void StyleRestoreFinish();
-	int m_pianoCount = 0;
-	int m_pianoCountPeriod = 0;
+	int m_pianoCount = 0; // (used on the thread of the connection only)
+	std::atomic<int> m_pianoCountPeriod{0};
 	double m_softNextMs = 0;
 	void SoftMetronomeTick();
 	void OnBeat(int beat);
