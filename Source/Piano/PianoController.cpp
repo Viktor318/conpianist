@@ -1570,7 +1570,16 @@ bool PianoController::SongHasAudio()
 		File file;
 		if (song.isNotEmpty())
 		{
-			file = File::isAbsolutePath(song) ? File(song) : findSongFile ? findSongFile(song) : File();
+			// a file, or one of the piano's own songs: its MIDI file in its folder (the
+			// name of such a song begins with a slash too, it is not the path of a file)
+			if (File::isAbsolutePath(song) && File(song).existsAsFile())
+			{
+				file = File(song);
+			}
+			else if (findSongFile)
+			{
+				file = findSongFile(song);
+			}
 		}
 		const SongAudio::Available available = file.existsAsFile() ? SongAudio::GetAvailable(file) : SongAudio::Available();
 		m_audioCheckedResult = (available.single || available.parts) && file.getFullPathName() != m_audioFailedSong;
