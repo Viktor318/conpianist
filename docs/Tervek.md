@@ -457,7 +457,7 @@ Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kott�
 - **Két kör:** (1) a kottakészítés a programban, a scripttel összevetve; (2) a Dalválasztó felajánlása, skiccel.
 - **Döntés (Viktor, december 19.): a kész kotta helye és neve.** A kotta a MIDI-fájl mappájába kerül, a MIDI-fájl nevén (MusicXML-kiterjesztéssel), ugyanúgy, mint a kézzel készített vagy vásárolt kotta, külön jelölés nélkül. Ha ott már van ilyen nevű kotta, a program felülírás előtt rákérdez.
 - **Döntés (Viktor, december 19.): a felajánlás a beállításokban kapcsolható ki**, az új, általános „Beállítások” ablakban (lásd az „Új ötletek” részt).
-- **Eldöntendő a tervezésnél:** a Lejátszási listából betöltött dalnál ne kérdezzen.
+- **Döntés (Viktor, december 19.):** a Lejátszási listából betöltött dalnál a program nem kérdez (a sorozat nem áll meg egy kérdés miatt).
 - UI-munka: előtte skicc.
 
 ### 5.6 – Kotta
