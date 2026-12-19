@@ -1033,7 +1033,8 @@ private:
 	{
 		bool valid = false;
 		PlaybackSource source = psPiano;
-		struct ChannelState { bool enabled; bool active; int volume; int pan; int reverb; String voice; } channels[16];
+		// voiceSet: the voice was set in the program (see m_songVoiceSet)
+		struct ChannelState { bool enabled; bool active; int volume; int pan; int reverb; String voice; bool voiceSet; } channels[16];
 		int masterVolume = DefaultVolume;
 		bool masterActive = true;
 		bool parts[3];
@@ -1066,6 +1067,13 @@ private:
 	int m_originalVoice[16];
 	int m_sentSongVoice[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}; // voice sent to each song channel
 	void ClearSentSongVoices();
+	// The song channels whose voice was set in the program since the song was loaded (in the
+	// Mixer, by a voice taken over or by a registration memory), and not by the song itself.
+	// Only these voices are sent to the piano's own player when the playback is switched to
+	// it: there the song sets its own voices, and those of the piano's own songs may differ
+	// from the voices of the song's MIDI file (which are known in the program only as the
+	// nearest voice of its list). Kept through the switches of the player (see MixSnapshot).
+	bool m_songVoiceSet[16] = {};
 	int m_convertedVoice[16];
 	int ConvertSongChannelVoice(Channel ch, int voiceNum, bool fromGm, bool toGm);
 	void ClearConvertedVoices();

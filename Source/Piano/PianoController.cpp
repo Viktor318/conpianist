@@ -1709,6 +1709,7 @@ int PianoController::RealSongVoice(int voiceNum)
 void PianoController::ClearSentSongVoices()
 {
 	std::fill(std::begin(m_sentSongVoice), std::end(m_sentSongVoice), -1);
+	std::fill(std::begin(m_songVoiceSet), std::end(m_songVoiceSet), false);
 }
 
 void PianoController::SetSongChannelVoice(Channel ch, int voiceNum)
@@ -1722,6 +1723,7 @@ void PianoController::SetSongChannelVoice(Channel ch, int voiceNum)
 	voiceNum = RealSongVoice(voiceNum);
 	// remembered: the piano answers with its own form of the number (see RealSongVoice)
 	m_sentSongVoice[midiChannel - 1] = m_genericDevice ? -1 : voiceNum;
+	m_songVoiceSet[midiChannel - 1] = true;
 
 	if (IsLiveOnlyChannel(ch))
 	{
@@ -4832,7 +4834,8 @@ PianoController::MixSnapshot PianoController::TakeSnapshot()
 			Voice* preset = Presets::FindVoice(voice);
 			voice = preset ? String(preset->num) : String();
 		}
-		snapshot.channels[ch - chMidi1] = {info.enabled, info.active, info.volume, info.pan, info.reverb, voice};
+		snapshot.channels[ch - chMidi1] = {info.enabled, info.active, info.volume, info.pan, info.reverb, voice,
+			m_songVoiceSet[ch - chMidi1]};
 	}
 	snapshot.masterVolume = m_channels[chMidiMaster].volume;
 	snapshot.masterActive = m_channels[chMidiMaster].active;
@@ -4866,10 +4869,13 @@ void PianoController::ApplySnapshot(const MixSnapshot& snapshot)
 		SetPan(ch, state.pan);
 		SetReverb(ch, state.reverb);
 
-		if (state.voice.isNotEmpty())
+		// To the piano's own player only the voices set in the program are sent: the song
+		// sets its own voices there (see m_songVoiceSet).
+		if (state.voice.isNotEmpty() && (state.voiceSet || m_playbackSource != psPiano))
 		{
 			SetSongChannelVoice(ch, ConvertSongChannelVoice(ch, state.voice.getIntValue(), fromDevice, toDevice));
 		}
+		m_songVoiceSet[ch - chMidi1] = state.voiceSet; // (not set by taking it over)
 	}
 
 	SetVolume(chMidiMaster, snapshot.masterVolume);
