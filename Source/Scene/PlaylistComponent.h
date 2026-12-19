@@ -115,6 +115,7 @@ private:
 	PianoController::PlaybackSource oldSource = PianoController::psPiano;
 	bool oldSourceAutomatic = false;
 	int oldTranspose = 0;
+	bool oldParts[SongAudio::NumParts] = {true, true, true}; // the parts (right, left, backing) that sounded before the session
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistConverterHost)
 };

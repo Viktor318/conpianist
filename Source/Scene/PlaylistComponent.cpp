@@ -132,6 +132,12 @@ void PlaylistConverterHost::Close()
 	}
 }
 
+static PianoController::Part ControllerPart(int part)
+{
+	return part == SongAudio::ptRight ? PianoController::paRight :
+		part == SongAudio::ptLeft ? PianoController::paLeft : PianoController::paBacking;
+}
+
 void PlaylistConverterHost::BeginSession()
 {
 	session = true;
@@ -139,6 +145,10 @@ void PlaylistConverterHost::BeginSession()
 	oldSource = pianoController.GetPlaybackSource();
 	oldSourceAutomatic = pianoController.IsPlaybackSourceAutomatic();
 	oldTranspose = pianoController.GetTranspose();
+	for (int part = 0; part < SongAudio::NumParts; part++)
+	{
+		oldParts[part] = pianoController.GetPart(ControllerPart(part));
+	}
 	if (pianoController.GetPlaying())
 	{
 		pianoController.Stop(); // (a playing song would delay the switch of the player)
@@ -157,7 +167,14 @@ void PlaylistConverterHost::EndSession()
 	}
 	session = false;
 	pianoController.SetSourceHeld(false);
-	SelectPart(-1); // every part sounds again
+	// the parts sound as before the session
+	for (int part = 0; part < SongAudio::NumParts; part++)
+	{
+		if (pianoController.GetPart(ControllerPart(part)) != oldParts[part])
+		{
+			pianoController.SetPart(ControllerPart(part), oldParts[part]);
+		}
+	}
 	if (pianoController.GetTranspose() != oldTranspose)
 	{
 		pianoController.SetTranspose(oldTranspose);
@@ -184,12 +201,6 @@ bool PlaylistConverterHost::IsFileLoaded(const File& file)
 {
 	return pianoController.IsLocalPlayback() && pianoController.IsSongLoaded() &&
 		pianoController.GetSongName() == file.getFullPathName();
-}
-
-static PianoController::Part ControllerPart(int part)
-{
-	return part == SongAudio::ptRight ? PianoController::paRight :
-		part == SongAudio::ptLeft ? PianoController::paLeft : PianoController::paBacking;
 }
 
 void PlaylistConverterHost::GetPartsPresent(bool present[SongAudio::NumParts])
