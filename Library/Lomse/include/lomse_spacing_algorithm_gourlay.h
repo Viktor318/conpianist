@@ -613,7 +613,12 @@ public:
     void increment_dxR(LUnits value) override;
     void merge_with_dxR(LUnits value) override;
     void set_minimum_space(LUnits value) override;
-    LUnits get_total_rods() override { return m_dxL + m_dxR + max(m_dxRLyrics - m_dxL, m_dxRMerged); };
+    //ConPianist: the lyrics rod is the space the syllables need after the notehead (half
+    //of this syllable and half of the next one, both measured from the notehead), so it
+    //goes after the notehead, not on top of the flag/dot space (the text is below them).
+    //Before, the notehead width was taken away twice and words close together touched
+    //("havebeen").
+    LUnits get_total_rods() override { return m_dxL + max(m_dxR + m_dxRMerged, m_dxRLyrics); };
     void dump_lines(std::ostream& ss) override;
     void dump_rods(std::ostream& ss) override;
     void dump_neighborhood(std::ostream& ss) override;
