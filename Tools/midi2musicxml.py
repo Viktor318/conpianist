@@ -20,9 +20,8 @@ one after the other, upwards, all held on) becomes a chord with an arpeggio sign
 
 In every score a staff is written in the other clef where its notes go beyond the second ledger
 line on the far side (the left hand above the two ledger lines over the bass staff, the right hand
-below the two ledger lines under the treble staff) in at least two measures one after the other, or
-in one measure where most of the notes are that far. Only the notes struck count, not the ones held
-over. The other clef stays while the notes still reach the second ledger line, and changes back
+below the two ledger lines under the treble staff) in at least two measures one after the other; a
+single such measure does not change the clef. Only the notes struck count, not the ones held over. The other clef stays while the notes still reach the second ledger line, and changes back
 where they stay within one ledger line. The clef changes only at a barline that no held note
 crosses, never under a tie, and not there and back within a few measures.
 A note before a rest that is longer than half a beat and shorter than a beat (and starts on a half
@@ -236,6 +235,9 @@ CLEFS = {'G': ('<sign>G</sign><line>2</line>', 30, 38),    # (the lowest and the
          'F': ('<sign>F</sign><line>4</line>', 18, 26)}    #  in steps from C0: E4 and F5, G2 and A3)
 
 
+CLEF_MIN_MEASURES = 2     # a passage is written in the other clef from this many measures
+
+
 def staff_step(pitch):
     return (pitch // 12 - 1) * 7 + (0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6)[pitch % 12]
 
@@ -251,7 +253,7 @@ def clef_plan(events, measures, home):
     - a passage is written in the other clef where the notes go beyond the second ledger line on the
       far side - the left hand above the two ledger lines over the bass staff (F4 and higher), the
       right hand below the two ledger lines under the treble staff (G3 and lower) - in at least two
-      measures one after the other, or in one measure where most of the notes are that far;
+      measures one after the other (CLEF_MIN_MEASURES); one such measure does not change the clef;
     - only the notes struck in a measure count: a note merely held over does not start a change;
     - a measure where the other clef would need more ledger lines altogether does not count;
     - the other clef stays while the measures still reach the second ledger line on that side, and
@@ -263,13 +265,12 @@ def clef_plan(events, measures, home):
     other = 'F' if home == 'G' else 'G'
     low, high = CLEFS[home][1:]
     n = len(measures)
-    trigger, strong, stay, near, free = [], [], [], [], []
+    trigger, stay, near, free = [], [], [], []
     for ms, num, den, length in measures:
         free.append(not any(s < ms < e for s, e, pitches in events))      # (no note held over this barline)
         ps = [p for s, e, pitches in events if ms <= s < ms + length for p in pitches]
         if not ps:
             trigger.append(None)                          # nothing struck here: neither for nor against
-            strong.append(False)
             stay.append(False)
             near.append(True)
             continue
@@ -278,7 +279,6 @@ def clef_plan(events, measures, home):
         second = any(st >= high + 4 if home == 'F' else st <= low - 4 for st in steps)
         near.append(sum(ledger_lines(p, other) for p in ps) <= sum(ledger_lines(p, home) for p in ps))
         trigger.append(any(beyond) and near[-1])
-        strong.append(trigger[-1] and 2 * sum(beyond) > len(beyond))
         stay.append(second and near[-1])
     runs = []                                             # [first measure, last measure] in the other clef
     i = 0
@@ -289,7 +289,7 @@ def clef_plan(events, measures, home):
                 if trigger[j]:
                     last, count = j, count + 1
                 j += 1
-            if count >= 2 or strong[i]:
+            if count >= CLEF_MIN_MEASURES:
                 runs.append([i, last])
             i = j
         else:
@@ -310,7 +310,7 @@ def clef_plan(events, measures, home):
             else:
                 while a <= b and not free[a]:
                     a += 1
-        if a > b:
+        if b - a + 1 < CLEF_MIN_MEASURES:                 # (shortened by the held notes)
             continue
         if fixed and (a <= fixed[-1][1] + 1 or (a - fixed[-1][1] - 1 <= 2 and all(near[k] for k in range(fixed[-1][1] + 1, a)))):
             fixed[-1][1] = max(fixed[-1][1], b)

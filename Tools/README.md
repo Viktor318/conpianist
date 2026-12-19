@@ -36,8 +36,8 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
 - **Kulcsváltás** (minden kottában, mindkét kézben; a cél a jól olvasható kotta):
   - a bal kéz ott áll violinkulcsban, ahol a hangok a basszuskulcs két felső pótvonala fölé mennek
     (F4 vagy magasabb), a jobb kéz ott basszuskulcsban, ahol a violinkulcs két alsó pótvonala alá
-    (G3 vagy mélyebb) – legalább két egymást követő ütemben, vagy egy ütemben, ha ott a hangok
-    többsége ilyen messze van;
+    (G3 vagy mélyebb) – legalább két egymást követő ütemben; egyetlen ilyen ütem miatt nem vált
+    (a határ a szkript elején állítható: `CLEF_MIN_MEASURES`);
   - csak az ütemben megütött hangok számítanak, az áthúzódó, kitartott hang nem indít váltást;
   - nem számít az az ütem, amelyhez a másik kulcsban összesen több pótvonal kellene;
   - a kulcs addig marad, amíg az ütemek hangjai még elérik a második pótvonalat (bal kéz: E4, jobb
