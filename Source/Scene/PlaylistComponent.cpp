@@ -166,6 +166,7 @@ void PlaylistConverterHost::EndSession()
 		return;
 	}
 	session = false;
+	player.SetSongWithoutScore(String()); // the next song loaded has its score again
 	pianoController.SetSourceHeld(false);
 	// the parts sound as before the session
 	for (int part = 0; part < SongAudio::NumParts; part++)
@@ -184,6 +185,12 @@ void PlaylistConverterHost::EndSession()
 		// (if the user has chosen another player meanwhile, that one stays)
 		pianoController.SetPlaybackSource(oldSource, oldSourceAutomatic);
 	}
+}
+
+void PlaylistConverterHost::LoadFile(const File& file)
+{
+	player.SetSongWithoutScore(file.getFullPathName());
+	player.LoadFile(file);
 }
 
 bool PlaylistConverterHost::IsSessionReady()

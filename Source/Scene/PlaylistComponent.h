@@ -31,7 +31,7 @@
 
 // The player of the playlist: the piano (its own player, or the own player of the
 // program) through PianoController. A MIDI file is loaded the way the Song Selector
-// loads it (onLoadFile, set by the main window).
+// loads it (onLoadFile, set by the main window), with its score.
 class PlaylistPianoPlayer : public Playlist::Player, public PianoController::Listener
 {
 public:
@@ -49,7 +49,10 @@ public:
 	void Play() override { pianoController.Play(); }
 	void Pause() override { pianoController.Pause(); }
 	int GetLoadCount() override { return loadCount.load(); }
-	void SetSongWithoutScore(const String& songName) override { settings.songWithoutScore = songName; }
+	// The score of this song is not shown when it is loaded (the path of its file);
+	// empty: every song has its score again. For the converter of the songs: the songs
+	// of the playlist are played with their scores.
+	void SetSongWithoutScore(const String& songName) { settings.songWithoutScore = songName; }
 
 	void PianoStateChanged(PianoController::Aspect aspect, PianoController::Channel channel) override;
 
@@ -88,7 +91,8 @@ public:
 	void EndSession() override;
 	bool IsSessionReady() override;
 	bool IsSessionIntact() override;
-	void LoadFile(const File& file) override { player.LoadFile(file); }
+	// (without its score: nothing but the playing is to happen during a recording)
+	void LoadFile(const File& file) override;
 	bool IsFileLoaded(const File& file) override;
 	int GetLoadCount() override { return player.GetLoadCount(); }
 	void PrepareSong() override;

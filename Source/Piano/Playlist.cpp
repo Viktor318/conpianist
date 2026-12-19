@@ -35,16 +35,6 @@ void Playlist::changed()
 	m_listeners.call([](Listener& listener) { listener.PlaylistChanged(); });
 }
 
-// The name the player gives the song when it is loaded.
-String Playlist::songNameOf(const Item& item) const
-{
-	if (item.presetPath.isNotEmpty() && m_player.IsPianoPlayer())
-	{
-		return item.presetPath.fromFirstOccurrenceOf("PRESET:", false, false);
-	}
-	return item.file.getFullPathName();
-}
-
 bool Playlist::isLoaded(const Item& item) const
 {
 	const String songName = m_player.GetSongName();
@@ -167,7 +157,6 @@ void Playlist::setState(State state)
 	if (state == stIdle)
 	{
 		stopTimer();
-		m_player.SetSongWithoutScore(String());
 	}
 	else if (!isTimerRunning())
 	{
@@ -200,7 +189,6 @@ bool Playlist::load(int index)
 	m_loadedTime = 0;
 	m_measure = 0;
 	m_lastMeasure = 0;
-	m_player.SetSongWithoutScore(songNameOf(item));
 	setState(stLoading);
 	Logger::writeToLog("Playlist: song " + String(index + 1) + " of " + String(GetNumItems()) + ": " + item.title);
 	if (item.presetPath.isNotEmpty() && m_player.IsPianoPlayer())
@@ -242,7 +230,6 @@ void Playlist::Start()
 	{
 		// the song of the series is still the loaded one (paused, or at its beginning): it goes on
 		m_playing = m_items[(size_t)m_current];
-		m_player.SetSongWithoutScore(songNameOf(m_playing));
 		m_measure = m_player.GetMeasure();
 		m_lastMeasure = m_player.GetLastMeasure();
 		if (!m_player.IsPlaying())

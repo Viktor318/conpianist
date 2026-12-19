@@ -2977,8 +2977,8 @@ void LomseScoreComponent::LoadSong()
 	HidePdfScore();
 	ResetScoreState();
 
-	// a song of the playlist is played without its score (see Playlist): nothing is looked
-	// for, as for a song that has no score (a score can still be loaded by hand)
+	// a song being converted to FLAC is loaded without its score (see PlaylistConverterHost):
+	// nothing is looked for, as for a song that has no score (a score can still be loaded by hand)
 	if (m_settings.songWithoutScore.isNotEmpty())
 	{
 		const String songName = m_pianoController.GetSongName();

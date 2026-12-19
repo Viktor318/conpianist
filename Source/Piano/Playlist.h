@@ -72,9 +72,6 @@ public:
 		// How many songs have been loaded so far (counted up when the player reports a
 		// loaded song): tells a song that was just loaded from one loaded before.
 		virtual int GetLoadCount() = 0;
-		// The score of this song is not to be shown when it is loaded (its name as
-		// GetSongName gives it); empty: every song has its score again.
-		virtual void SetSongWithoutScore(const String& songName) = 0;
 	};
 
 	enum RepeatMode
@@ -177,7 +174,6 @@ private:
 	int findAvailable(int from, int step) const;
 	bool isLoaded(const Item& item) const;
 	bool isAvailable(const Item& item) const;
-	String songNameOf(const Item& item) const;
 	void changed();
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Playlist)
