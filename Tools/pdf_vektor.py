@@ -11,8 +11,8 @@ matches the noteheads with the notes of a MusicXML score of the piece (as midi2m
 one part, staff 1 = right hand, staff 2 = left hand) by their steps, in the same order: first over
 the whole piece, to find the PDF measure of each measure of the score, then measure by measure. A
 note more or less on either side (an ornament written out, a tied note drawn only once) leaves out
-only itself. A passage the score (the MIDI file) plays twice, where the PDF has it once with repeat
-signs, gets the noteheads of its first pass; a PDF measure may hold two measures of the score.
+only itself. The PDF is taken in its playback order, by its repeat barlines and first and second
+endings, as the MIDI file plays it; a PDF measure may hold two measures of the score.
 
 Python 3 with the pymupdf package (pip install pymupdf).
 """
@@ -27,6 +27,8 @@ except ImportError:
 NOTEHEADS = {0xf0cf, 0xf0fa, 0xf077}
 # the clefs of the Opus font, with the step of the lowest line of the staff (C0 = 0): G clef E4, F clef G2
 CLEFS = {0xf026: 30, 0xf03f: 18}
+# the dots of a repeat barline (in some editions the dot of the Opus font, as the dot of a dotted note)
+REPEAT_DOTS = {('OpusSpecial', 0xf0aa), ('Opus', 0xf02e)}
 
 
 class PdfScoreError(Exception):
@@ -34,19 +36,27 @@ class PdfScoreError(Exception):
 
 
 def read_pdf(path):
-    """([measure, ...], statistics). A measure: {1: [notehead, ...], 2: [...], 'geo': {...}};
+    """([measure, ...], statistics). A measure: {1: [notehead, ...], 2: [...], 'geo': {...}} (the
+    geo also says whether a repeat starts at its left barline or ends at its right one, and the
+    ending - 1 or 2 - that starts in it);
     a notehead: [x, y, [(x, digit), ...], 'above' | 'below', step] (the fingerings and their side,
     the step of the note from the clef before it: C0 = 0, one step per line or space)."""
     doc = pymupdf.open(path)
     measures = []
     stats = collections.Counter()
     for page in doc:
-        heads, digits, clefs = [], [], []
+        heads, digits, clefs, dots, voltas = [], [], [], [], []
         for block in page.get_text('rawdict')['blocks']:
             for line in block.get('lines', []):
                 for span in line['spans']:
+                    text = ''.join(ch['c'] for ch in span['chars']).strip()
+                    if 'Opus' not in span['font'] and text in ('1.', '2.'):
+                        voltas.append((span['chars'][0]['origin'][0], span['chars'][0]['origin'][1],
+                                       int(text[0])))
                     for ch in span['chars']:
                         x, y = ch['origin']
+                        if (span['font'], ord(ch['c'])) in REPEAT_DOTS and span['size'] > 17:
+                            dots.append((x, y))
                         if 'Opus' in span['font'] and ord(ch['c']) in NOTEHEADS and span['size'] > 17:
                             heads.append([x, y, [], 'above', None])
                         elif span['font'] == 'Opus' and ord(ch['c']) in CLEFS:
@@ -55,7 +65,7 @@ def read_pdf(path):
                             x0, y0, x1, y1 = ch['bbox']
                             digits.append(((x0 + x1) / 2, (y0 + y1) / 2, ch['c']))
         # staff lines: long horizontal lines; barlines: vertical lines as tall as a system
-        hlines, vlines = [], []
+        hlines, vlines, thick = [], [], []
         for drawing in page.get_drawings():
             for item in drawing['items']:
                 if item[0] == 'l':
@@ -64,6 +74,8 @@ def read_pdf(path):
                         hlines.append(round((p.y + q.y) / 2, 1))
                     elif abs(p.x - q.x) < 0.5 and abs(p.y - q.y) > 30:
                         vlines.append((round(p.x, 1), min(p.y, q.y), max(p.y, q.y)))
+                        if (drawing.get('width') or 0) >= 2:
+                            thick.append((p.x, min(p.y, q.y), max(p.y, q.y)))
                 elif item[0] == 're':
                     r = item[1]
                     if r.height < 1.5 and r.width > 200:
@@ -117,12 +129,24 @@ def read_pdf(path):
             left = bars[0] if bars else top
             if len(bars) > 2 and not [h for h in hs if bars[0] <= h[0] < bars[1]]:
                 bars = bars[1:]
+            # repeat barlines: the dots right of the barline start the repeat, left of it end it;
+            # the first and second endings: "1." and "2." above the system
+            # (a thick line at the barline and at least two dots on each staff next to it)
+            sys_dots = [x for x, y in dots if top - 2 <= y <= bottom + 2]
+            heavy = [x for x, a, b in thick if a <= top + 1 and b >= bottom - 1]
+            starts = {b for b in bars if any(b - 1 <= x <= b + 10 for x in heavy)
+                      and sum(b < x < b + 14 for x in sys_dots) >= 4}
+            ends = {b for b in bars if any(b - 1 <= x <= b + 10 for x in heavy)
+                    and sum(b - 12 < x < b for x in sys_dots) >= 4}
+            sys_voltas = [(x, v) for x, y, v in voltas if top - 40 < y < top]
             for a, b in zip(bars, bars[1:]):
                 box = [h[1] for h in hs] + [d[1] for d in ds] + [top - 4, bottom + 4]
                 m = {1: [], 2: [], 'geo': dict(page=page.number, row=(page.number, si), x0=a, x1=b,
                                                top=top, bottom=bottom, left=left, right=bars[-1],
                                                rtop=min(box) - 8, rbottom=max(box) + 4, step=step,
-                                               W=page.rect.width, H=page.rect.height)}
+                                               W=page.rect.width, H=page.rect.height,
+                                               rep_start=a in starts, rep_end=b in ends,
+                                               volta=next((v for x, v in sys_voltas if a - 3 <= x < b), 0))}
                 for h in sorted(hs):
                     if a <= h[0] < b:
                         m[1 if h[1] < middle else 2].append(h)
@@ -143,58 +167,59 @@ def staff_notes(measure, staff):
             if n.find('pitch') is not None and n.findtext('staff') == str(staff)]
 
 
-def signature(measure):
-    """The notes and rests of a measure (to find the passages the score plays twice)."""
-    return tuple((n.findtext('staff'), n.findtext('pitch/step'), n.findtext('pitch/octave'),
-                  n.findtext('pitch/alter'), n.findtext('duration'), n.find('chord') is not None)
-                 for n in measure.findall('note'))
+def playback_order(pdf_measures):
+    """The PDF measures in the order they are played, by the repeat barlines and the first and
+    second endings: at the end of a repeat back to its start (or to the beginning), the second
+    time past the first ending."""
+    geo = [m['geo'] for m in pdf_measures]
+    n = len(geo)
+    # the measures of each first ending, up to the end of its repeat: {measure: end of the repeat}
+    first_ending = {}
+    for i, g in enumerate(geo):
+        if g['volta'] == 1:
+            e = i
+            while e < n - 1 and not geo[e]['rep_end'] and geo[e + 1]['volta'] != 2:
+                e += 1
+            for k in range(i, e + 1):
+                first_ending[k] = e
+    order, taken = [], set()
+    start = i = 0
+    while i < n and len(order) < 4 * n:
+        if geo[i]['rep_start']:
+            start = i
+        if i in first_ending and first_ending[i] in taken:
+            i = first_ending[i] + 1
+            continue
+        order.append(i)
+        if geo[i]['rep_end'] and i not in taken:
+            taken.add(i)
+            i = start
+            continue
+        i += 1
+    return order
 
 
-def repeats_of(score_measures, pdf_count):
-    """{measure index: the index of the same measure in the first pass} for the passages the score
-    (the MIDI file) plays twice where the PDF has them once, with repeat signs: a passage of at least
-    four measures followed by the same measures (but the first and the last one, and one in ten of
-    the others). Only where the score has more measures than the PDF."""
-    same = {}
-    if len(score_measures) <= pdf_count + 2:
-        return same
-    sig = [signature(m) for m in score_measures]
-    n = len(sig)
-    a = 0
-    while a < n:
-        for length in range((n - a) // 2, 3, -1):
-            # (the first and the last measure of the passes may differ: a note tied over into the
-            #  passage, the end of the piece; in a long passage a few more, as an ornament played
-            #  otherwise)
-            differ = sum(x != y for x, y in zip(sig[a + 1:a + length - 1], sig[a + length + 1:a + 2 * length - 1]))
-            if a + 2 * length - 1 <= n and differ <= (length - 2) // 10:
-                for k in range(length):
-                    if a + length + k < n:
-                        same[a + length + k] = a + k
-                a += 2 * length
-                break
-        else:
-            a += 1
-    return same
-
-
-def common_series(a, b):
+def common_series(a, b, weight=None):
     """The longest series of equal items in the same order in a and b (None equals nothing):
-    [(index in a, index in b), ...] (dynamic programming)."""
+    [(index in a, index in b), ...] (dynamic programming). weight(i, j): the worth of a match
+    (1000 at most; of two equally long series the one with the closer matches wins)."""
     rows, cols = len(a), len(b)
     table = [[0] * (cols + 1)]
     for i in range(rows):
         prev, cur, ai = table[-1], [0] * (cols + 1), a[i]
         for j in range(cols):
+            best = cur[j] if cur[j] >= prev[j + 1] else prev[j + 1]
             if ai is not None and ai == b[j]:
-                cur[j + 1] = prev[j] + 1
-            else:
-                cur[j + 1] = cur[j] if cur[j] >= prev[j + 1] else prev[j + 1]
+                v = prev[j] + (weight(i, j) if weight else 1000)
+                if v > best:
+                    best = v
+            cur[j + 1] = best
         table.append(cur)
     out = []
     i, j = rows, cols
     while i > 0 and j > 0:
-        if a[i - 1] is not None and a[i - 1] == b[j - 1] and table[i][j] == table[i - 1][j - 1] + 1:
+        if a[i - 1] is not None and a[i - 1] == b[j - 1] and \
+                table[i][j] == table[i - 1][j - 1] + (weight(i - 1, j - 1) if weight else 1000):
             out.append((i - 1, j - 1))
             i -= 1
             j -= 1
@@ -208,45 +233,63 @@ def common_series(a, b):
 def align(pdf_measures, score_measures, report):
     """The noteheads of the PDF matched with the notes of the score by their steps (lines and
     spaces), so a note more or less on either side (an ornament written out, a tied note drawn once,
-    a note drawn on the other staff) leaves out only itself. First hand by hand over the whole piece,
-    to find the PDF measure of each measure of the score; then measure by measure, where between
-    two matched notes as many noteheads as notes left go together in order. A passage the
-    score plays twice where the PDF has repeat signs gets the noteheads of the first pass; a PDF
-    measure may hold two of the score (the MIDI file in double note values).
-    Returns, for each measure of the score, [(notehead, note, staff), ...] and the index of the PDF
-    measure it is in (None where none of its notes matched). Lines go into the report for the PDF
-    measures whose fingered noteheads found no note."""
-    same = repeats_of(score_measures, len(pdf_measures))
-    first_pass = [j for j in range(len(score_measures)) if j not in same]
+    a note drawn on the other staff) leaves out only itself. The PDF is taken in its playback order
+    (the repeats played twice, as in the MIDI file). First hand by hand over the whole piece, to
+    find where each measure of the score is played in the PDF; then measure by measure, where
+    between two matched notes as many noteheads as notes left go together in order. A played PDF
+    measure may hold two measures of the score (the MIDI file in double note values).
+    A measure of the score may also be drawn in two PDF measures (split at the end of a system or
+    of a section, as a pickup into the next section).
+    Returns, for each measure of the score, [(notehead, note, staff), ...]; for each measure of the
+    score the index of its place in the playback order (None where none of its notes matched); the
+    playback order (indexes of PDF measures); and {measure of the score: the place of its second
+    part in the playback order} for the split ones. Lines go into the report for the PDF measures
+    whose fingered noteheads found no note."""
+    order = playback_order(pdf_measures)
+    ratio = len(order) / max(1, len(score_measures))
 
     def heads_of(k, st):
         return sorted(pdf_measures[k][st], key=lambda h: (round(h[0] / 3), h[4] if h[4] is not None else 0))
 
-    # the whole piece: the PDF measure of each measure of the score (where most of its notes are)
-    votes = {j: [] for j in first_pass}
+    # the whole piece: the played PDF measure of each measure of the score (where most of its notes
+    # are; of equally good matchings the one nearer to the even spread)
+    votes = {j: [] for j in range(len(score_measures))}
     for st in (1, 2):
-        heads = [(k, h) for k in range(len(pdf_measures)) for h in heads_of(k, st)]
-        notes = [(j, n) for j in first_pass for n in staff_notes(score_measures[j], st)]
-        for hi, ni in common_series([h[4] for k, h in heads], [score_step(n) for j, n in notes]):
+        heads = [(o, h) for o, k in enumerate(order) for h in heads_of(k, st)]
+        notes = [(j, n) for j in range(len(score_measures)) for n in staff_notes(score_measures[j], st)]
+        near = lambda i, j: 1000 - min(500, int(20 * abs(heads[i][0] - notes[j][0] * ratio)))
+        for hi, ni in common_series([h[4] for o, h in heads], [score_step(n) for j, n in notes], near):
             votes[notes[ni][0]].append(heads[hi][0])
-    pdf_of = [None] * len(score_measures)
-    for j, ks in votes.items():
-        pdf_of[j] = max(set(ks), key=ks.count) if ks else None
-    # measure by measure: the measures of the score in one PDF measure (one after the other) with
-    # its noteheads
+    occ_of = [max(set(os_), key=os_.count) if os_ else None for j, os_ in sorted(votes.items())]
+    # a measure of the score drawn in two PDF measures (split at the end of a system or a section,
+    # as a pickup into the next section): the played PDF measure after it that no measure of the
+    # score has, before the one of the next measure
+    claimed = set(o for o in occ_of if o is not None)
+    extra = {}
+    for j, o in enumerate(occ_of):
+        if o is None or o + 1 in claimed or o + 1 >= len(order):
+            continue
+        nxt = occ_of[j + 1] if j + 1 < len(occ_of) else len(order)
+        if nxt == o + 2 or (j + 1 == len(occ_of) and o + 2 == len(order)):
+            extra[j] = o + 1
+    # measure by measure: the measures of the score in one played PDF measure (one after the other)
+    # with its noteheads
     pairs = [[] for _ in score_measures]
     groups = []
-    for j in first_pass:
-        if pdf_of[j] is None:
+    for j, o in enumerate(occ_of):
+        if o is None:
             continue
-        if groups and groups[-1][0] == pdf_of[j] and groups[-1][1][-1] == j - 1:
+        if groups and groups[-1][0] == o and groups[-1][1][-1] == j - 1:
             groups[-1][1].append(j)
         else:
-            groups.append((pdf_of[j], [j]))
+            groups.append((o, [j]))
     used = set()
-    for k, js in groups:
+    found = set()
+    for o, js in groups:
         for st in (1, 2):
-            heads = heads_of(k, st)
+            heads = heads_of(order[o], st)
+            if len(js) == 1 and js[0] in extra:
+                heads = heads + heads_of(order[extra[js[0]]], st)
             notes = [(j, n) for j in js for n in staff_notes(score_measures[j], st)]
             matched = common_series([h[4] for h in heads], [score_step(n) for j, n in notes])
             # between two matched notes, as many noteheads as notes left: these go together in
@@ -258,30 +301,18 @@ def align(pdf_measures, score_measures, report):
                 if h1 < len(heads):
                     filled.append((h1, n1))
             for hi, ni in filled:
-                if id(heads[hi]) in used:
+                if (o, id(heads[hi])) in used:
                     continue
-                used.add(id(heads[hi]))
+                used.add((o, id(heads[hi])))
+                found.add(id(heads[hi]))
                 pairs[notes[ni][0]].append((heads[hi], notes[ni][1], st))
     for st in (1, 2):
         for k, m in enumerate(pdf_measures):
-            fingers = [d for h in sorted(m[st]) if h[2] and id(h) not in used for x, d in sorted(h[2])]
+            fingers = [d for h in sorted(m[st]) if h[2] and id(h) not in found for x, d in sorted(h[2])]
             if fingers:
                 report.append('  %d. ütem (PDF), %s kéz: nem találtam a kottában a hangját, az ujjrend '
                               'kimaradt (%s)' % (k + 1, 'jobb' if st == 1 else 'bal', ' '.join(fingers)))
-    # the second pass of a repeated passage: the noteheads of the first pass, note by note (a
-    # measure played otherwise: matched again with the PDF measure)
-    for j, first in sorted(same.items()):
-        pdf_of[j] = pdf_of[first]
-        by = {id(n): h for h, n, st in pairs[first]}
-        for st in (1, 2):
-            n0s, ns = staff_notes(score_measures[first], st), staff_notes(score_measures[j], st)
-            if [score_step(n) for n in n0s] == [score_step(n) for n in ns]:
-                pairs[j] += [(by[id(n0)], n, st) for n0, n in zip(n0s, ns) if id(n0) in by]
-            elif pdf_of[j] is not None:
-                heads = heads_of(pdf_of[j], st)
-                pairs[j] += [(heads[hi], ns[ni], st) for hi, ni in
-                             common_series([h[4] for h in heads], [score_step(n) for n in ns])]
-    return pairs, pdf_of
+    return pairs, occ_of, order, extra
 
 
 def score_header(path):

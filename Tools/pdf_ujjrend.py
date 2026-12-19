@@ -58,7 +58,7 @@ def transfer(pdf, score, out_path):
 
     written = 0
     placed = set()                                        # (the noteheads whose fingering went in)
-    all_pairs, pdf_of = pdf_vektor.align(pdf_measures, measures, report)
+    all_pairs, occ_of, order, extra = pdf_vektor.align(pdf_measures, measures, report)
     for pairs in all_pairs:
         for head, note, staff in pairs:
             if not head[2]:

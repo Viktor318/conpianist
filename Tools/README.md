@@ -130,10 +130,15 @@ ki; két párosított hang között, ha ugyanannyi hang maradt mindkét oldalon,
 párosulnak (például másként írt módosított hang). A sor elején az ismétlőjel előtti üres rész nem
 ütem.
 
-- **Ismétlés:** ha a kotta (a MIDI-fájl) egy legalább négyütemes szakaszt kétszer játszik, amelyet
-  a PDF ismétlőjellel egyszer ír le (a 6. invenció), a második kör ugyanazokat a PDF-ütemeket kapja.
+- **Ismétlés:** a PDF ismétlőjeleit (vastag ütemvonal pontokkal) és az első és második befejezést
+  („1.” és „2.” a kottasor fölött) is leolvassa, és a PDF ütemeit a lejátszás sorrendjében veszi,
+  ahogy a MIDI-fájl játssza (a 6. invenció, a Valse 64-1); az ismételt szakasz mindkét körben
+  ugyanazokat a PDF-ütemeket kapja.
 - **Kétszeres hangértékek:** ha egy PDF-ütembe a kotta két üteme esik (a 14. invenció MIDI-fájlja
   kétszeres hangértékekkel van felvéve), mindkettő a PDF-ütem saját részéhez tartozik.
+- **Két részre tört ütem:** ha a kotta egy üteme a PDF-ben két ütemben áll (a sor vagy egy szakasz
+  végén kettétörve, például felütés a következő szakaszba, mint a Valse 64-2-ben), mindkét részhez
+  tartozik.
 
 - **pdf_ujjrend.py** – az ujjrendeket a PDF-ből a kottába írja, a PDF szerinti oldalra (a hang
   fölé vagy alá); a díszítések ujjai („3 2”) külön-külön, balról jobbra; az ismételt szakaszban
@@ -143,7 +148,11 @@ párosulnak (például másként írt módosított hang). A sor elején az ismé
   néven, a Yamaha-kották JSON-jaival azonos formában: ütemenként az oldal, az ütem helye és az
   ütemrészek helye, a kottasorok helye és a lejátszási sorrend (az ismétléssel együtt, mint a
   Yamaha fájljaiban). A kétszeres hangértékű MIDI-fájl ütemei a PDF-ütem két felét kapják, a
-  második rész első hangjánál elválasztva. Egy ütemrész a rajta kezdődő hang hangjegyfejénél van;
+  második rész első hangjánál elválasztva; a két részre tört ütem egy lejátszott ütem két
+  PDF-ütemmel (ütemrészei a két rész között megosztva). Felütéses darabnál (a kotta első ütemében
+  mindkét kézben legalább egy ütemrésznyi szünettel kezdődik) az első hang előtti ütemrészek a
+  kottában nem szereplőként kerülnek a JSON-ba, mint a Yamaha fájljaiban. Egy ütemrész a rajta
+  kezdődő hang hangjegyfejénél van;
   ha ott nem kezdődik hang (szünet, kitartott hang), a szomszédos hangok közé kerül, az idő
   arányában. Az üres kezdő ütemek számát a PDF melletti, azonos nevű MIDI-fájlból számolja ki: az
   elsőt (a beállító ütemet) a zongora és a ConPianist is kihagyja, a többi a kottában nem szereplő
