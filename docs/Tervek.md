@@ -19,7 +19,7 @@ Ez a fájl a ConPianist jövőbeli fejlesztéseit gyűjti egy helyre. Új ötlet
 
 Ide bármikor beírható egy új ötlet, egy sorban, akár félkészen is. A következő alkalommal kerül a megfelelő csomagba, a munkaigény és a függőségek megjelölésével.
 
-- (üres)
+- **Általános „Beállítások” ablak** (Viktor terve, december 19.; „hamarosan”): új ablak, ahol a programmal kapcsolatos minden beállítás egy helyen állítható, például az állapot mentése kilépéskor, az ablakok helyének mentése, és a kotta felajánlása MIDI-fájlból (lásd „5.5 – Kotta létrehozása MIDI-fájlból a Dalválasztóban”). UI-munka: előtte skicc; össze kell gyűjteni, mely beállítások vannak ma menükben és más ablakokban.
 
 ## Folyamatban
 
@@ -455,7 +455,9 @@ Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kott�
 - **Később:** a Dalválasztóban egy adott mappa összes hiányzó kottájának létrehozása egy lépésben.
 - **Döntés (Viktor, december 19.): a kottát a program készíti**, nem a Python-scriptet hívja (ahhoz Python kellene a gépre, és iPaden nem menne). A script logikája átkerül a programba (a script kb. 930 sor, külső függőség nélkül; a MIDI-olvasás, az XF akkord- és dalszövegesemények és az XML-írás már megvan a programban), így Windowson és iPaden ugyanúgy működik. Az átírás után a program az elsődleges, a script összehasonlító próbának marad: a két kottának azonosnak kell lennie ugyanazokon a dalokon (50 Popular, 50 Greats for the Piano, Invention 1).
 - **Két kör:** (1) a kottakészítés a programban, a scripttel összevetve; (2) a Dalválasztó felajánlása, skiccel.
-- **Eldöntendő a tervezésnél:** hová kerül a kész kotta, és hogyan különbözik a kézzel készített vagy vásárolt kottától; a felajánlás hogyan kapcsolható ki („ne kérdezze többet”); a Lejátszási listából betöltött dalnál ne kérdezzen.
+- **Döntés (Viktor, december 19.): a kész kotta helye és neve.** A kotta a MIDI-fájl mappájába kerül, a MIDI-fájl nevén (MusicXML-kiterjesztéssel), ugyanúgy, mint a kézzel készített vagy vásárolt kotta, külön jelölés nélkül. Ha ott már van ilyen nevű kotta, a program felülírás előtt rákérdez.
+- **Döntés (Viktor, december 19.): a felajánlás a beállításokban kapcsolható ki**, az új, általános „Beállítások” ablakban (lásd az „Új ötletek” részt).
+- **Eldöntendő a tervezésnél:** a Lejátszási listából betöltött dalnál ne kérdezzen.
 - UI-munka: előtte skicc.
 
 ### 5.6 – Kotta
