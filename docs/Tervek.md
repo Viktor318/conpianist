@@ -453,7 +453,9 @@ Felvéve: december 19. (Viktor kérése). Ha a dalhoz nincs FLAC-felvétel, az A
 Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kottát készítő script (`Tools/midi2musicxml.py`). Ha a Dalválasztóban olyan dalt töltünk be, amelyhez nincs kotta, a program ajánlja fel a MusicXML-kotta automatikus létrehozását.
 
 - **Később:** a Dalválasztóban egy adott mappa összes hiányzó kottájának létrehozása egy lépésben.
-- **Eldöntendő a tervezésnél:** a program a Python-scriptet hívja-e (ehhez Python kell a gépre, iPaden nem megy), vagy a kottakészítés a programba kerül át; hová kerül a kész kotta, és hogyan különbözik a kézzel készített vagy vásárolt kottától; a felajánlás hogyan kapcsolható ki („ne kérdezze többet”); a Lejátszási listából betöltött dalnál ne kérdezzen.
+- **Döntés (Viktor, december 19.): a kottát a program készíti**, nem a Python-scriptet hívja (ahhoz Python kellene a gépre, és iPaden nem menne). A script logikája átkerül a programba (a script kb. 930 sor, külső függőség nélkül; a MIDI-olvasás, az XF akkord- és dalszövegesemények és az XML-írás már megvan a programban), így Windowson és iPaden ugyanúgy működik. Az átírás után a program az elsődleges, a script összehasonlító próbának marad: a két kottának azonosnak kell lennie ugyanazokon a dalokon (50 Popular, 50 Greats for the Piano, Invention 1).
+- **Két kör:** (1) a kottakészítés a programban, a scripttel összevetve; (2) a Dalválasztó felajánlása, skiccel.
+- **Eldöntendő a tervezésnél:** hová kerül a kész kotta, és hogyan különbözik a kézzel készített vagy vásárolt kottától; a felajánlás hogyan kapcsolható ki („ne kérdezze többet”); a Lejátszási listából betöltött dalnál ne kérdezzen.
 - UI-munka: előtte skicc.
 
 ### 5.6 – Kotta
