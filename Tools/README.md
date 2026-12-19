@@ -91,6 +91,51 @@ másolt kotta pedig felülírja az ott lévő (például kézzel javított) kott
 
 A kották Yamaha dalokból készülnek: saját használatra valók, nem kerülnek a repóba.
 
+## pdf_ujjrend.py és pdf_json.py – ujjrend és ütemkövetés vektoros kotta-PDF-ből
+
+Két segédprogram egy darab vektoros kotta-PDF-jéhez és a midi2musicxml.py-val készült
+MusicXML-kottájához (például a 50 Greats for the Piano darabjaihoz). A PDF-et a közös
+`pdf_vektor.py` olvassa: a hangjegyfejeket, az ujjrendszámokat, a kottasorokat és az
+ütemvonalakat, és ütemenként párosítja a PDF hangjait a kotta hangjaival (az n-edik hangjegyfej
+az n-edik hang; ha a kettő egy hanggal eltér – például egy átkötött hang csak egyszer van
+lerajzolva –, a dallamvonal alapján dönti el, melyik marad ki).
+
+- **pdf_ujjrend.py** – az ujjrendeket a PDF-ből a kottába írja, a PDF szerinti oldalra (a hang
+  fölé vagy alá); a díszítések ujjai („3 2”) külön-külön, balról jobbra. A kottában lévő
+  ujjrendeket lecseréli, így többször is futtatható. Ha egy ütemben a PDF és a kotta egynél több
+  hanggal eltér, annak az ütemnek az ujjrendje kimarad, és a végén kiírja, hol.
+- **pdf_json.py** – a ConPianist ütemkövetéséhez a JSON-fájlt készíti el a PDF mellé, azonos
+  néven, a Yamaha-kották JSON-jaival azonos formában: ütemenként az oldal, az ütem helye és az
+  ütemrészek helye, a kottasorok helye és a lejátszási sorrend (ismétlés nélkül, egyenesen). Egy
+  ütemrész a rajta kezdődő hang hangjegyfejénél van; ha ott nem kezdődik hang (szünet, kitartott
+  hang), a szomszédos hangok közé kerül, az idő arányában. Az üres kezdő ütemek számát a PDF
+  melletti, azonos nevű MIDI-fájlból számolja ki: az elsőt (a beállító ütemet) a zongora és a
+  ConPianist is kihagyja, a többi a kottában nem szereplő ütemként kerül a JSON-ba (mint a Yamaha
+  fájljaiban; a 50 Classics négy darabján ellenőrizve).
+
+Csak vektoros PDF-fel működnek, amelynek kottafontja az Opus (Sibelius-kiadás, például a Piano
+Street kottái); szkennelt PDF-nél és más kottaírók PDF-jénél kiírják, hogy nem találtak
+hangjegyfejet, és nem írnak semmit.
+
+### Használat (Windows)
+
+Kell hozzá a `pymupdf` csomag (`pip install pymupdf`); a `pdf_json.py`-nak a midi2musicxml.py is
+kell (a MIDI-fájl olvasásához), ezért annak csomagjai is (`pyphen`, `cmudict`).
+
+```
+cd C:\Dev\conpianist\Tools
+python pdf_ujjrend.py "...\02 - Invention 8.S669.pdf" "...\02 - Invention 8.S669.musicxml"
+python pdf_json.py "...\02 - Invention 8.S669.pdf" "...\02 - Invention 8.S669.musicxml"
+```
+
+A `pdf_ujjrend.py` harmadik paraméterként más kimeneti fájlt is kaphat; nélküle a megadott
+kottába írja az ujjrendet. A `pdf_json.py` harmadik paramétere a MIDI-fájl, ha nem a PDF mellett
+van. Ha a midi2musicxml.py újra elkészíti a kottát, az ujjrendek elvesznek: a `pdf_ujjrend.py`-t
+újra le kell futtatni.
+
+A ConPianist a PDF-et és a JSON-t a dal MIDI-fájlja mellett, azonos néven keresi. A PDF-ek és a
+kották saját használatra valók, nem kerülnek a repóba.
+
 ## elso_utem_torlese.py – az üres kezdő ütemek törlése MIDI-fájlokból
 
 A zongora saját dalaiból mentett Yamaha MIDI-fájlok első üteme egy hang nélküli
