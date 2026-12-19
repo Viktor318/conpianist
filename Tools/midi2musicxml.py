@@ -8,6 +8,13 @@ come from the XF chord events, lyrics from the XF lyric events (whole words in t
 the words of more syllables are split, the syllables go on the following notes), time and
 key signatures and the starting tempo from the meta events.
 
+In a piano piece with no chord symbols and no lyrics (as the 50 Greats for the Piano), a hand
+whose guide track holds all its notes (channel 15 for the right hand, 16 for the left) is taken
+from the guide track itself, as the played notes may be far from the beat (rubato); where both
+hands are taken so, each hand is quantized by itself (one may play triplets while the other plays
+16ths), with the subdivision its notes fit exactly. A guide track may have a few notes louder
+than velocity 1.
+
 Lyrics with no right-hand note under them (sung by the backing vocals, or where the right hand
 does not play the melody) are written as text between the staves, word by word as in the file.
 
@@ -158,7 +165,7 @@ def beats_of(num, den, ppq):
 
 # ---------------------------------------------------------------- quantizing
 
-def quantize(song, measures, hand_notes):
+def quantize(song, measures, hand_notes, exact=False):
     """Returns the notes with quantized start and end, and for each beat (start tick)
     the subdivision chosen."""
     ppq = song.ppq
@@ -188,6 +195,8 @@ def quantize(song, measures, hand_notes):
         for d, pen in choices:
             u = bl / d
             err = sum(abs((n[0] - bs) - round((n[0] - bs) / u) * u) for n in ns) / len(ns)
+            if exact:                                     # (guide notes on the grid: the subdivision that fits,
+                pen = pen - 1000 if err <= 1 else pen / 5  # or else the nearest; an ornament may stay off)
             if best is None or err + pen < best[0]:
                 best = (err + pen, d)
         division[bi] = best[1]
@@ -449,13 +458,42 @@ def build(path, out_path):
     while len(measures) > 1 and measures[1][0] <= first:
         measures.pop(0)
         dropped += 1
+    # (guide tracks: their notes have velocity 1 - in some files a few of them have more)
     guide_ch = {c for c in range(1, 17) if [n for n in song.notes if n[3] == c] and
-                max(n[4] for n in song.notes if n[3] == c) <= 1}
+                sum(n[4] <= 1 for n in song.notes if n[3] == c) >= 0.9 * sum(n[3] == c for n in song.notes)}
     guide = sorted(n for n in song.notes if n[3] in guide_ch)
     hands = []
     snapped = 0
+    # a hand whose guide track holds all its notes (channel 15 for the right, 16 for the left) is taken
+    # from the guide track: the played notes may be far from the beat (rubato)
+    # (only in piano pieces with no chord symbols and no lyrics: in the songs the guide tracks hold
+    #  the hands only in part, and they merge the repeated notes of the accompaniment)
+    whole_guide = set()
+    for ch, gch in ((1, 15), (2, 16)) if not song.chords and not song.lyrics else ():
+        pl = sorted(n for n in song.notes if n[3] == ch)
+        gs = sorted(n for n in song.notes if n[3] == gch)
+        if gch not in guide_ch or not pl or not 0.95 <= len(gs) / len(pl) <= 1.05:
+            continue
+        # (the same notes: the n-th note of each pitch in both, within a quarter)
+        by_p = {}
+        for n in pl:
+            by_p.setdefault(n[2], []).append(n[0])
+        seen = {}
+        same = 0
+        for n in gs:
+            k = seen.get(n[2], 0)
+            seen[n[2]] = k + 1
+            if k < len(by_p.get(n[2], [])) and abs(by_p[n[2]][k] - n[0]) <= ppq:
+                same += 1
+        if same >= len(gs) * 0.95:
+            whole_guide.add(ch)
+    for ch, gch in ((1, 15), (2, 16)):
+        if ch in whole_guide:
+            gs = [n for n in song.notes if n[3] == gch]
+            hands += [(n[0], n[1], n[2], ch, n[4]) for n in gs]
+            snapped += len(gs)
     for n in song.notes:
-        if n[3] not in (1, 2):
+        if n[3] not in (1, 2) or n[3] in whole_guide:
             continue
         start = n[0]
         best = None
@@ -467,7 +505,17 @@ def build(path, out_path):
             snapped += 1
             start = best
         hands.append((start, n[1] - n[0] + start, n[2], n[3], n[4]))
-    q, divisions = quantize(song, measures, hands)
+    # (where both hands come from guide tracks, each hand by itself: one may play triplets while
+    #  the other plays 16ths; elsewhere the two hands together, as the played notes are less exact)
+    if whole_guide == {1, 2}:
+        q, divisions_of = [], {}
+        for ch in (1, 2):
+            qh, dh = quantize(song, measures, [n for n in hands if n[3] == ch], exact=True)
+            q += qh
+            divisions_of[ch] = dh
+    else:
+        q, dh = quantize(song, measures, hands)
+        divisions_of = {1: dh, 2: dh}
 
     # events per staff: (start, end, [pitches]) - one voice, chords by start
     staves = {}
@@ -701,6 +749,7 @@ def build(path, out_path):
             if st == 2:
                 A('   <backup><duration>%d</duration></backup>' % length)
             voice = 1 if st == 1 else 5
+            divisions = divisions_of[st]
             # pieces in this measure: (start, end, pitches or None for rest, tie in, tie out)
             pieces = []
             pos = ms

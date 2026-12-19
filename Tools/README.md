@@ -7,7 +7,8 @@ dal MIDI-fájljával ellenőrzi. Leírása: [pdf2musicxml/README.md](pdf2musicxm
 
 ## midi2musicxml.py – zongorakotta a Yamaha dalok MIDI-fájljaiból
 
-A zongora dalainak MIDI-fájljaiból (például az 50 Popular dalaiból) MusicXML-kottát készít a
+A zongora dalainak MIDI-fájljaiból (például az 50 Popular dalaiból) és a zongoradarabok
+MIDI-fájljaiból (például a 50 Greats for the Piano darabjaiból) MusicXML-kottát készít a
 ConPianist kottanézetéhez: két kottasor (jobb kéz: 1-es, bal kéz: 2-es csatorna), akkordjelekkel
 és dalszöveggel. A kotta nem olyan szép, mint a Yamaha PDF-je, de a hangok, az akkordjelek és a
 szöveg a MIDI-fájl szerint a helyükön vannak.
@@ -18,6 +19,14 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   felvételen a billentyű felengedése ingadozik, ezért a szünet előtti hosszú hang vége kerek
   értékre kerül: a legalább két ütemrésznyié a legközelebbi ütemrészre, az egy és két ütemrész
   közöttié a legközelebbi fél ütemrészre (például pontozott fél, nem félhang átkötve nyolcadra).
+- **Zongoradarabok** (akkordjel és dalszöveg nélküli fájlok): ha egy kéz vezérlősávja (jobb kéz:
+  15-ös, bal kéz: 16-os csatorna) a kéz minden hangját tartalmazza, a hangok magából a
+  vezérlősávból jönnek, mert a lejátszott hangok a rubato miatt messze eshetnek az ütemrésztől.
+  Ha mindkét kéz így jön, a szkript a két kezet külön igazítja ritmusra (az egyik játszhat triolát,
+  miközben a másik tizenhatodokat), és azt a felosztást választja, amelyre a hangok pontosan
+  illeszkednek. A vezérlősávban néhány hang leütési ereje lehet 1-nél nagyobb. Ahol a díszítő
+  futamok semmilyen felosztásra nem illeszkednek (például a Nocturne op. 9/2-ben, vagy a 6/8-os
+  ütemben egy nyolcadon belüli triola a Blumenliedben), ott a hangok a legközelebbi helyre kerülnek.
 - **Akkordjelek** az XF akkordeseményekből, **dalszöveg** az XF szövegeseményekből. A fájlban a
   szavak egészben állnak: a több szótagú szavakat a szkript szótagokra bontja (angol kiejtési
   szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. A szöveg,
