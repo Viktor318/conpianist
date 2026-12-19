@@ -174,6 +174,11 @@ static const std::initializer_list<EngravingOrderInfo> m_order
     //(below) its note or chord; the fingerings there go beyond it (the fingering avoids
     //the shapes already engraved). Before, the fermata was drawn over the fingerings.
     { k_imo_fermata },
+    //ConPianist: the ornaments (trill, mordent, turn) before the fingerings too. An
+    //ornament stands right above (below) its note and does not look at the shapes
+    //already engraved; the fingering avoids them, so the fingers of the ornament go
+    //beyond its sign, as in printed music. Before, the sign was drawn over the fingering.
+    { k_imo_ornament },
     //ConPianist fork: fingerings before slurs and ties. The slur is drawn over the shapes
     //already engraved, so it passes above (below) the fingerings, and the fingering stays
     //next to its note, as in printed music. Before, the fingering avoided the slur and
@@ -183,7 +188,6 @@ static const std::initializer_list<EngravingOrderInfo> m_order
     { k_imo_tie },
 
     { k_imo_metronome_mark },
-    { k_imo_ornament },
     { k_imo_symbol_repetition_mark },
     { k_imo_technical },
     { k_imo_articulation_line },
