@@ -2237,6 +2237,13 @@ void TimeSliceNoterest::join_with_previous(ScoreMeter* pMeter, LUnits xLyrics,
                     pPrevPrev->increment_dxR(xLyrics + k_min_space);
                 }
             }
+            else if (xLyrics > 0.0f)
+            {
+                //ConPianist: the space for the lyrics cannot be transferred to the barline,
+                //but it must not be lost either: it is fixed space at the start of this
+                //slice, so the measure is wider and the syllable does not cross the barline
+                m_dxLeft += xLyrics + k_min_space;
+            }
             //account accidentals as fixed space in this noterest
             m_dxLeft += xPrev;
         }
@@ -2268,6 +2275,14 @@ void TimeSliceNoterest::join_with_previous(ScoreMeter* pMeter, LUnits xLyrics,
                 xLyrics = max(0.0f, xLyrics-discount);
                 m_prev->increment_dxR(xLyrics + k_min_space);
             }
+        }
+        else if (xLyrics > 0.0f)
+        {
+            //ConPianist: after a barline the left half of the syllable of the first note was
+            //lost (it cannot be transferred to the barline) and the syllable crossed the
+            //barline to the left. Now it is fixed space at the start of this slice: the
+            //measure is wider, the syllable stays between the barlines.
+            m_dxLeft += xLyrics + k_min_space;
         }
 
         //do not transfer accidentals:

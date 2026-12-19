@@ -45,6 +45,11 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   - a kulcs csak olyan ütemvonalon vált, amelyen abban a kézben nem megy át kitartott hang (átkötés
     alatt soha): a váltás a legközelebbi ilyen ütemvonalra kerül;
   - két ilyen szakasz között egy-két ütemre, amely a másik kulcsban sem rosszabb, nem vált vissza.
+- **Hajlítás** (dalszöveges kottáknál): ha egy szótag hangja után a jobb kézben szöveg nélküli
+  hangok jönnek (a következő szótagig, egy ütemrésznyi szünetig vagy a szövegsor végéig), azokat a
+  szótagon kell énekelni: ív köti össze őket a szótag hangjától az utolsóig, mindig a hangok fölött.
+  A szavak a MIDI-fájl szerinti helyükön maradnak. Négynél több ilyen hang (`MELISMA_MAX`) már
+  zongorás átvezetés, oda nem kerül ív.
 - A szünet előtti hang, amely fél ütemrésznél hosszabb és egy ütemrésznél rövidebb (fél ütemrészen
   kezdődik, páros lüktetésű ütemben), a közelebbi kerek értéket kapja, félúton a rövidebbet:
   nyolcad, nem nyolcad átkötve tizenhatodra. Az énekelt, kitartott hangokra ez nem vonatkozik.

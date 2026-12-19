@@ -235,6 +235,7 @@ CLEFS = {'G': ('<sign>G</sign><line>2</line>', 30, 38),    # (the lowest and the
          'F': ('<sign>F</sign><line>4</line>', 18, 26)}    #  in steps from C0: E4 and F5, G2 and A3)
 
 
+MELISMA_MAX = 4           # a syllable is sung on at most this many more notes (a slur joins them)
 CLEF_MIN_MEASURES = 2     # a passage is written in the other clef from this many measures
 
 
@@ -875,6 +876,31 @@ def build(path, out_path):
             new = s + (half if 2 * (e - s) <= 3 * half else beat)
             evs[k] = (s, min(new, nxt) if nxt is not None else new, ps)
 
+    # A melisma: the right-hand notes with no syllable after the note of a syllable (up to the next
+    # syllable, a rest of a beat or more, or the end of the line of the text) are sung on that
+    # syllable; a slur above the notes joins them, from the note of the syllable to the last one. The words stay where
+    # the file has them. More than MELISMA_MAX such notes are taken for a passage of the piano, not
+    # for singing: no slur there.
+    slur_start, slur_stop = set(), set()
+    sung = [x for x in staves[1] if x[2]]
+    for k, (s, e, ps) in enumerate(sung):
+        if s not in lyric_at:
+            continue
+        run, end, j = [], e, k + 1
+        while j < len(sung) and sung[j][0] not in lyric_at:
+            nxt = sung[j][0]
+            m = [x for x in measures if x[0] <= end][-1] if measures[0][0] <= end else measures[0]
+            if nxt - end >= beats_of(m[1], m[2], ppq)[0]:
+                break
+            if any(s - tol <= b < nxt + tol if kind != 'before' else s + tol < b <= nxt + tol for kind, b in breaks):
+                break
+            run.append(nxt)
+            end = sung[j][1]
+            j += 1
+        if 1 <= len(run) <= MELISMA_MAX:
+            slur_start.add(s)
+            slur_stop.add(run[-1])
+
     o = ['<?xml version="1.0" encoding="UTF-8"?>',
          '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
          '<score-partwise version="4.0">',
@@ -1054,6 +1080,11 @@ def build(path, out_path):
                                 lyr_xml = '<lyric number="1"><syllabic>%s</syllabic><text>%s</text></lyric>' % (syl, escape(text))
                                 stats['lyrics'] += 1
                             nots = tied + (tup if j == 0 else '')
+                            if st == 1 and j == 0 and first and not tin and (t in slur_start or t in slur_stop):
+                                # (always above the notes, whichever way the stems go)
+                                nots += ('<slur type="start" number="1" placement="above" orientation="over"/>'
+                                         if t in slur_start else '<slur type="stop" number="1"/>')
+                                stats['melismas'] = stats.get('melismas', 0) + (t in slur_start)
                             if first and not tin and (st, t) in arpeggios:
                                 nots += '<arpeggiate/>'
                                 stats['arpeggios'] = stats.get('arpeggios', 0) + 1
