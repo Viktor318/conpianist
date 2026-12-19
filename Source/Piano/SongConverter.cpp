@@ -625,7 +625,26 @@ void SongConverter::endSave()
 bool SongConverter::writeInfo(const File& midiFile, const SongAudio::Recording& made)
 {
 	SongAudio::Info info;
-	if (!SongAudio::ReadInfo(midiFile, info) || info.midi != m_fingerprint)
+	const bool read = SongAudio::ReadInfo(midiFile, info);
+	if (read && info.midi != m_fingerprint)
+	{
+		// The info file belonged to another version of the MIDI file: its recording of the
+		// other kind is dropped from it, so its files are deleted too. Left there, they
+		// would be files the info file does not know, and a later run would not write
+		// over them (see beginSong).
+		if (m_separate && info.single.exists)
+		{
+			SongAudio::GetSingleFile(midiFile).deleteFile();
+		}
+		for (int part = 0; part < SongAudio::NumParts && !m_separate; part++)
+		{
+			if (info.parts.exists && info.parts.parts[part])
+			{
+				SongAudio::GetPartFile(midiFile, (SongAudio::Part)part).deleteFile();
+			}
+		}
+	}
+	if (!read || info.midi != m_fingerprint)
 	{
 		info = SongAudio::Info();
 	}

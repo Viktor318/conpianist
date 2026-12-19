@@ -106,9 +106,11 @@ void Playlist::Remove(int index)
 	{
 		m_current--;
 	}
-	else if (index == m_current && m_currentListed)
+	else if (index == m_current)
 	{
-		// the song goes on, the series too: the next one is the song that follows it now
+		// the current song: it goes on, the series too, the next one is the song that follows
+		// it now. Or, if the current song is not in the list any more, the song before the
+		// next one: the next one stays the same song.
 		m_currentListed = false;
 		m_current--;
 	}

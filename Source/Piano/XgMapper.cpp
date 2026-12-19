@@ -347,8 +347,8 @@ bool XgMapper::GetDrumLevel(const MidiMessage& message, int& channel, int& key, 
 	}
 	const uint8* data = message.getSysExData();
 	channel = data[4];
-	key = data[5];
-	level = data[6];
+	key = jmin(127, (int)data[5]);   // (the tables of the levels have 128 keys)
+	level = jmin(127, (int)data[6]);
 	return true;
 }
 

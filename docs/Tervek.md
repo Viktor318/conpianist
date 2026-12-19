@@ -448,6 +448,7 @@ Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem 
 
 ## Később (elfogadott, nincs ütemezve)
 
+- **Keverő, „Alaphelyzet” a zongora saját dalánál** (a záró kódátnézésből, Z4, december 19.): zongora módban a zongora saját dalánál a dalcsatorna „Alaphelyzet” parancsa nem állítja vissza a hangszínt, mert a dal perjellel kezdődő nevét a program fájlútnak nézi (`PianoController`, a csatorna visszaállítása). Szándékosan nincs javítva: a dal MIDI-fájljának hangszíne nem mindig egyezik a zongora dalának hangszínével (lásd a december 19-i hangszínjavítást), így a fájlból visszaállított hangszín rossz lehetne. Megoldás lehet a zongora által a betöltéskor jelentett hangszín megjegyzése és annak visszaállítása.
 - **Lejátszás és gyakorlás:** Segéd mód és billentyűfények a saját lejátszóval; a kotta aktuális akkordjának kijelzése lejátszás közben (például a Kíséret ablak akkordkijelzőjében); tempóemelés ismétléses gyakorláshoz; setlist; legutóbbi dalok; további gyorsbillentyűk.
 - **Saját arranger**, az akkordmenet-lejátszó (5.5) folytatásaként, két lépésben: (1) az akkordmenet-szerkesztő a program saját lejátszójával, külső `.sty` fájlokhoz; (2) élő akkordfelismerés a split pont alatt. Csak akkor, ha minden más kész.
 - **Protokoll feltérképezése** a Smart Pianist többi funkciójának eléréséhez.
