@@ -16,6 +16,7 @@
 #include "lomse_text_engraver.h"
 #include "lomse_shape_text.h"
 #include "lomse_logger.h"
+#include "lomse_vertical_profile.h"
 
 using namespace std;
 
@@ -32,6 +33,27 @@ MetronomeMarkEngraver::MetronomeMarkEngraver(const EngraverContext& ctx)
     , m_pCreatorImo(nullptr)
     , m_xShift(0.0f)
 {
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: the metronome mark goes above the shapes already engraved at its place (a
+//fingering, a high note, a slur; the metronome marks are engraved after them, see the
+//engraving order in lomse_system_layouter.cpp). Before, it stood at a fixed height and
+//was drawn over them. Where nothing is in its way, it stays where it was.
+static GmoShape* conpianist_metronome_above_shapes(GmoShape* pShape,
+                                                   VerticalProfile* pVProfile,
+                                                   int idxStaff, LUnits space)
+{
+    if (!pShape || !pVProfile)
+        return pShape;
+
+    std::pair<LUnits, GmoShape*> minValue =
+                    pVProfile->get_min_for(pShape->get_left(), pShape->get_right(),
+                                           idxStaff);
+    if (minValue.second && minValue.first - space < pShape->get_bottom())
+        pShape->shift_origin(USize(0.0f, minValue.first - space - pShape->get_bottom()));
+
+    return pShape;
 }
 
 //---------------------------------------------------------------------------------------
@@ -57,23 +79,30 @@ GmoShape* MetronomeMarkEngraver::create_shape(ImoMetronomeMark* pImo, UPoint uPo
 
     create_main_container_shape();
     int markType = pImo->get_mark_type();
+    GmoShape* pShape = nullptr;
     switch(markType)
     {
         case ImoMetronomeMark::k_note_value:
-            return create_shape_note_value();
+            pShape = create_shape_note_value();
+            break;
         case ImoMetronomeMark::k_note_note:
-            return create_shape_note_note();
+            pShape = create_shape_note_note();
+            break;
         case ImoMetronomeMark::k_value:
-            return create_shape_mm_value();
+            pShape = create_shape_mm_value();
+            break;
         default:
         {
             stringstream msg;
             msg << "[MetronomeMarkEngraver::create_shape] invalid mark type " <<
                    markType ;
             LOMSE_LOG_ERROR(msg.str());
-            return create_shape_note_value();
+            pShape = create_shape_note_value();
         }
     }
+
+    return conpianist_metronome_above_shapes(pShape, m_pVProfile, m_idxStaff,
+                        m_pMeter->tenths_to_logical(5.0f, m_iInstr, m_iStaff));
 }
 
 //---------------------------------------------------------------------------------------

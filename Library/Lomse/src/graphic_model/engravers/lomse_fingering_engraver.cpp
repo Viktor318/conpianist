@@ -211,7 +211,10 @@ LUnits FingeringEngraver::compute_position_for_glyph(GmoShape* pPrevShape)
         }
         else
         {
-            m_uPos.x += tenths_to_logical(LOMSE_FINGERING_AFTER_SPACE);
+            //ConPianist: the fingers of a single note stand in a row (the fingers of an
+            //ornament, e.g. "3 2" over a mordent). With the space of the library (2
+            //tenths) they read as one number ("32"), so the gap is about half a digit.
+            m_uPos.x += tenths_to_logical(5.0f);
             return 0.0f;
         }
     }
