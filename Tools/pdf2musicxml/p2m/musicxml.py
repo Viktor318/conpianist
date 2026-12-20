@@ -466,7 +466,8 @@ def _event(e, vn, st, div, clef, ka, alter_state):
                 pl = f' placement="{e.slur_place[num]}"' if num in e.slur_place else ''
                 nt += f'<slur type="start" number="{num}"{pl}/>'
         if h.fingering:
-            nt += f'<technical><fingering placement="{h.fing_place}">{h.fingering}</fingering></technical>'
+            fingers = h.fingering if isinstance(h.fingering, tuple) else (h.fingering,)
+            nt += '<technical>' + ''.join(f'<fingering placement="{h.fing_place}">{f}</fingering>' for f in fingers) + '</technical>'
         art = ''
         if not i and e.staccato: art += '<staccato/>'
         if not i and e.accent: art += '<accent/>'

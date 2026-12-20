@@ -224,8 +224,10 @@ def link_curves(systems, measures):
             a, b = c['a'], c['b']
             art = lambda e: e.staccato or e.tenuto or e.stacciss
             # (paired: a page stored as an image, the curve was matched to two heads of the same pitch at its height)
+            # (Sibelius: a tie begins and ends nearer to the middle of the heads - Invention 1, m15-18)
+            off = 0.05 if getattr(sy, 'opus', False) else 0.2
             edge = (c.get('stitched') or c.get('paired') or 'L' not in c or
-                    (c['L'][0] - a.g.cx > 0.2 * a.g.w or c['R'][0] - b.g.cx < -0.2 * b.g.w))
+                    (c['L'][0] - a.g.cx > off * a.g.w or c['R'][0] - b.g.cx < -off * b.g.w))
             if (a.staff == b.staff and a.pos == b.pos and c['ea'] is not c['eb'] and not art(c['ea']) and not art(c['eb']) and edge
                     and not notes_between(c['ea'], c['eb']) and not c['ea'].grace):     # from a grace note: a slur
                 a.tie_start = True; b.tie_stop = True

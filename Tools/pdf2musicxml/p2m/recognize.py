@@ -71,7 +71,7 @@ class Head:
     staff: int          # 0 = upper, 1 = lower
     pos: int
     accidental: str = None
-    fingering: int = None
+    fingering: object = None    # a number, or a tuple of numbers (fingers one after the other: "3 2")
     fing_place: str = None
     dots: int = 0
     paren: bool = False
@@ -874,6 +874,26 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     # --- fingering: small digits
     owner_f = {id(h): ev for ev in events for h in ev.heads}
     fd = [g for g in glyphs if g.name in DIGITS and not g.used and 0.9 * sp < g.h < 1.5 * sp]
+    # (Sibelius) digits side by side, close together ("3 2" over a mordent, "1 32"): the fingers of one
+    # note one after the other (a change of fingers, an ornament) - one group, put on one note
+    fd.sort(key=lambda g: (round(g.cy / (0.5 * sp)), g.x0))
+    grouped = []
+    for g in fd:
+        last = grouped[-1] if grouped else None
+        if last is not None and getattr(sy, 'opus', False) and abs(last[-1].cy - g.cy) < 0.3 * sp and \
+                0 <= g.x0 - last[-1].x1 < 0.75 * sp:
+            last.append(g)
+        else:
+            grouped.append([g])
+    fd = []
+    for grp in grouped:
+        if len(grp) == 1:
+            fd.append(grp[0])
+            continue
+        unit = Glyph('fing_group', min(g.x0 for g in grp), min(g.y0 for g in grp), max(g.x1 for g in grp),
+                     max(g.y1 for g in grp))
+        unit.digits = grp
+        fd.append(unit)
     fd.sort(key=lambda g: (round(g.cx / (0.7 * sp)), g.cy))
     cols = []
     for g in fd:
@@ -900,7 +920,14 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         above = cy < col[0].g.cy if len(col) == 1 else abs(cy - col[0].g.cy) < abs(cy - col[-1].g.cy)
         tgt = col[:len(c)] if above else col[-len(c):]
         for g, h in zip(c if above else c[-len(tgt):], tgt):
-            h.fingering = DIGITS[g.name]; g.used = True
+            digits = getattr(g, 'digits', None)
+            if digits:
+                h.fingering = tuple(DIGITS[d.name] for d in digits)
+                for d in digits:
+                    d.used = True
+            else:
+                h.fingering = DIGITS[g.name]
+            g.used = True
             h.fing_place = 'above' if cy < h.g.cy else 'below'
     # --- dynamics and text marks
     for g in glyphs:
