@@ -113,6 +113,14 @@ bool PdfScoreComponent::Open(const File& file)
 	// without the JSON file the score is only shown; the empty measures at the beginning of
 	// the song are known from the song file beside it
 	m_map.Load(file.withFileExtension(".json"), LocalSongPlayer::EmptyLeadMeasures(file.withFileExtension(".mid")));
+	// the song is played up to the end of the score, as with a MusicXML score (the MIDI file
+	// may go on with silence after it): a long press on the forward button goes to the last
+	// measure of the score, not to a measure that has no place in it
+	int endMeasure = 0, endBeats = 0;
+	if (m_map.GetEnd(endMeasure, endBeats))
+	{
+		m_pianoController.SetScoreEnd({endMeasure, endBeats});
+	}
 	LayoutScrolled();
 	ShowPage(0);
 	UpdateSongState();
@@ -122,6 +130,10 @@ bool PdfScoreComponent::Open(const File& file)
 void PdfScoreComponent::Close()
 {
 	m_document.Close();
+	if (m_map.IsLoaded())
+	{
+		m_pianoController.SetScoreEnd({0, 0});
+	}
 	m_map.Clear();
 	m_cache.clear();
 	m_scrolled.clear();

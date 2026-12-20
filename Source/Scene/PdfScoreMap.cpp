@@ -161,6 +161,19 @@ std::vector<std::pair<int, int>> PdfScoreMap::BeatsOfPlayed(int played) const
 	return beats;
 }
 
+bool PdfScoreMap::GetEnd(int& measure, int& beats) const
+{
+	const int played = (int)m_seqs.size();
+	const int count = played > 0 ? (int)BeatsOfPlayed(played - 1).size() : 0;
+	if (count <= 0)
+	{
+		return false;
+	}
+	measure = played;
+	beats = count;
+	return true;
+}
+
 PdfScoreMap::Highlight PdfScoreMap::GetHighlight(int measure, int beat) const
 {
 	Highlight highlight;

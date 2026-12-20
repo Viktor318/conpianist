@@ -47,6 +47,10 @@ public:
 	bool IsLoaded() const { return !m_seqs.empty(); }
 	int GetPlayedMeasures() const { return (int)m_seqs.size(); }
 
+	// The end of the score in the song (see PianoController::SetScoreEnd): the last played
+	// measure and the number of its beats. False if it is not known (no beat there).
+	bool GetEnd(int& measure, int& beats) const;
+
 	struct Place
 	{
 		int page = -1;
