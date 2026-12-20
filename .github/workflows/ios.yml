@@ -44,6 +44,16 @@ jobs:
             -configuration Release -quiet build
           cp -R JUCE/extras/Projucer/Builds/MacOSX/build/Release/Projucer.app .
 
+      # On a touch screen the submenus of a popup menu open only after the finger has rested
+      # on the item for 100 ms (a quick tap does not open them): JUCE's hover delay is set to 0.
+      # It runs on a cached JUCE too, and running it again changes nothing. Keep it in step
+      # with codemagic.yaml.
+      - name: Patch JUCE (popup submenus open without delay on touch)
+        run: |
+          F=JUCE/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
+          sed -i '' 's/timeEnteredCurrentChildComp + 100/timeEnteredCurrentChildComp + 0/' "$F"
+          grep -q 'timeEnteredCurrentChildComp + 0' "$F" || { echo "JUCE patch not applied: check juce_PopupMenu.cpp"; exit 1; }
+
       - name: Cache FreeType
         id: cache-freetype
         uses: actions/cache@v6
