@@ -108,7 +108,9 @@ public:
 	void showBalance();
 	void showPianoRoom();
 	void showAudioInput();
-	void showSongSelector();
+	// showSong: the loaded song is shown in it (a click on the song's name); otherwise it is
+	// opened where it was left (the Song Selector button of the top bar)
+	void showSongSelector(bool showSong = false);
 	void showPlaylist();
 	// (the L key) shows the Playlist window, or closes it if it is shown
 	void togglePlaylist();

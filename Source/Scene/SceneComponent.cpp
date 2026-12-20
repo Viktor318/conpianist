@@ -635,7 +635,7 @@ SceneComponent::SceneComponent (Settings& settings)
     topbarPanel->setText("");
 
 	playbackComponent.reset(new PlaybackComponent(settings, pianoController));
-	playbackComponent->onChooseSong = [this]() { showSongSelector(); };
+	playbackComponent->onChooseSong = [this]() { showSongSelector(true); };
 	// a song of the piano is played from its MIDI file when the player is switched
 	pianoController.findSongFile = [this](const String& songName) { return PianoSongMidi(this->settings, songName); };
 	pianoController.findPianoSong = [this](const File& file)
@@ -2889,7 +2889,8 @@ void SceneComponent::factoryOtsImported(const FactoryOts::Result& result, const 
 }
 
 // The Song Selector stays open after a song is loaded; it can be minimised to see the score.
-void SceneComponent::showSongSelector()
+// When it is made, it shows the loaded song (see SongSelectorComponent).
+void SceneComponent::showSongSelector(bool showSong)
 {
 	if (!songSelectorWindow)
 	{
@@ -2917,6 +2918,10 @@ void SceneComponent::showSongSelector()
 	else if (SongSelectorComponent* selector = songSelectorWindow->GetSelector())
 	{
 		selector->Refresh(); // files may have been added to the folders meanwhile
+		if (showSong)
+		{
+			selector->ShowCurrentSong();
+		}
 	}
 	songSelectorWindow->setVisible(true);
 	songSelectorWindow->setMinimised(false);

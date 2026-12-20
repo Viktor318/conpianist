@@ -469,16 +469,14 @@ SongSelectorComponent::SongSelectorComponent(Settings& settings, PianoController
 		};
 	addAndMakeVisible(closeButton);
 
-	// the folder of the loaded song of the piano, otherwise Score > 50 Popular > Pop
-	String folder = DefaultFolder;
-	const String songPath = pianoController.GetSongName().replaceCharacter('\\', '/');
-	if (const Song* song = songPath.startsWith("/SONG/") ? Presets::FindSong("PRESET:" + songPath) : nullptr)
+	// the loaded song (a song of the piano or a MIDI file in the songs folder), otherwise
+	// Score > 50 Popular > Pop
+	if (!ShowCurrentSong())
 	{
-		folder = song->folder;
-	}
-	if (FolderItem* item = FindFolderItem(folder))
-	{
-		item->setSelected(true, true); // calls FolderSelected
+		if (FolderItem* item = FindFolderItem(DefaultFolder))
+		{
+			item->setSelected(true, true); // calls FolderSelected
+		}
 	}
 
 	pianoController.AddListener(this);
@@ -577,6 +575,77 @@ void SongSelectorComponent::Refresh()
 {
 	scanned = false; // files may have been added to the folders meanwhile
 	UpdateEntries();
+}
+
+bool SongSelectorComponent::ShowCurrentSong()
+{
+	if (!scanned)
+	{
+		ScanSongs();
+	}
+	const auto current = std::find_if(allEntries.begin(), allEntries.end(),
+		[this](const Entry& entry) { return IsCurrentSong(entry); });
+	if (current == allEntries.end())
+	{
+		return false;
+	}
+	const Song* song = current->song;
+	const File file = current->file;
+
+	// its folder (or the nearest folder above it that is in the tree)
+	String folder = current->folder;
+	FolderItem* item = FindFolderItem(folder);
+	while (item == nullptr && folder.isNotEmpty())
+	{
+		folder = folder.upToLastOccurrenceOf("/", false, false);
+		item = FindFolderItem(folder);
+	}
+	if (item == nullptr || item == rootItem.get())
+	{
+		return false;
+	}
+	for (TreeViewItem* parent = item->getParentItem(); parent != nullptr; parent = parent->getParentItem())
+	{
+		parent->setOpen(true);
+	}
+	if (item->isSelected())
+	{
+		FolderSelected(folder); // (the search is ended, the list is shown again)
+	}
+	else
+	{
+		item->setSelected(true, true); // calls FolderSelected
+	}
+
+	int row = -1;
+	for (int i = 0; i < (int)entries.size() && row < 0; i++)
+	{
+		if (entries[(size_t)i].song == song && (song != nullptr || entries[(size_t)i].file == file))
+		{
+			row = i;
+		}
+	}
+	if (row >= 0)
+	{
+		songTable.selectRow(row);
+	}
+	// (scrolled again when the window has its size: when it is just being made, the tree and
+	//  the list are not laid out yet)
+	const String path = folder;
+	auto scroll = [this, path, row]()
+		{
+			if (FolderItem* shown = FindFolderItem(path))
+			{
+				folderTree.scrollToKeepItemVisible(shown);
+			}
+			if (row >= 0 && row < (int)entries.size())
+			{
+				songTable.scrollToEnsureRowIsOnscreen(row);
+			}
+		};
+	scroll();
+	GuiHelper::CallAsync(this, scroll);
+	return true;
 }
 
 void SongSelectorComponent::FolderSelected(const String& folder)

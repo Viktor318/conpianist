@@ -52,6 +52,10 @@ public:
 
 	// Reads the folders again (called when the window is shown).
 	void Refresh();
+	// Shows the loaded song: its folder is opened and chosen in the tree, and its row is
+	// selected in the list (without loading it again). False if it is not among the songs
+	// (e.g. a MIDI file from outside the songs folder): then nothing changes.
+	bool ShowCurrentSong();
 	// Called by the tree when a folder is chosen ("Score/50 Popular/Pop" etc.).
 	void FolderSelected(const String& folder);
 
