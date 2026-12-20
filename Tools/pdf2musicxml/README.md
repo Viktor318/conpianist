@@ -5,7 +5,7 @@ Vektoros zongorakotta-PDF → MusicXML konverter (Python, Windows/macOS/Linux) a
 A parancsokat ebből a mappából kell futtatni (`cd Tools\pdf2musicxml`).
 
 Fájlok: `pdf2musicxml.py`, `p2m/__init__.py`, `p2m/extract.py`, `p2m/recognize.py`, `p2m/finale.py`,
-`p2m/musicxml.py`, `p2m/midi.py`, `p2m/compare.py`, `p2m/miditrim.py`, `p2m/catalog.json`, `p2m/templates.json`.
+`p2m/opus.py`, `p2m/musicxml.py`, `p2m/midi.py`, `p2m/compare.py`, `p2m/miditrim.py`, `p2m/catalog.json`, `p2m/templates.json`.
 
 A `.json` fájlt a PDF mellől magától megtalálja; más mappa: `--json MAPPA`, kikapcsolás: `--no-json`.
 Önálló MIDI-vágás: `py -m p2m.miditrim *.mid -o kimeneti_mappa` (korábban `midi_trim.py`).
@@ -21,7 +21,7 @@ A képként tárolt kottaoldalakhoz (lásd „Képként tárolt kották”) még
 
     py -m pip install numpy opencv-python
 
-A `fonttools` a Finale-ből készült PDF-ekhez kell (lásd lent), a többihez nem.
+A `fonttools` a Finale-ből és a Sibeliusból (Opus betűkészlettel) készült PDF-ekhez kell (lásd lent), a többihez nem.
 
 Opcionális: [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) – a cím, a szerző és a tempójelzés
 kiolvasásához (ezek a PDF-ben körvonalként vannak, nem szövegként). Ha nincs telepítve, a cím a fájlnévből jön,
@@ -146,6 +146,39 @@ megvannak, OCR nem kell hozzájuk), a szögletes vonallal jelölt pedál, a 8va 
 kezeli), trillavonal, zárójelek. Ismert hibák: két szólam egy sorban (a ritmus
 szétesik), átkötések egy része, hosszú ívek, ismétlések sorrendje néhány kottában.
 
+## Sibeliusból készült PDF-ek (Piano Street, Opus betűkészlet)
+
+A Piano Street kottái (például a 50 Greats keringői: Valse op.64-1 és 64-2) Sibeliusból készültek: a kottajelek
+az Opus, OpusSpecial és OpusText betűkészlet karakterei (a PDF-be ágyazott TrueType-részhalmazok). A szkript ezt
+magától észreveszi, és a jeleket a karakterkódból olvassa ki (`p2m/opus.py`); a jelek pontos méretét a beágyazott
+betűkészletből veszi (glifindex szerint, ezért kell a `fonttools`). 2026. december 20. óta.
+
+Karakterből felismert jelek: kottafejek (kis fej: előke vagy kadencia), kulcsok, C ütemmutató, szünetek (egésztől
+64-edig), módosítójelek (kettős is), pont, zászlók, hangsúly, fermata, Ped. és feloldás, díszítőjelek (prall:
+`inverted-mordent`, vonalas: `mordent`, tr, turn), trillahullám, ismétlőpontok, zárójelek, a 8va „8”-a és „va”-ja,
+a csoportszámok (OpusText számjegyek és a kis Opus-számjegyek: 3, 5, 6, 8, „24”), a dinamika betűi (p, f, m → pp, mf
+stb.), az 1. és 2. befejezés („1.”, „2.”), az ujjrend (félkövér kis számjegyek). A feliratok (leggiero, cresc.,
+descresc., poco riten., Più mosso, Tempo giusto) a PDF szövegéből jönnek.
+
+Sajátosságok és szabályok:
+- a gerendák négyoldalú kitöltött alakzatok, az ívek és átkötések kitöltött görbék ugyanazzal a görbével körberajzolva
+  (vagy csak körberajzolt görbék): egy-egy ív lesz belőlük, nem kettő; a fej közepénél induló rövid görbe átkötés;
+- a 8va szaggatott vonala darabonként van rajzolva: egy vonallá áll össze; a sor elején folytatódó 8va „(8)” és
+  néhány (akár egy) szaggatás – ez is 8va, nem nyolcas csoport; a darab végéig tartó 8va vége az utolsó hang után;
+- a két sorra tört ütem (ugyanaz az ütem két rendszer végén és elején, a kettő együtt egy ütemnyi) egy ütem lesz,
+  a közben váltó előjegyzéssel és kulccsal együtt (így a kotta és a MIDI ütemszáma egyezik);
+- az ismétlőjel előtti üres terület a sor elején nem ütem;
+- a kadencia kis hangjai (például Valse 64-1 vége) normál kis (cue) hangok, a csoport idejét kitöltve (9 hang 3/4-ben:
+  láthatatlan triolák);
+- a villák a két kottasor között állnak (a MusicXML-ben az alsó sor fölött); a basszus alatti villa a basszus alá
+  kerül, saját számmal (a kettő futhat egyszerre); a díszítőjelek a hang fölött;
+- az egy hangra (akkordra) a MIDI alapján tett oktávváltás (8va-vonal nélkül) nem kerül a kottába `octave-shift`-ként
+  (a Lomse ezt eldobja): a hang úgy van leírva, ahogy szól. Ez a többi kottára is érvényes.
+
+Állapot (2026. december 20.): Valse 64-1: 125 ütem, a hangok 1360/1363-a egyezik a MIDI-vel; Valse 64-2: 193 ütem,
+1785/1827. Ismert hibák: a 85. ütem nyolchangos csoportja, a 129. ütem rövid alsó sora, a sortörésen átnyúló ívek
+egy része (a jelentés „ív vége párosítatlan” sorai), az „mf” egy helyen kimarad.
+
 ## Képként tárolt kották (50 Classics, Original Compositions)
 
 Az 50 Classics 30 eredeti darabjából 26-nak a PDF-jében a kottaoldal egyetlen kép, nincsenek benne körvonalak.
@@ -235,7 +268,7 @@ ugyanaz a hang.
 - 8va vonalak: MIDI nélkül az oktávváltás nem érvényesül a hangmagasságban (MIDI-vel javítja)
 - segno, D.S./D.C. csak szövegként, ugrásként nem
 - előkék, 32-edek, triolán/duolán kívüli n-olák
-- ütem közbeni előjegyzés-váltás (rendszer elején kezeli)
+- ütem közbeni előjegyzés-váltás (rendszer elején kezeli, és a Sibelius-kottákban a két sorra tört, összevont ütemben)
 - más kiadó/más kottagrafika: a `p2m/catalog.json` alak-szignatúrái ehhez a sorozathoz készültek;
   új jelet a jelentés „ismeretlen alak” soraiból lehet felvenni
 
@@ -244,6 +277,7 @@ ugyanaz a hang.
 - `p2m/extract.py` – látható vektoros alakzatok kiolvasása (rétegek, vágóterületek kezelése)
 - `p2m/recognize.py` – kottasorok, ütemek, glifek, hangok, ritmus, szólamok, jelek
 - `p2m/finale.py` – Finale-ből készült PDF: a kottabetűkészlet karakterei → jelek
+- `p2m/opus.py` – Sibeliusból készült PDF (Opus betűkészlet): a karakterek → jelek, dőlt feliratok, csoportszámok
 - `p2m/musicxml.py` – hangmagasság-számítás, MusicXML 3.1 író
 - `p2m/midi.py`, `p2m/compare.py` – MIDI olvasó és összevetés (külső csomag nélkül)
 - `p2m/catalog.json` – alak-szignatúra → jel neve

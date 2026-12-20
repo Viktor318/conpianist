@@ -382,10 +382,48 @@ def analyse_page(page, log, jbars=None):
                         if b['y'] * H < sy.bottom - sy.sp and (b['y'] + b['h']) * H > sy.top + sy.sp]
     glyphs = glyphs_from_shapes(shapes)
     from . import finale as _fin
+    from . import opus as _opus
     if _fin.is_finale_page(page):
         # a PDF made by Finale: the symbols are characters of the music font, not outlines
         glyphs = [g for g in glyphs if g.name == '?'] + _fin.glyphs(page, log)
         for sy in systems: sy.finale = True
+    elif _opus.is_opus_page(page):
+        # a PDF made by Sibelius with the Opus fonts (Piano Street): the same, with the Opus characters;
+        # its beams are closed four-sided shapes (as the three-line ones of Finale)
+        glyphs = [g for g in glyphs if g.name == '?'] + _opus.glyphs(page, log)
+        for sy in systems: sy.finale = True; sy.opus = True
+        # its slurs and ties are filled curves with the same curve stroked around them (or a stroked curve
+        # alone): one curve each
+        filled = [s for s in shapes if s.kind == 'f' and s.ops in ('cc', 'clcl', 'clc')]
+        # the dashed line of an 8va is drawn dash by dash: one dashed line
+        from .extract import Shape
+        dashes = sorted([s for s in shapes if s.kind == 's' and s.ops == 'l' and s.h < 0.05 and 1 < s.w < 4],
+                        key=lambda s: (round(s.y0, 1), s.x0))
+        chain = []
+        for d in dashes + [None]:
+            if d is not None and chain and abs(d.y0 - chain[-1].y0) < 0.2 and 0 < d.x0 - chain[-1].x1 < 4:
+                chain.append(d)
+                continue
+            # (at the start of a system an 8va line that goes on is "(8)" with a few dashes, even one: then a
+            # shorter chain is an 8va line too)
+            cont = chain and any(g.name == 'ottava' and 0 <= chain[0].x0 - g.x1 < 8 and abs(g.cy - chain[0].y0) < 6
+                                 for g in glyphs) and any(g.name == 'paren_r' and 0 <= chain[0].x0 - g.x1 < 4 for g in glyphs)
+            if len(chain) >= 4 or cont:
+                for c in chain:
+                    c.used = True
+                line = Shape('s', 'l', chain[0].x0, chain[0].y0, chain[-1].x1, chain[0].y1, chain[0].width,
+                             chain[0].items, dashed=True)
+                line.ott_cont = bool(cont) and len(chain) < 4
+                shapes.append(line)
+            chain = [d] if d is not None else []
+        for s in shapes:
+            if s.kind == 'f' and s.ops == 'llll':
+                s.ops = 'lll'
+            elif s.kind == 's' and s.ops == 'c' and staves and s.w > 0.9 * staves[0].sp:
+                if any(abs(f.x0 - s.x0) < 1 and abs(f.x1 - s.x1) < 1 and f.y0 - 1.5 < s.cy < f.y1 + 1.5 for f in filled):
+                    s.used = True
+                else:
+                    s.kind, s.ops = 'f', 'cc'
     elif staves:
         for sy in systems: sy.image = image_page
         match_digits(page, glyphs, staves[0].sp, log)
@@ -414,7 +452,7 @@ def analyse_page(page, log, jbars=None):
         # sign at its beginning it raises the notes below it, so it belongs to the system below (with its sign
         # and its closing hook).
         for s in strokes:
-            if not (s.dashed and s.ops == 'l' and s.h < 0.05 and s.w > 2 * sp0):
+            if not (s.dashed and s.ops == 'l' and s.h < 0.05 and (s.w > 2 * sp0 or getattr(s, 'ott_cont', False))):
                 continue
             sign = [g for g in glyphs if g.name == 'ottava' and s.x0 - 5 * sp0 <= g.cx <= s.x0 + sp0 and abs(g.cy - s.y0) < 2.2 * sp0]
             below = [sy for sy in systems if sy.top > s.y0]
@@ -437,8 +475,9 @@ def analyse_page(page, log, jbars=None):
         vzone = lambda o: zone(o) or (o.ops == 'l' and o.w < 0.05 and o.y0 < sy.top + 0.6 and o.y1 > sy.bottom - 0.6)
         # pedal marks always belong to the staves above them, however far below they were pushed by low notes
         # (with the small pieces next to them, e.g. the dot of "Ped.")
-        gzone = lambda o: sy.bottom < o.cy < hi if any(p.x0 - sy.sp <= o.cx <= p.x1 + sy.sp and p.y0 - sy.sp <= o.cy <= p.y1 + sy.sp
-                                                        for p in peds) else zone(o)
+        # (not a notehead: a low note just above a pedal mark stays with its staff)
+        gzone = lambda o: sy.bottom < o.cy < hi if not str(getattr(o, 'name', '')).startswith('head') and any(
+            p.x0 - sy.sp <= o.cx <= p.x1 + sy.sp and p.y0 - sy.sp <= o.cy <= p.y1 + sy.sp for p in peds) else zone(o)
         # (a segno above the first system may stand higher, below the tempo line: Sicilienne)
         jzone = lambda o: gzone(o) or (k == 0 and o.name in ('segno', 'coda') and sy.top - 14 * sy.sp <= o.cy < sy.top)
         _analyse_system(sy, [g for g in glyphs if jzone(g)], [s for s in strokes if vzone(s)],
@@ -534,7 +573,13 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         sy.measures.extend(real)
     else:
         for a, b in zip(binfo, binfo[1:]):
+            # (a start-repeat barline after the clef and key at the beginning of a system: the space before
+            #  it is no measure - Sibelius)
+            if getattr(sy, 'opus', False) and a is binfo[0] and b[2] in ('repeat-start', 'repeat-both') and not any(
+                    g.name.startswith('head') and a[1] < g.cx < b[0] for g in glyphs):
+                continue
             m = Measure(a[1], b[0])
+            m.opus = getattr(sy, 'opus', False)
             if a[2] in ('repeat-start', 'repeat-both'): m.left_bar = 'repeat-start'
             if b[2] in ('repeat-end', 'repeat-both'): m.right_bar = 'repeat-end'
             elif b[2] in ('final', 'double'): m.right_bar = b[2]
@@ -604,6 +649,16 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     for i, hs in by_stem.items():
         s = stems[i]; s.used = True
         hs.sort(key=lambda h: h.g.cy)
+        # (Sibelius: a high note of a left-hand chord on ledger lines between the staves may stand nearer to the
+        #  upper staff; it belongs to the staff of the other notes of its chord)
+        if getattr(sy, 'opus', False) and len({h.staff for h in hs}) > 1:
+            sts = [h.staff for h in hs]
+            maj = max(set(sts), key=sts.count) if sts.count(0) != sts.count(1) else \
+                min((0, 1), key=lambda st: max(S[st].dist(h.g.cy) for h in hs))
+            if maj is not None:
+                for h in hs:
+                    if h.staff != maj and S[maj].dist(h.g.cy) < 5 * sp:
+                        h.staff, h.pos = maj, S[maj].pos(h.g.cy)
         up = (hs[0].g.cy - s.y0) > (s.y1 - hs[-1].g.cy)
         tip = s.y0 if up else s.y1
         # the column x of the chord: left edge of the heads on the "normal" side of the stem
@@ -785,7 +840,9 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         if g.used: continue
         st = sy.staff_of(g.cy)
         # the "body" of the symbol: the middle of the sharp/natural, the lower bowl of the flat
-        ay = g.cy if g.name != 'flat' else g.y1 - 0.5 * sp
+        ay = g.cy if g.name not in ('flat', 'dflat') else g.y1 - 0.5 * sp
+        if getattr(g, 'oy', None) is not None:
+            ay = g.oy                       # (a character of a music font: its base line is the line of its note)
         cand = [h for h in heads if h.staff == st and -0.3 * sp < h.g.x0 - g.x1 < 3.2 * sp and abs(h.g.cy - ay) < 0.3 * sp
                 and h.accidental is None]
         if cand:
@@ -868,7 +925,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
 
     # --- ornaments (trill, mordent, turn): on the nearest note of the system
     for g in glyphs:
-        if g.name in ('trill', 'mordent', 'turn') and not g.used:
+        if g.name in ('trill', 'mordent', 'mordent_lower', 'turn') and not g.used:
             cand = [e for e in events if e.heads and not e.grace and abs(e.x + 0.6 * sp - g.cx) < 1.5 * sp]
             if cand:
                 e = min(cand, key=lambda e: abs(e.x + 0.6 * sp - g.cx) + 0.25 * min([abs(h.g.cy - g.cy) for h in e.heads] + [abs(e.y - g.cy)]))
@@ -892,11 +949,16 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         if g.name == 'arpeggio' and not g.used and any(abs(a.x0 - g.x0) < 0.5 * sp for a in arp): g.used = True
     # --- tuplets: duplet (2 notes instead of 3), triplet (3 notes instead of 2)
     for g in glyphs:
-        if g.name in ('tuplet2', 'tuplet3', 'tuplet6'):
-            n = int(g.name[-1]); ratio = (2, 3) if n == 2 else (3, 2)      # (6: two triplets under one number)
+        if g.name in ('tuplet2', 'tuplet3', 'tuplet4', 'tuplet5', 'tuplet6', 'tuplet8'):
+            n = int(g.name[-1])
+            # (6: two triplets under one number; 4 notes instead of 3, 5 instead of 4, 8 instead of 6)
+            ratio = {2: (2, 3), 4: (4, 3), 5: (5, 4), 8: (8, 6)}.get(n, (3, 2))
             hooks = [s_ for s_ in strokes if s_.ops == 'll' and not s_.used and abs(s_.cy - g.cy) < 1.5 * sp and abs(s_.cx - g.cx) < 7 * sp
                      and s_.w < 5 * sp]
-            cand = [e for e in events if (e.heads or e.rest) and abs(e.x + 0.6 * sp - g.cx) < 8 * sp and e.tuplet is None]
+            # (the notes under a larger number spread wider; their number stands nearer to them than to the
+            #  other staff)
+            reach = 8 * sp if n in (2, 3, 6) else 14 * sp
+            cand = [e for e in events if (e.heads or e.rest) and abs(e.x + 0.6 * sp - g.cx) < reach and e.tuplet is None]
             if not cand:
                 continue
             def vd(e):
@@ -905,6 +967,20 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             near = min(cand, key=lambda e: abs(e.x + 0.6 * sp - g.cx) + 0.6 * vd(e))
             same = [e for e in cand if e.staff == near.staff and (e.stem == near.stem or e.rest or near.rest)]
             grp = [e for e in same if near.beam_ids and set(e.beam_ids) & set(near.beam_ids)]
+            if n not in (2, 3, 6) and len(grp) != n:
+                # (a larger number over notes without a beam: the n notes one after the other in a staff, centred
+                #  under or over it, whose stem ends are the nearest to it)
+                best = None
+                for st_ in (0, 1):
+                    row = sorted([e for e in cand if e.staff == st_ and not e.grace], key=lambda e: e.x)
+                    for k in range(len(row) - n + 1):
+                        run = row[k:k + n]
+                        mid = (run[0].x + run[-1].x) / 2 + 0.6 * sp
+                        c = abs(mid - g.cx) + sum(vd(e) for e in run) / n
+                        if best is None or c < best[0]:
+                            best = (c, run)
+                if best:
+                    grp = best[1]
             if len(grp) != n:
                 grp = sorted(same, key=lambda e: abs(e.x + 0.6 * sp - g.cx))[:n]
             grp.sort(key=lambda e: e.x)
@@ -917,11 +993,18 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     owner = {id(h): ev for ev in events for h in ev.heads}
     first_x = min([e.x for e in events] or [sy.x0]); last_x = max([e.x for e in events] or [sy.x1])
     sy.curves = []
+    seen_curves = set()
     for s_ in fills:
         if s_.ops not in ('cc', 'clcl', 'clc') or s_.h > 9 * sp or s_.w < 0.9 * sp or (s_.w < 1.5 * s_.h and s_.h > 5 * sp) or s_.used:
             continue
         pts = [(p.x, p.y) for it in s_.items for p in (it[1], it[-1])]
         L = min(pts); R = max(pts)
+        # (the same curve drawn twice: once)
+        key = (round(L[0]), round(L[1]), round(R[0]), round(R[1]), s_.cy < (L[1] + R[1]) / 2)
+        if key in seen_curves:
+            s_.used = True
+            continue
+        seen_curves.add(key)
 
         def pick(tip, left):
             best = None
@@ -962,6 +1045,10 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         if b is None and not (R[0] > last_x + 0.5 * sp):
             sy.measures[0].warnings.append(f"iv vege parositatlan x={R[0]:.0f} y={R[1]:.0f}"); continue
         s_.used = True
+        # (Sibelius: a tie starts and ends above or below the middle of its heads, as a slur does - a short
+        #  curve between two notes of the same pitch is their tie, see link_curves)
+        if getattr(sy, 'opus', False) and R[0] - L[0] < 10 * sp:
+            paired = True
         # the curve bulges upwards if its middle is above its ends
         over = s_.cy < (L[1] + R[1]) / 2
         sy.curves.append({'a': a, 'b': b, 'ea': owner.get(id(a)), 'eb': owner.get(id(b)), 'y': s_.cy, 'L': L, 'R': R,
@@ -993,7 +1080,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             s_.used = True
     # --- 8va / 8vb dashed line: the notes of its staff sound an octave higher/lower
     for s_ in strokes:
-        if not (s_.dashed and s_.ops == 'l' and s_.h < 0.05 and s_.w > 2 * sp) or s_.used:
+        if not (s_.dashed and s_.ops == 'l' and s_.h < 0.05 and (s_.w > 2 * sp or getattr(s_, 'ott_cont', False))) or s_.used:
             continue
         st = 0 if abs(s_.y0 - S[0].top) < abs(s_.y0 - S[1].bottom) and s_.y0 < S[1].top else 1
         if s_.y0 < S[st].top:
@@ -1023,8 +1110,10 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             pts = [(p.x, p.y) for it in s_.items for p in it[1:]]
             vertex = pts[1]
             kind = 'crescendo' if abs(vertex[0] - s_.x0) < abs(vertex[0] - s_.x1) else 'diminuendo'
-            measure_at(s_.x0).directions.append((s_.x0, 0, 'wedge', kind))
-            measure_at(s_.x1 - 0.5 * sp).directions.append((s_.x1, 0, 'wedge', 'stop'))
+            # (Opus scores: 1 = the hairpin stands below the lower staff, 0 = between the staves)
+            lane = 1 if getattr(sy, 'opus', False) and s_.cy > S[1].bottom else 0
+            measure_at(s_.x0).directions.append((s_.x0, lane, 'wedge', kind))
+            measure_at(s_.x1 - 0.5 * sp).directions.append((s_.x1, lane, 'wedge', 'stop'))
             s_.used = True
     done = set()
     for i, a in enumerate(hp):
@@ -1038,8 +1127,9 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             kind = 'crescendo' if abs(la[1] - lb[1]) < abs(ra[1] - rb[1]) else 'diminuendo'
             # lines that do not meet: the piece of a hairpin broken at the end of the system (joined in join_wedges)
             opened = ('open',) if min(abs(la[1] - lb[1]), abs(ra[1] - rb[1])) > 0.15 * sp else ()
-            measure_at(a.x0).directions.append((a.x0, 0, 'wedge', kind) + opened)
-            measure_at(a.x1 - 0.5 * sp).directions.append((a.x1, 0, 'wedge', 'stop') + opened)
+            lane = 1 if getattr(sy, 'opus', False) and min(a.cy, b.cy) > S[1].bottom else 0
+            measure_at(a.x0).directions.append((a.x0, lane, 'wedge', kind) + opened)
+            measure_at(a.x1 - 0.5 * sp).directions.append((a.x1, lane, 'wedge', 'stop') + opened)
             a.used = b.used = True; done |= {i, j}; break
     # --- assigning events to measures
     for ev in events:
@@ -1106,8 +1196,43 @@ def _beam_y(b, x):
 
 
 # ------------------------------------------------- voices, time within the measure
+def _cadenza(m, length):
+    """(Sibelius) A run of small notes filling a staff of the measure alone (a cadenza, Valse 64-1): they are
+    notes of the measure, not grace notes - shared out evenly over it, as triplets where they need it (9
+    notes in a 3/4 measure: eighth triplets), small as in the PDF, under one beam."""
+    for st in (0, 1):
+        normal = [e for e in m.events if e.staff == st and not e.grace and (e.heads or e.rest)]
+        cue = sorted([e for e in m.events if e.staff == st and e.grace and e.heads], key=lambda e: e.x)
+        if normal or len(cue) < 4:
+            continue
+        d = length / len(cue)
+        base = F(1)
+        while base > d:
+            base /= 2
+        r = base / d if base < d else F(1)
+        if base < d:
+            base *= 2
+            r = base / d
+        if r != 1 and (r.numerator > 9 or r.denominator > 8):
+            continue
+        group = r.numerator if r != 1 else len(cue)
+        for k, e in enumerate(cue):
+            e.grace = False
+            e.cue = True
+            e.dur = d
+            e.beams = max(1, {F(1, 2): 1, F(1, 4): 2, F(1, 8): 3}.get(base, 1))
+            e.beam_tags = {lvl: 'begin' if k == 0 else 'end' if k == len(cue) - 1 else 'continue'
+                           for lvl in range(1, e.beams + 1)}
+            if r != 1:
+                e.tuplet = (r.numerator, r.denominator)
+                e.tuplet_start = k % group == 0
+                e.tuplet_stop = k % group == group - 1
+
+
 def solve_measure(m, length, sp, is_first):
     """Splitting into voices and onsets. length: the measure length in quarters."""
+    if getattr(m, 'opus', False):
+        _cadenza(m, length)
     voices = []     # (staff, [events])
     for st in (0, 1):
         evs = sorted([e for e in m.events if e.staff == st and not e.grace], key=lambda e: e.x)
@@ -1168,6 +1293,31 @@ def solve_measure(m, length, sp, is_first):
             e.onset = t; xmap.append((e.x, t, e)); t += e.dur
         if t > length:
             m.warnings.append(f"szolam tullog az utemen ({float(t)} > {float(length)})")
+    # (Sibelius) a third voice in a staff: the notes of a voice running over the measure take their times from
+    # the columns of the other voices, and the ones sounding together go into voices of their own (Valse 64-2:
+    # a held note with two quarters under it, all with their stems down)
+    if getattr(m, 'opus', False):
+        split = []
+        for st, evs in voices:
+            over = max([e.onset + e.dur for e in evs if e.onset is not None] or [F(0)]) > length
+            times = [next((o for x, o, c in xmap if c not in evs and abs(x - e.x) < 0.9 * sp), None) for e in evs]
+            if not over or any(tm is None for tm in times[1:]):
+                split.append((st, evs))
+                continue
+            for e, tm in zip(evs, times):
+                e.onset = tm if tm is not None else F(0)
+            subs = []
+            for e in sorted(evs, key=lambda e: (e.onset, e.x)):
+                for sv in subs:
+                    if sv[-1].onset + sv[-1].dur <= e.onset:
+                        sv.append(e)
+                        break
+                else:
+                    subs.append([e])
+            split += [(st, sv) for sv in subs]
+            if all(sv[-1].onset + sv[-1].dur <= length for sv in subs):
+                m.warnings = [w for w in m.warnings if 'tullog' not in w]
+        voices = split
     # grace notes: before the next note, into its voice
     for g in sorted([e for e in m.events if e.grace], key=lambda e: e.x):
         cand = [(evs, i) for st, evs in voices if st == g.staff for i, e in enumerate(evs) if not e.grace and e.heads and e.x > g.x - 0.2 * sp]

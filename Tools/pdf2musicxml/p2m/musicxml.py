@@ -31,6 +31,9 @@ def assign_pitches(ms):
         if m.key is not None: fifths = m.key
         for st, c in m.clefs.items(): clef[st] = c
         ka, state = key_alters(fifths), {}
+        # (a key change within the measure: a measure split over two systems, joined)
+        kd = next((d for d in m.directions if d[2] == 'key'), None)
+        ka2, state2 = (key_alters(kd[3]), {}) if kd else (ka, state)
         cd = sorted(d for d in m.directions if d[2] == 'clef')
         evs = sorted([e for _, _, evs in m.voices for e in evs if e.heads], key=lambda e: (e.onset, e.x))
         cur = dict(clef)
@@ -38,25 +41,34 @@ def assign_pitches(ms):
         for e in evs:
             for d in cd:
                 if d[0] < e.x: cur[d[1]] = d[3]
+            ka_, state_ = (ka2, state2) if kd and e.x > kd[0] else (ka, state)
             for h in e.heads:
                 dn = CLEF_BASE[cur[h.staff]] + h.pos
                 key = (h.staff, dn)
                 step = STEPS[dn % 7]
                 if h.accidental:
-                    state[key] = ALTER[h.accidental]
-                if key in state: alter = state[key]
+                    state_[key] = ALTER[h.accidental]
+                if key in state_: alter = state_[key]
                 elif h.tie_stop and key in tie_alter: alter = tie_alter[key]
-                else: alter = ka.get(step, 0)
+                else: alter = ka_.get(step, 0)
                 h.step, h.octave, h.alter = step, dn // 7, alter
                 h.ott = getattr(h, 'ott', 0)
                 h.midi = 12 * (dn // 7 + 1) + SEMI[dn % 7] + alter + 12 * h.ott
                 if h.tie_start: nxt[key] = alter
         tie_alter = nxt
         for d in cd: clef[d[1]] = d[3]
+        if kd:
+            fifths = kd[3]
+
+
+# the ornaments above the staff (set by write for a score made by Sibelius, see _event)
+_ORNAMENTS_ABOVE = False
 
 
 def write(score, path):
     """score: dict(title, composer, tempo_text, bpm, beat_unit, beat_dot, rights, measures=[Measure])"""
+    global _ORNAMENTS_ABOVE
+    _ORNAMENTS_ABOVE = bool(score.get('wedges_between'))
     parts = score.get('parts') or [('Piano', score['measures'])]
     dens = [1]
     for m in [m for _, pm in parts for m in pm]:
@@ -119,6 +131,19 @@ def write(score, path):
         clef = {0: 'G', 1: 'F'}
         late_clef = {}      # staff -> clef printed after the last note of the previous measure
         ott = {}
+        # an octave shift taken from the MIDI file for one note or chord alone (no 8va line in the PDF): Lomse
+        # cannot draw an octave-shift that starts and stops at the same note (it drops it with an error), so the
+        # note is written as it sounds, without the octave-shift
+        lone_ott = set()
+        for st_ in (0, 1):
+            seq_ = sorted(((i, e.onset, e) for i, m_ in enumerate(ms) for s_, _, evs_ in m_.voices if s_ == st_
+                           for e in evs_ if e.heads and not e.grace), key=lambda q: (q[0], q[1]))
+            for k_, (_, _, e) in enumerate(seq_):
+                o_ = e.heads[0].ott
+                if o_ and not any(getattr(h, 'ott_line', False) for h in e.heads) and \
+                        (k_ == 0 or seq_[k_ - 1][2].heads[0].ott != o_) and \
+                        (k_ + 1 == len(seq_) or seq_[k_ + 1][2].heads[0].ott != o_):
+                    lone_ott.add(id(e))
         fifths, time = 0, (4, 4, None)
         for n, m in enumerate(ms, 1):
             impl = ' implicit="yes"' if getattr(m, 'implicit', False) else ''
@@ -197,6 +222,9 @@ def write(score, path):
             dirs.sort(key=lambda d: (d[0], d[2]))
             alter_state = {}
             ka = key_alters(fifths)
+            # a key change within the measure (a measure split over two systems, joined: see merge_split_measures)
+            kd = next((d for d in m.directions if d[2] == 'key'), None)
+            ka2, alter_state2, key_written = (key_alters(kd[3]), {}, False) if kd else (ka, alter_state, True)
             cur_clef = dict(clef)
             first_voice = True
             # the time of a horizontal position, from the notes of all the voices (for the ends of the hairpins)
@@ -241,7 +269,7 @@ def write(score, path):
                           f'<staff>{st + 1}</staff></forward>')
                         t = e.onset
                     if e.heads:
-                        want = e.heads[0].ott
+                        want = 0 if id(e) in lone_ott else e.heads[0].ott
                         if want != ott.get(st, 0):
                             if ott.get(st, 0):
                                 A(f'   <direction><direction-type><octave-shift type="stop" size="8" number="{st + 1}"/></direction-type><staff>{st + 1}</staff></direction>')
@@ -250,14 +278,20 @@ def write(score, path):
                             ott[st] = want
                     while pend and pend[0][0] <= e.x + 6:
                         d = pend.pop(0)
-                        A(_direction(d, offset_of(d, t), upper_empty))
+                        A(_direction(d, offset_of(d, t), upper_empty, score.get('wedges_between')))
                     t += e.dur
-                    A(_event(e, vn, st, div, cur_clef, ka, alter_state))
+                    later = kd is not None and e.x > kd[0]
+                    if later and not key_written:
+                        A(f'   <attributes><key><fifths>{kd[3]}</fifths></key></attributes>')
+                        key_written = True
+                    A(_event(e, vn, st, div, cur_clef, ka2 if later else ka, alter_state2 if later else alter_state))
                 for d in pend:
-                    A(_direction(d, offset_of(d, t), upper_empty))
+                    A(_direction(d, offset_of(d, t), upper_empty, score.get('wedges_between')))
                 first_voice = False
                 if t > 0:
                     A(f'   <backup><duration>{int(t * div)}</duration></backup>')
+            if kd is not None:
+                fifths = kd[3]
             # a clef after the last note of the measure is written at the start of the next measure
             for d in sorted(d for d in dirs if d[2] == 'clef'):
                 if d[3] != clef[d[1]]: late_clef[d[1]] = d[3]
@@ -269,6 +303,12 @@ def write(score, path):
                     if st == 0: A(f'   <backup><duration>{int(m.length * div)}</duration></backup>')
             if o[-1].startswith('   <backup>'):
                 o.pop()
+            # an 8va line running to the end of the piece: its end after the last note (Lomse drops an
+            # octave-shift without an end)
+            if n == len(ms):
+                for st in sorted(s for s in ott if ott[s]):
+                    A(f'   <direction><direction-type><octave-shift type="stop" size="8" number="{st + 1}"/></direction-type><staff>{st + 1}</staff></direction>')
+                    ott[st] = 0
             # D.C. and Fine also as playback instructions (the texts alone are not followed by the players):
             # once, in the first part, at the end of the measure (see jumps)
             if pk == 0:
@@ -333,7 +373,7 @@ def _pedal_lines(ms):
         m.directions[k] = d[:3] + (d[3] + '-only',) + d[4:]
 
 
-def _direction(d, offset=0, upper_empty=False):
+def _direction(d, offset=0, upper_empty=False, wedges_between=False):
     if d[2] == 'pedal':
         return '\n'.join(f'   <direction placement="below"><direction-type><pedal type="{t}" line="{ln}" sign="{sg}"/>'
                        f'</direction-type><staff>2</staff></direction>' for t, ln, sg in PEDAL[d[3]])
@@ -356,7 +396,15 @@ def _direction(d, offset=0, upper_empty=False):
     if d[2] == 'wedge':
         # the offset (in divisions) tells where the hairpin starts or ends within a long note
         off = f'<offset>{offset}</offset>' if offset else ''
-        return (f'   <direction placement="{side}"><direction-type><wedge type="{d[3]}"/></direction-type>{off}<staff>{staff}</staff></direction>')
+        # (scores made by Sibelius: the hairpin stands in the middle between the staves, below the texts under
+        #  the upper staff, as in the PDF - Lomse does not read default-y of a wedge: above the lower staff)
+        w_side, w_staff = ('above', 2) if wedges_between else (side, staff)
+        num = ''
+        if wedges_between and d[1] == 1:
+            # a hairpin below the lower staff (it can run at the same time as one between the staves): below the
+            # lower staff, with a number of its own
+            w_side, num = 'below', ' number="2"'
+        return (f'   <direction placement="{w_side}"><direction-type><wedge type="{d[3]}"{num}/></direction-type>{off}<staff>{w_staff}</staff></direction>')
     if d[2] == 'dynamics':
         return (f'   <direction placement="{side}"><direction-type><dynamics><{d[3]}/></dynamics>'
                 f'</direction-type><staff>{staff}</staff></direction>')
@@ -365,7 +413,9 @@ def _direction(d, offset=0, upper_empty=False):
 
 
 def _tup(e):
-    return ('<tuplet type="stop"/>' if e.tuplet_stop else '') + ('<tuplet type="start"/>' if e.tuplet_start else '')
+    # (the small notes of a cadenza: the triplets only for the counting, not shown - as in the PDF)
+    hide = ' bracket="no" show-number="none"' if getattr(e, 'cue', False) else ''
+    return (f'<tuplet type="stop"{hide}/>' if e.tuplet_stop else '') + (f'<tuplet type="start"{hide}/>' if e.tuplet_start else '')
 
 
 def _event(e, vn, st, div, clef, ka, alter_state):
@@ -380,7 +430,7 @@ def _event(e, vn, st, div, clef, ka, alter_state):
         r = '<rest measure="yes"/>' if e.whole_measure else '<rest/>'
         s = f'   <note>{r}<duration>{dur}</duration><voice>{vn}</voice>'
         if not e.whole_measure and typ:
-            s += f'<type>{typ}</type>' + '<dot/>' * e.dots
+            s += (f'<type size="cue">{typ}</type>' if getattr(e, 'cue', False) else f'<type>{typ}</type>') + '<dot/>' * e.dots
         s += tm + f'<staff>{st + 1}</staff>'
         nt = _tup(e) + (f'<fermata type="{e.fermata if isinstance(e.fermata, str) else "upright"}"/>' if e.fermata else '')
         return s + (f'<notations>{nt}</notations>' if nt else '') + '</note>'
@@ -394,7 +444,7 @@ def _event(e, vn, st, div, clef, ka, alter_state):
         if h.tie_start: s += '<tie type="start"/>'
         s += f'<voice>{vn}</voice>'
         if typ:
-            s += f'<type>{typ}</type>' + '<dot/>' * e.dots
+            s += (f'<type size="cue">{typ}</type>' if getattr(e, 'cue', False) else f'<type>{typ}</type>') + '<dot/>' * e.dots
         if h.accidental:
             s += f'<accidental>{ACC_NAMES.get(h.accidental, h.accidental)}</accidental>'
         s += tm
@@ -425,7 +475,9 @@ def _event(e, vn, st, div, clef, ka, alter_state):
         if not i and e.tenuto: art += '<tenuto/>'
         if art: nt += f'<articulations>{art}</articulations>'
         if not i and getattr(e, 'ornament', ''):
-            nt += '<ornaments><%s/></ornaments>' % {'trill': 'trill-mark', 'mordent': 'inverted-mordent', 'turn': 'turn'}[e.ornament]
+            # (scores made by Sibelius: the ornament above the staff, as in the PDF; see write)
+            above = ' placement="above"' if _ORNAMENTS_ABOVE else ''
+            nt += '<ornaments><%s%s/></ornaments>' % ({'trill': 'trill-mark', 'mordent': 'inverted-mordent', 'mordent_lower': 'mordent', 'turn': 'turn'}[e.ornament], above)
         if e.arpeggio: nt += '<arpeggiate/>'
         # the fermata of a chord belongs to its outer note (above: the top one), so that it is drawn beyond the chord
         ft = (e.fermata if isinstance(e.fermata, str) else 'upright') if e.fermata else None

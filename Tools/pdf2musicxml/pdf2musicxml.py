@@ -152,8 +152,16 @@ def write_trimmed_midi(mid, md, measures, out_dir):
 def join_wedges(measures):
     """A hairpin broken at the end of a system is drawn in two pieces, and the lines of one piece do not meet
     (crescendo: the second piece, diminuendo: the first one). The two pieces become one hairpin."""
-    seq = [(i, d) for i, m in enumerate(measures) for d in sorted(m.directions, key=lambda d: d[0]) if d[2] == 'wedge']
     drop = []
+    # (the hairpins between the staves and the ones below the lower staff separately: see the lane in d[1])
+    for lane in (0, 1):
+        _join_wedges_lane([(i, d) for i, m in enumerate(measures) for d in sorted(m.directions, key=lambda d: d[0])
+                           if d[2] == 'wedge' and d[1] == lane], drop)
+    for i, d in drop:
+        if d in measures[i].directions: measures[i].directions.remove(d)
+
+
+def _join_wedges_lane(seq, drop):
     for k, (i, d) in enumerate(seq):
         if len(d) < 5 or d[3] == 'stop':
             continue
@@ -162,8 +170,6 @@ def join_wedges(measures):
         elif (d[3] == 'diminuendo' and k + 2 < len(seq) and seq[k + 1][1][3] == 'stop' and seq[k + 2][1][3] == 'diminuendo'
               and seq[k + 2][0] - seq[k + 1][0] <= 1):
             drop += [seq[k + 1], seq[k + 2]]
-    for i, d in drop:
-        if d in measures[i].directions: measures[i].directions.remove(d)
 
 
 def link_curves(systems, measures):
@@ -373,6 +379,55 @@ def finish_part(measures, systems, sp):
                 m.ending_stop = (cur, 'stop' if m.right_bar == 'repeat-end' else 'discontinue'); cur = None
 
 
+def merge_split_measures(measures, log):
+    """A measure drawn in two parts, at the end of a system and at the beginning of the next one (the
+    pickup of a new section printed after a page turn, Valse 64-2): one measure in the score, as in
+    the MIDI file. The second part follows the first; its key and clefs change within the measure."""
+    time = (4, 4, None)
+    key = None
+    i = 0
+    while i + 1 < len(measures):
+        a, b = measures[i], measures[i + 1]
+        if a.time: time = a.time
+        if a.key is not None: key = a.key
+        nominal = F(time[0] * 4, time[1])
+        ends = lambda m: max([e.onset + e.dur for _, _, evs in m.voices for e in evs] or [F(0)])
+        la, lb = ends(a), ends(b)
+        if not (i > 0 and b.new_system and la < nominal and 0 < lb < nominal and la + lb == nominal
+                and a.right_bar in (None, 'double') and b.left_bar is None and b.time is None
+                and not a.volta and not b.volta):
+            i += 1
+            continue
+        dx = a.x1 - b.x0
+        for st, vn, evs in b.voices:
+            for e in evs:
+                e.onset += la
+                e.x += dx
+            own = next((v for v in a.voices if v[0] == st and v[1] == vn), None)
+            if own is not None:
+                own[2].extend(evs)
+            else:
+                a.voices.append((st, vn, evs))
+        a.voices.sort(key=lambda v: (v[0], v[1]))
+        a.directions.extend((d[0] + dx,) + tuple(d[1:]) for d in b.directions)
+        if b.key is not None and b.key != key:
+            a.directions.append((b.x0 + dx - 0.5, 0, 'key', b.key))
+            key = b.key
+        for st, c in b.clefs.items():
+            a.directions.append((b.x0 + dx - 0.5, st, 'clef', c))
+        a.x1 = b.x1 + dx
+        a.right_bar = b.right_bar               # (the double barline before the new section is left out)
+        a.length = nominal
+        a.warnings = [w for w in a.warnings if 'rovidebb' not in w and 'utemhossz' not in w]
+        nxt = measures[i + 2] if i + 2 < len(measures) else None
+        if nxt is not None:
+            nxt.new_system = nxt.new_system or b.new_system
+            nxt.new_page = nxt.new_page or b.new_page
+        log(f"  ket reszre tort utem egyesitve: {i + 1}. utem (+ a kovetkezo sor eleje, {lb} negyed)")
+        del measures[i + 1]
+        i += 1
+
+
 def convert(pdf, out_dir, args):
     name = os.path.splitext(os.path.basename(pdf))[0]
     rep = []
@@ -396,6 +451,8 @@ def convert(pdf, out_dir, args):
         systems, glyphs, shapes = analyse_page(page, log, jb)
         if not systems:
             continue
+        if getattr(systems[0], 'opus', False):
+            meta['wedges_between'] = True     # (Sibelius: the hairpins between the staves, see musicxml)
         if pi == 0:
             top = min(sy.top for sy in systems) - 9 * systems[0].sp
             lines = text_lines(shapes, 0, top)
@@ -527,6 +584,9 @@ def convert(pdf, out_dir, args):
         for m in part_measures[k]:
             if not hasattr(m, 'page'): m.page, m.system = 0, 0
         musicxml.assign_pitches(part_measures[k])
+        if systems and getattr(systems[0], 'opus', False):
+            merge_split_measures(part_measures[k], log)
+    measures = part_measures[pkeys[0]] if pkeys else []
     # ---- MIDI comparison per part
     midi_lines, part_diffs, part_stats = [], {}, {}
     mid = find_midi(pdf, args.midi) if args.midi else None
@@ -615,7 +675,7 @@ def convert(pdf, out_dir, args):
 
 TEMPO_WORD = re.compile(r'(?i)^(molto |poco |un poco |pi[uù] |meno |tempo di |mouvement )?'
                         r'(allegr|andant|adagio|largo|larghetto|lento|lent\b|moderato|presto|prestissimo|vivace|vivo|'
-                        r'maestoso|grave|comodo|mosso|marcia|valse|menuett|langsam)')
+                        r'maestoso|grave|comodo|mosso|marcia|valse|menuett|langsam|tempo giusto)')
 
 
 def repeat_check(ms, stats=None):
@@ -681,6 +741,29 @@ def finale_texts(page, pi, systems, meta, texts):
         else:
             sy.measure_at(x0).directions.append((x0, 0, 'words', t, 'above', round((sy.staves[0].top - y1) / sy.sp * 10), sy.sp, 'bold'))
         texts.append((pi + 1, si + 1, t))
+    # the italic expression texts of a score made by Sibelius with the Opus fonts (leggiero, cresc., dim., rit.):
+    # above or below the staff they stand at, at the measure where they begin
+    from p2m import opus as _opus
+    if _opus.is_opus_page(page):
+        for bl in page.get_text('dict')['blocks']:
+            for ln in bl.get('lines', []):
+                for sp_ in ln['spans']:
+                    t = re.sub(r'\s+', ' ', sp_['text']).strip()
+                    if 'Ital' not in sp_['font'] or len(t) < 2 or _jump_sound(t) or re.fullmatch(r'[\d. ]+', t):
+                        continue
+                    x0, y0, x1, y1 = sp_['bbox']
+                    cy = (y0 + y1) / 2
+                    near = [sy for sy in systems if sy.top - 6 * sy.sp <= cy <= sy.bottom + 6 * sy.sp]
+                    if not near:
+                        continue                          # (the head of the page: "Piano Street Urtext")
+                    sy = min(near, key=lambda sy: abs(cy - (sy.top + sy.bottom) / 2))
+                    if pi == 0 and sy is systems[0] and cy < sy.top - 3.5 * sy.sp:
+                        continue                          # (beside the title: "Piano Street Urtext")
+                    ws = 1 if cy > sy.staves[1].top else 0
+                    place = 'above' if cy < sy.staves[ws].top else 'below'
+                    sy.measure_at(x0).directions.append((x0, ws, 'words', t, place,
+                                                         round((sy.staves[ws].top - y1) / sy.sp * 10), sy.sp))
+                    texts.append((pi + 1, groups.index(sy.group) + 1, t))
     # D.C. al Fine, Fine (italic): written at the end of their section, they belong to the measure where the text ends
     for bl in page.get_text('dict')['blocks']:
         for ln in bl.get('lines', []):
