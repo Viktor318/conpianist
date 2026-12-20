@@ -160,6 +160,34 @@ GmoShape* SlurEngraver::create_shape(int type)
 }
 
 //---------------------------------------------------------------------------------------
+//ConPianist: the height of the free end of a slur piece at a system break (at the right
+//end of the first piece, or at the left end of the last one). Lomse placed it at a fixed
+//distance from the staff, so a slur starting at a note in the middle of the staff ran up
+//or down there steeply, and through the beams and stems between them. Now the free end
+//stands at the height of the note end of the piece, moved out to just beyond the notes,
+//stems and beams of the staff between the two ends (the profile of the staff).
+static LUnits conpianist_slur_free_end_y(VerticalProfile* pVProfile, LUnits xStart,
+                                         LUnits xEnd, int idxStaff, bool fBelow,
+                                         LUnits yNoteEnd, LUnits space, LUnits step)
+{
+    LUnits y = yNoteEnd;
+    if (pVProfile == nullptr)
+        return y;
+
+    //the profile, measured in narrow slices (a shape covers only its own width)
+    for (LUnits x = xStart; x + step <= xEnd; x += step)
+    {
+        pair<LUnits, GmoShape*> limit = (fBelow ? pVProfile->get_max_for(x, x + step, idxStaff)
+                                                : pVProfile->get_min_for(x, x + step, idxStaff));
+        LUnits yShape = limit.first;
+        if (yShape <= LOMSE_PAPER_LOWER_LIMIT / 2.0f || yShape >= LOMSE_PAPER_UPPER_LIMIT / 2.0f)
+            continue;       //(nothing there)
+        y = (fBelow ? max(y, yShape + space) : min(y, yShape - space));
+    }
+    return y;
+}
+
+//---------------------------------------------------------------------------------------
 void SlurEngraver::compute_start_end_points(int type)
 {
     //determine initial start/end points for the slur. They could be later moved
@@ -171,6 +199,16 @@ void SlurEngraver::compute_start_end_points(int type)
             //slur starts at system start. It is the last shape when more than one
             compute_start_of_staff_point();
             compute_end_point();
+            //ConPianist: the free start at the height of the end, beyond the notes
+            //between them (see conpianist_slur_free_end_y)
+            if (m_idxStaffStart == m_idxStaffEnd && m_pEndNoteShape)
+            {
+                y0 = conpianist_slur_free_end_y(m_pVProfile, x0,
+                        m_pEndNoteShape->get_left() - tenths_to_logical(1.0f),
+                        m_idxStaffEnd, m_fSlurBelow, y3,
+                        tenths_to_logical(LOMSE_TIE_VERTICAL_SPACE),
+                        tenths_to_logical(5.0f));
+            }
             break;
 
         case k_system_end:
@@ -178,6 +216,16 @@ void SlurEngraver::compute_start_end_points(int type)
             //finish in current system
             compute_start_point();
             compute_end_of_staff_point();
+            //ConPianist: the free end at the height of the start, beyond the notes
+            //between them (see conpianist_slur_free_end_y)
+            if (m_idxStaffStart == m_idxStaffEnd && m_pStartNoteShape)
+            {
+                y3 = conpianist_slur_free_end_y(m_pVProfile,
+                        m_pStartNoteShape->get_right() + tenths_to_logical(1.0f), x3,
+                        m_idxStaffStart, m_fSlurBelow, y0,
+                        tenths_to_logical(LOMSE_TIE_VERTICAL_SPACE),
+                        tenths_to_logical(5.0f));
+            }
             break;
 
         case k_system_full:
@@ -449,8 +497,10 @@ void SlurEngraver::compute_end_of_staff_point()
     //index in the instrument; m_idxStaffStart is an index in the system)
     int iStaff = m_pSlur->get_end_note()->get_staff();
 
+    //ConPianist: 2 spaces below the bottom line, as above the top line (the value 60
+    //was meant from the top line of the staff: 4 spaces lower)
     if (m_fSlurBelow)
-        y3 = m_pInstrEngrv->get_bottom_line_of_staff(iStaff) + tenths_to_logical(60.0f);
+        y3 = m_pInstrEngrv->get_bottom_line_of_staff(iStaff) + tenths_to_logical(20.0f);
     else
         y3 = m_pInstrEngrv->get_top_line_of_staff(iStaff) - tenths_to_logical(20.0f);
 
@@ -474,6 +524,79 @@ GmoShapeNote* SlurEngraver::get_relevant_note_for_chords(GmoShapeNote* pNoteShap
 }
 
 //---------------------------------------------------------------------------------------
+//ConPianist: the reference points (the notes, stems and beams under a slur above, over a
+//slur below) are checked on the Bezier curve itself, and the control points are moved
+//until the curve passes beyond all of them. Lomse checked an approximate circle, and for
+//a big distance it made an asymmetrical slur without checking it again: a slur from a
+//beamed group to a much lower note (Valse op.64-2, m.32) went through the beam and the
+//stems. The start and end points stay at their notes; a point near an end moves the
+//control point of that end more.
+static void conpianist_lift_slur(LUnits x0, LUnits y0, LUnits x1, LUnits& y1, LUnits x2,
+                                 LUnits& y2, LUnits x3, LUnits y3,
+                                 const vector<UPoint>& points, bool fBelow, LUnits maxShift)
+{
+    if (points.size() < 3)
+        return;
+
+    const int numSteps = 100;
+    LUnits total1 = 0.0f;
+    LUnits total2 = 0.0f;
+    for (int iter = 0; iter < 8; ++iter)
+    {
+        //the Bezier curve, sampled
+        LUnits xs[numSteps + 1];
+        LUnits ys[numSteps + 1];
+        for (int i = 0; i <= numSteps; ++i)
+        {
+            float t = float(i) / float(numSteps);
+            float u = 1.0f - t;
+            xs[i] = u*u*u*x0 + 3.0f*u*u*t*x1 + 3.0f*u*t*t*x2 + t*t*t*x3;
+            ys[i] = u*u*u*y0 + 3.0f*u*u*t*y1 + 3.0f*u*t*t*y2 + t*t*t*y3;
+        }
+
+        //the shift needed for each control point
+        LUnits need1 = 0.0f;
+        LUnits need2 = 0.0f;
+        for (size_t k = 1; k + 1 < points.size(); ++k)
+        {
+            const UPoint& p = points[k];
+            int i = 1;
+            while (i < numSteps && xs[i] < p.x)
+                ++i;
+            if (xs[i] < p.x || xs[i - 1] > p.x)
+                continue;       //(not under the curve)
+            float f = (xs[i] > xs[i - 1] ? (p.x - xs[i - 1]) / (xs[i] - xs[i - 1]) : 0.0f);
+            LUnits y = ys[i - 1] + f * (ys[i] - ys[i - 1]);
+            LUnits deficit = (fBelow ? p.y - y : y - p.y);
+            if (deficit <= 0.0f)
+                continue;
+
+            float t = (float(i - 1) + f) / float(numSteps);
+            float w1 = 3.0f * (1.0f - t) * (1.0f - t) * t;
+            float w2 = 3.0f * (1.0f - t) * t * t;
+            //both control points move; the one of the nearer end takes the rest
+            if (t < 0.5f)
+                need1 = max(need1, (deficit - w2 * need2) / max(w1, 0.05f));
+            else
+                need2 = max(need2, (deficit - w1 * need1) / max(w2, 0.05f));
+            need1 = max(need1, 0.0f);
+            need2 = max(need2, 0.0f);
+        }
+        if (need1 <= 0.0f && need2 <= 0.0f)
+            break;
+
+        need1 = min(need1, maxShift - total1);
+        need2 = min(need2, maxShift - total2);
+        if (need1 <= 0.0f && need2 <= 0.0f)
+            break;
+        total1 += need1;
+        total2 += need2;
+        y1 += (fBelow ? need1 : -need1);
+        y2 += (fBelow ? need2 : -need2);
+    }
+}
+
+//---------------------------------------------------------------------------------------
 void SlurEngraver::compute_control_points(int type)
 {
 //    dbgLogger << "Slur " << (m_fSlurBelow ? "below" : "above")
@@ -483,6 +606,37 @@ void SlurEngraver::compute_control_points(int type)
         compute_two_points_slur(type);      //one point in case of system start/end
     else
         compute_many_points_slur(type);
+
+    //ConPianist: check the curve itself against the shapes between its ends, and lift
+    //it where it is still too low (see conpianist_lift_slur)
+    if (!m_fSlurForGraces && m_pVProfile && m_idxStaffStart == m_idxStaffEnd)
+    {
+        //the shapes between the ends, without the start and end notes themselves
+        LUnits xs = (type == k_system_end || type == k_single_shape) && m_pStartNoteShape
+                    ? m_pStartNoteShape->get_right() : x0;
+        LUnits xe = (type == k_system_start || type == k_single_shape) && m_pEndNoteShape
+                    ? m_pEndNoteShape->get_left() : x3;
+        int idxStaff = (m_fSlurBelow ? max(m_idxStaffEnd, m_idxStaffStart)
+                                     : min(m_idxStaffEnd, m_idxStaffStart));
+        //the profile, measured in narrow slices (a shape covers only its own width)
+        LUnits space = tenths_to_logical(LOMSE_TIE_VERTICAL_SPACE);
+        LUnits step = tenths_to_logical(5.0f);
+        vector<UPoint> points;
+        points.push_back(UPoint(x0, y0));
+        for (LUnits x = xs + tenths_to_logical(1.0f); x + step <= xe; x += step)
+        {
+            pair<LUnits, GmoShape*> limit = (m_fSlurBelow
+                ? m_pVProfile->get_max_for(x, x + step, idxStaff)
+                : m_pVProfile->get_min_for(x, x + step, idxStaff));
+            LUnits y = limit.first;
+            if (y <= LOMSE_PAPER_LOWER_LIMIT / 2.0f || y >= LOMSE_PAPER_UPPER_LIMIT / 2.0f)
+                continue;       //(nothing there)
+            points.push_back(UPoint(x + step / 2.0f, y + (m_fSlurBelow ? space : -space)));
+        }
+        points.push_back(UPoint(x3, y3));
+        conpianist_lift_slur(x0, y0, x1, y1, x2, y2, x3, y3, points, m_fSlurBelow,
+                             tenths_to_logical(80.0f));
+    }
 
     //slur computed. Transfer final points
     m_points[ImoBezierInfo::k_start].x = x0;

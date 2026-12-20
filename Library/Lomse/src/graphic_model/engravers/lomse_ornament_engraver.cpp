@@ -15,6 +15,7 @@
 #include "lomse_shapes.h"
 #include "lomse_glyphs.h"
 #include "lomse_shape_note.h"
+#include "lomse_vertical_profile.h"
 
 
 namespace lomse
@@ -94,12 +95,34 @@ UPoint OrnamentEngraver::compute_location(UPoint pos)
 
     else
     {
+        //ConPianist: the beam over (under) the note. The beam is drawn at the end of the
+        //stems, outside the shape of the note, and the ornament was drawn on it. The
+        //shapes engraved before the ornament (the beams among them) are in the vertical
+        //profile of the staff: the ornament goes beyond them, above (below) the note.
+        LUnits yTop = m_pParentShape->get_top();
+        LUnits yBottom = m_pParentShape->get_bottom();
+        if (m_pVProfile)
+        {
+            LUnits xLeft = m_pParentShape->get_left();
+            LUnits xRight = m_pParentShape->get_right();
+            std::vector<UPoint> points = (m_fAbove
+                ? m_pVProfile->get_min_profile_points(xLeft, xRight, m_idxStaff)
+                : m_pVProfile->get_max_profile_points(xLeft, xRight, m_idxStaff));
+            for (const UPoint& point : points)
+            {
+                if (m_fAbove)
+                    yTop = std::min(yTop, point.y);
+                else
+                    yBottom = std::max(yBottom, point.y);
+            }
+        }
+
         if (m_fAbove)
-            pos.y = min(pos.y, m_pParentShape->get_top()) - tenths_to_logical(5.0f);
+            pos.y = min(pos.y, yTop) - tenths_to_logical(5.0f);
         else
         {
             pos.y += tenths_to_logical(40.0f);
-            pos.y = max(pos.y, m_pParentShape->get_bottom()) + tenths_to_logical(5.0f);
+            pos.y = max(pos.y, yBottom) + tenths_to_logical(5.0f);
         }
     }
 
