@@ -3441,6 +3441,15 @@ void LomseScoreComponent::ShowScore(const File& file, const String& content)
 	UpdateScoreEnd();
 	m_shownScore = m_presenter != nullptr ? file : File();
 
+	// the row being played is shown, as in the PDF score (e.g. after switching from the PDF
+	// score to this one): PrepareImage only moves the position line, and while the song
+	// is stopped nothing scrolled to it. (Here, after the lead measures and the end of the
+	// score are known, see PlayedPlace.)
+	if (m_presenter != nullptr && m_image != nullptr)
+	{
+		UpdateTempoLine(true);
+	}
+
 	loadButton->setVisible(m_presenter == nullptr);
 	repaint();
 
