@@ -2291,6 +2291,12 @@ void LomseScoreComponent::ReadLeadMeasure(const File& file)
 // is played up to there, also if the file goes on after it.
 void LomseScoreComponent::UpdateScoreEnd()
 {
+	// a PDF score shown gives the end itself (see PdfScoreComponent::Open); without this the
+	// change of the song length it causes came back here and took the end away again
+	if (pdfView->isVisible())
+	{
+		return;
+	}
 	ImoScore* score = GetScore();
 	ImMeasuresTable* table = score != nullptr && score->get_num_instruments() > 0 ?
 		score->get_instrument(0)->get_measures_table() : nullptr;

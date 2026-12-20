@@ -96,8 +96,13 @@ def beat_xs(points, times, t_end, x0, x1, number, report):
             after = [p for p in points if p[0] > t0]
             if before and after:
                 (ta, xa), (tb, xb) = before[-1], after[0]
+            elif after:
+                (ta, xa), (tb, xb) = after[0], after[1]
             else:
-                (ta, xa), (tb, xb) = (after[0], after[1]) if after else (before[-2], before[-1])
+                # after the last note (a held note at the end of the piece): between it and the
+                # barline, in proportion to the time - not beyond the barline, as the step between
+                # the last two notes would put it (Invention 7, 10, 11, 12: the last measure)
+                (ta, xa), (tb, xb) = before[-1], (t_end, x1 - 4)
             x = xa + (xb - xa) * (t0 - ta) / (tb - ta)
         elif len(points) == 1 and t0 > points[0][0]:
             # one note (a held chord): the other beats evenly up to the barline
@@ -112,6 +117,10 @@ def beat_xs(points, times, t_end, x0, x1, number, report):
     for b in range(len(xs)):                              # inside the measure and in order
         xs[b] = max(xs[b], lo)
         lo = xs[b] + 4
+    hi = x1 - 6                                           # (and none on or beyond the barline)
+    for b in range(len(xs) - 1, -1, -1):
+        xs[b] = min(xs[b], hi)
+        hi = xs[b] - 4
     return xs
 
 
