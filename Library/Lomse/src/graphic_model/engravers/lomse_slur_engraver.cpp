@@ -607,6 +607,14 @@ void SlurEngraver::compute_control_points(int type)
     else
         compute_many_points_slur(type);
 
+    //ConPianist: the asymmetrical slur can put a control point far beyond the ends of
+    //the slur (its tangent is divided by the sine of an angle near zero): the curve then
+    //ran across the page, over the system above (Valse op.64-2, m.93-98). Then the
+    //default slur is taken; the check below lifts it where it is too low.
+    LUnits xTolerance = tenths_to_logical(10.0f);
+    if (x1 < x0 - xTolerance || x1 > x3 || x2 < x0 || x2 > x3 + xTolerance)
+        compute_default_slur();
+
     //ConPianist: check the curve itself against the shapes between its ends, and lift
     //it where it is still too low (see conpianist_lift_slur)
     if (!m_fSlurForGraces && m_pVProfile && m_idxStaffStart == m_idxStaffEnd)
