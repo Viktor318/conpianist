@@ -1044,6 +1044,58 @@ void SystemLayouter::setup_aux_shapes_aligner(EAuxShapesAlignmentScope scope, Te
 }
 
 //---------------------------------------------------------------------------------------
+//ConPianist: the text of a direction (e.g. "descresc.", "INTRO") is placed at the start
+//of its time column, and its default-x or relative-x can move it more to the left. So,
+//at the start of a measure, the text was drawn over the barline, and a long text could
+//run over the next barline. Now the text is moved inside its measure: it starts at least
+//half a space after the barline at the start of the measure and, if there is room for
+//it, it ends at least half a space before the barline at the end of the measure. A text
+//longer than its measure starts after the start barline. In the first measure of a
+//system there is no start barline: the text is not moved to the left of the first note
+//(not over the clef, key and time signatures), but a text already there (e.g. the tempo
+//text above the clef) stays where it is.
+static void conpianist_keep_text_inside_measure(GmoShape* pShape, int iCol,
+                                                int iFirstCol, int iLastCol,
+                                                ScoreLayouter* pScoreLyt,
+                                                LUnits xFirstNote, LUnits xStavesRight,
+                                                LUnits space)
+{
+    //the column that starts the measure (a column can be a part of a measure)
+    LUnits xLeft = min(pShape->get_left(), xFirstNote);
+    for (int i = iCol; i > iFirstCol; --i)
+    {
+        GmoShapeBarline* pBarline = pScoreLyt->get_start_barline_shape_for_column(i);
+        if (pBarline)
+        {
+            xLeft = pBarline->get_right() + space;
+            break;
+        }
+    }
+
+    //the column that starts the next measure. It can be the first column of the next
+    //system: its start barline is the last barline of this system.
+    LUnits xRight = xStavesRight;
+    int numCols = pScoreLyt->get_num_columns();
+    for (int i = iCol + 1; i <= iLastCol && i < numCols; ++i)
+    {
+        GmoShapeBarline* pBarline = pScoreLyt->get_start_barline_shape_for_column(i);
+        if (pBarline)
+        {
+            xRight = pBarline->get_left() - space;
+            break;
+        }
+    }
+
+    LUnits shift = 0.0f;
+    if (pShape->get_right() > xRight)
+        shift = xRight - pShape->get_right();
+    if (pShape->get_left() + shift < xLeft)
+        shift = xLeft - pShape->get_left();
+    if (shift != 0.0f)
+        pShape->shift_origin(USize(shift, 0.0f));
+}
+
+//---------------------------------------------------------------------------------------
 void SystemLayouter::engrave_attached_object(ImoObj* pAR, const AuxObjContext& aoc,
                                              int iSystem)
 {
@@ -1186,6 +1238,18 @@ void SystemLayouter::engrave_attached_object(ImoObj* pAR, const AuxObjContext& a
         {
             GmoShape* pAuxShape =
                 m_pShapesCreator->create_auxobj_shape(pAO, aoc, m_systemLayoutScope);
+
+            //ConPianist: the text of a direction stays inside its measure
+            if (pAuxShape && pAO->is_score_text() && pSO->is_direction())
+            {
+                TimeGridTable* pGrid = m_pBoxSystem->get_time_grid_table();
+                LUnits xFirstNote = (pGrid && pGrid->get_size() > 0
+                    ? pGrid->get_x_for_note_rest_at_time(pGrid->start_time())
+                    : ctx.xStaffLeft);
+                conpianist_keep_text_inside_measure(pAuxShape, iCol, m_iFirstCol,
+                    m_iLastCol, m_pScoreLyt, xFirstNote, ctx.xStaffRight,
+                    m_pScoreMeter->tenths_to_logical(5.0f, iInstr, iStaff));
+            }
 
             add_aux_shape_to_model(pAuxShape, GmoShape::k_layer_aux_objs,
                                    iCol, iInstr, iStaff, idxStaff);
