@@ -271,6 +271,19 @@ void SlurEngraver::compute_start_point()
     //it is necessary to use the top or the bottom note, not the base note
     GmoShapeNote* pNoteShape = get_relevant_note_for_chords(m_pStartNoteShape);
 
+    //ConPianist fork: a down stem stands at the left side of the start notehead, so a
+    //slur below it, going to the right, does not cross the stem. Attach the slur to the
+    //notehead, as in printed scores. Beamed notes, and noteheads placed at the left
+    //side of the stem (seconds in chords), keep the attachment at the stem end.
+    if (m_fStartOverStem && m_fSlurBelow && !m_pStartNote->is_beamed())
+    {
+        LUnits xHead = (pNoteShape->get_notehead_left()
+                        + pNoteShape->get_notehead_right()) / 2.0f;
+        LUnits xStem = pNoteShape->get_stem_left();
+        if (xStem > 0.0f && xHead > xStem)
+            m_fStartOverStem = false;
+    }
+
     //x pos: centered on the stem or on the nothead
     if (m_fStartOverStem)
     {
@@ -324,6 +337,19 @@ void SlurEngraver::compute_end_point()
     //for chords, the received end note is the base note, but computations
     //it is necessary to use the top or the bottom note, not the base note
     GmoShapeNote* pNoteShape = get_relevant_note_for_chords(m_pEndNoteShape);
+
+    //ConPianist fork: an up stem stands at the right side of the end notehead, so a
+    //slur above it, coming from the left, does not cross the stem. Attach the slur to
+    //the notehead, as in printed scores. Beamed notes, and noteheads placed at the
+    //right side of the stem (seconds in chords), keep the attachment at the stem end.
+    if (m_fEndOverStem && !m_fSlurBelow && !m_pEndNote->is_beamed())
+    {
+        LUnits xHead = (pNoteShape->get_notehead_left()
+                        + pNoteShape->get_notehead_right()) / 2.0f;
+        LUnits xStem = pNoteShape->get_stem_right();
+        if (xStem > 0.0f && xHead < xStem)
+            m_fEndOverStem = false;
+    }
 
     //x pos: centered on the stem or on the nothead
     if (m_fEndOverStem)
