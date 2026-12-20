@@ -678,6 +678,17 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                     ev.beams = 2 if f.name.endswith('2') else 1; f.used = True      # (a double flag: a sixteenth)
         ev.y = tip
         events.append(ev)
+    # (Sibelius: a note on ledger lines between the staves, nearer to the other staff, belongs to the staff of
+    #  the notes beamed with it - Invention 13, m19: the high F of the left hand under the beam of the right hand)
+    if getattr(sy, 'opus', False):
+        for ev in events:
+            if not ev.heads or not ev.beam_ids or not all(S[0].bottom < h.g.cy < S[1].top for h in ev.heads):
+                continue
+            mates = [o for o in events if o is not ev and set(o.beam_ids) & set(ev.beam_ids)]
+            if mates and all(o.staff != ev.staff for o in mates):
+                ev.staff = mates[0].staff
+                for h in ev.heads:
+                    h.staff, h.pos = ev.staff, S[ev.staff].pos(h.g.cy)
     # --- grace notes: small heads with a short stem (with or without a slash)
     gst = [s_ for s_ in strokes if s_.ops == 'l' and s_.w < 0.05 and not s_.used and s_.width < 0.75 and 0.9 * sp < s_.h < 4 * sp]
     gby = {}
@@ -803,7 +814,14 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                    S[sy.staff_of(g.cy)].dist(g.cy) == 0 and sy.staff_of(g.cy) == 0], key=lambda g: g.cy)
     if len(tdig) >= 2:
         m = measure_at(tdig[0].cx)
-        m.time = (DIGITS[tdig[0].name], DIGITS[tdig[1].name], None)
+        # (a number of two digits side by side, as the 12 of 12/8: the digits of one row make one number)
+        top = sorted([g for g in tdig if abs(g.cy - tdig[0].cy) < 0.5 * sp and abs(g.cx - tdig[0].cx) < 2 * sp],
+                     key=lambda g: g.cx)
+        low = sorted([g for g in tdig if g not in top and abs(g.cx - top[0].cx) < 3 * sp], key=lambda g: g.cy)
+        low = sorted([g for g in low if abs(g.cy - low[0].cy) < 0.5 * sp], key=lambda g: g.cx) if low else []
+        if low:
+            num = lambda gs: int(''.join(str(DIGITS[g.name]) for g in gs))
+            m.time = (num(top), num(low), None)
     for g in glyphs:
         if g.name in DIGITS and 1.7 * sp < g.h < 2.4 * sp and S[sy.staff_of(g.cy)].dist(g.cy) == 0:
             g.used = True
@@ -843,8 +861,9 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         ay = g.cy if g.name not in ('flat', 'dflat') else g.y1 - 0.5 * sp
         if getattr(g, 'oy', None) is not None:
             ay = g.oy                       # (a character of a music font: its base line is the line of its note)
-        cand = [h for h in heads if h.staff == st and -0.3 * sp < h.g.x0 - g.x1 < 3.2 * sp and abs(h.g.cy - ay) < 0.3 * sp
-                and h.accidental is None]
+        # (a head between the staves may belong to the farther staff: its accidental stands next to it all the same)
+        cand = [h for h in heads if (h.staff == st or S[0].bottom < h.g.cy < S[1].top) and
+                -0.3 * sp < h.g.x0 - g.x1 < 3.2 * sp and abs(h.g.cy - ay) < 0.3 * sp and h.accidental is None]
         if cand:
             min(cand, key=lambda h: h.g.x0).accidental = g.name; g.used = True
     for g in accs:
@@ -1229,10 +1248,29 @@ def _cadenza(m, length):
                 e.tuplet_stop = k % group == group - 1
 
 
+def _cross_staff(m, length):
+    """(Sibelius) A beam running from one staff into the other (Invention 12, m16-17: a run of sixteenths going
+    up from the lower staff into the upper one): the notes of the other staff under the beam belong to the voice
+    of the staff they fill up to the measure. Their heads stay in their own staff (written with its staff
+    number, as in the PDF); only the voice changes."""
+    def tot(st):
+        return sum(e.dur for e in m.events if e.staff == st and not e.grace)
+    for a, b in ((0, 1), (1, 0)):
+        short = length - tot(a)
+        if short <= 0:
+            continue
+        ids_a = {i for e in m.events if e.staff == a and not e.grace for i in e.beam_ids}
+        moved = [e for e in m.events if e.staff == b and not e.grace and e.heads and set(e.beam_ids) & ids_a]
+        if moved and sum(e.dur for e in moved) == short and tot(b) - short == length:
+            for e in moved:
+                e.staff = a
+
+
 def solve_measure(m, length, sp, is_first):
     """Splitting into voices and onsets. length: the measure length in quarters."""
     if getattr(m, 'opus', False):
         _cadenza(m, length)
+        _cross_staff(m, length)
     voices = []     # (staff, [events])
     for st in (0, 1):
         evs = sorted([e for e in m.events if e.staff == st and not e.grace], key=lambda e: e.x)
