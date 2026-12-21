@@ -1104,6 +1104,8 @@ void SystemLayouter::engrave_attached_object(ImoObj* pAR, const AuxObjContext& a
     int iStaff = aoc.iStaff;
     int iCol = aoc.iCol;
     int idxStaff = aoc.idxStaff;
+    if (pSO && aoc.pStaffObjShape)
+        m_shapeOfStaffObj[pSO] = aoc.pStaffObjShape;     //ConPianist (see m_shapeOfStaffObj)
 
     //create engraving context
     InstrumentEngraver* pInstrEngrv = m_pPartsEngraver->get_engraver_for(iInstr);
@@ -1439,6 +1441,7 @@ void SystemLayouter::add_lyrics_shapes_to_model(const string& tag, int layer, bo
     ctx.xStaffRight = pInstrEngrv->get_staves_right();
     ctx.xStaffLeft = pInstrEngrv->get_staves_left();
     ctx.yStaffTop = pInstrEngrv->get_top_line_of_staff(iStaff);
+    ctx.pShapeOfStaffObj = &m_shapeOfStaffObj;
 
     int numShapes = pEngrv->create_shapes(ctx);
 

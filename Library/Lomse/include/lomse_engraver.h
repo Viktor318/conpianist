@@ -13,6 +13,8 @@
 #include "lomse_injectors.h"
 #include "lomse_basic.h"
 
+#include <map>
+
 namespace lomse
 {
 
@@ -232,6 +234,9 @@ struct RelObjEngravingContext
     LUnits yStaffTop = 0.0f;
     LUnits prologWidth = 0.0f;
     Color color = Color(0,0,0);
+    //ConPianist: the shapes of the notes of the system with attached objects (see
+    //SystemLayouter::m_shapeOfStaffObj), for the end of a melisma line
+    const std::map<ImoStaffObj*, GmoShape*>* pShapeOfStaffObj = nullptr;
 
     RelObjEngravingContext() {}
 };

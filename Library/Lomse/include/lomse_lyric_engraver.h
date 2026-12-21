@@ -46,6 +46,9 @@ protected:
     LUnits m_uStaffTop;             //top line of current staff
     LUnits m_uStaffLeft;
     LUnits m_uStaffRight;
+    const std::map<ImoStaffObj*, GmoShape*>* m_pShapeOfStaffObj = nullptr;   //ConPianist
+
+    GmoShape* melisma_end_shape(GmoShapeNote* pNoteShape);
 
     LUnits m_fontAscender;
     LUnits m_fontDescender;

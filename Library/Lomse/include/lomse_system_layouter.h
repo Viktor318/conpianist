@@ -19,6 +19,7 @@
 #include "lomse_aux_shapes_aligner.h"
 
 #include <list>
+#include <map>
 #include <memory>
 #include <tuple>
 
@@ -107,6 +108,9 @@ protected:
 
     //variables used in SystemLayoutScope but owned by this SystemLayouter
     std::unique_ptr<VerticalProfile> m_pVProfile;
+    //ConPianist: the shapes of the staffobjs with attached objects engraved in this system
+    //(a lyric's melisma line ends at the note where its slur ends)
+    std::map<ImoStaffObj*, GmoShape*> m_shapeOfStaffObj;
     std::unique_ptr<AuxShapesAlignersSystem> m_curAuxShapesAligner;
 
 

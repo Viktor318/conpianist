@@ -101,6 +101,7 @@ int LyricEngraver::create_shapes(const RelObjEngravingContext& ctx)
     m_uStaffRight = ctx.xStaffRight;
     m_uStaffTop = ctx.yStaffTop;
     m_pVProfile = ctx.pVProfile;
+    m_pShapeOfStaffObj = ctx.pShapeOfStaffObj;
 
     //ConPianist fork: a lyrics line that goes on in the next system may have no syllable
     //in this system. There is nothing to engrave then (and front() on the empty list
@@ -264,7 +265,14 @@ void LyricEngraver::create_shape(int iNote, GmoShapeNote* pNoteShape, ImoLyric* 
     {
         LUnits xStart = xCur + tenths_to_logical(3.0f);;
         LUnits xEnd;
-        if (pNextNoteShape)
+        //ConPianist: the line goes to the last note of the melisma (the note where the slur
+        //starting at this note ends), not up to the next syllable: the notes between them
+        //may not be sung (Pop07, m17: the syllable "on" on two half notes, the next one in
+        //the next measure)
+        GmoShape* pEndShape = melisma_end_shape(pNoteShape);
+        if (pEndShape && pEndShape->get_right() > xStart)
+            xEnd = pEndShape->get_right();
+        else if (pNextNoteShape)
         {
             xEnd = pNextNoteShape->get_left();
             if (xEnd < xStart)
@@ -295,6 +303,41 @@ void LyricEngraver::create_shape(int iNote, GmoShapeNote* pNoteShape, ImoLyric* 
     m_pShape = m_pLyricsShape;
     ShapeBoxInfo* pInfo = m_shapesInfo[iNote];
     pInfo->pShape = m_pLyricsShape;
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: the shape of the last note of the melisma of a lyric: the note where the slur
+//starting at the note of the lyric ends, and then the notes tied to it (the syllable is
+//held through them), as far as they are engraved in this system
+static ImoStaffObj* conpianist_related_end(ImoStaffObj* pSO, bool fSlur)
+{
+    if (!pSO || !pSO->has_relations())
+        return nullptr;
+    for (int i=0; i < pSO->get_num_relations(); ++i)
+    {
+        ImoRelObj* pRO = pSO->get_relation(i);
+        if (pRO && (fSlur ? pRO->is_slur() : pRO->is_tie()) && pRO->get_start_object() == pSO)
+            return pRO->get_end_object();
+    }
+    return nullptr;
+}
+
+GmoShape* LyricEngraver::melisma_end_shape(GmoShapeNote* pNoteShape)
+{
+    if (!m_pShapeOfStaffObj || !pNoteShape)
+        return nullptr;
+    ImoStaffObj* pSO = dynamic_cast<ImoStaffObj*>(pNoteShape->get_creator_imo());
+    ImoStaffObj* pEnd = conpianist_related_end(pSO, true);
+    GmoShape* pShape = nullptr;
+    for (int n=0; pEnd && n < 32; ++n)
+    {
+        auto it = m_pShapeOfStaffObj->find(pEnd);
+        if (it == m_pShapeOfStaffObj->end())
+            break;
+        pShape = it->second;
+        pEnd = conpianist_related_end(pEnd, false);
+    }
+    return pShape;
 }
 
 //---------------------------------------------------------------------------------------

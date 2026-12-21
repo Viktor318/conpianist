@@ -1049,7 +1049,9 @@ def build(path, out_path):
 
     # A melisma: the right-hand notes with no syllable after the note of a syllable (up to the next
     # syllable, a rest of a beat or more, or the end of the line of the text) are sung on that
-    # syllable; a slur above the notes joins them, from the note of the syllable to the last one. The words stay where
+    # syllable; a slur joins them, from the note of the syllable to the last one, on the side of the noteheads
+    # (opposite to the stems: Lomse chooses it), and the syllable gets an extender line up to the last
+    # one (as in vocal scores). The words stay where
     # the file has them. More than MELISMA_MAX such notes are taken for a passage of the piano, not
     # for singing: no slur there.
     slur_start, slur_stop = set(), set()
@@ -1266,12 +1268,15 @@ def build(path, out_path):
                             lyr_xml = ''
                             if st == 1 and j == 0 and first and not tin and t in lyric_at:
                                 text, syl = lyric_at.pop(t)
-                                lyr_xml = '<lyric number="1"><syllabic>%s</syllabic><text>%s</text></lyric>' % (syl, escape(text))
+                                # (a melisma on the end of a word: the extender line after the syllable; within
+                                #  a word the hyphen goes on to the next syllable)
+                                ext = '<extend/>' if t in slur_start and syl in ('single', 'end') else ''
+                                lyr_xml = '<lyric number="1"><syllabic>%s</syllabic><text>%s</text>%s</lyric>' % (syl, escape(text), ext)
                                 stats['lyrics'] += 1
                             nots = tied + (tup if j == 0 else '')
                             if st == 1 and j == 0 and first and not tin and (t in slur_start or t in slur_stop):
-                                # (always above the notes, whichever way the stems go)
-                                nots += ('<slur type="start" number="1" placement="above" orientation="over"/>'
+                                # (on the side of the noteheads: no placement given, Lomse puts it opposite to the stems)
+                                nots += ('<slur type="start" number="1"/>'
                                          if t in slur_start else '<slur type="stop" number="1"/>')
                                 stats['melismas'] = stats.get('melismas', 0) + (t in slur_start)
                             if j == 0 and last and not tout and t + v == e and (st, e) in fermata_ends:
