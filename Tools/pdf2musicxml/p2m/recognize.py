@@ -989,13 +989,18 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                 val = True
                 if g.name == 'fermata':
                     val = 'upright'
-                    try:
-                        cs = _contours(g.src) if g.src is not None else []
-                        boxes = [b for b in (_bbox([c]) for c in cs) if g.x0 - .5 <= b[0] and b[2] <= g.x1 + .5 and g.y0 - .5 <= b[1] and b[3] <= g.y1 + .5]
-                        dot = min(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if len(boxes) > 1 else None
-                        if dot is not None and (dot[1] + dot[3]) / 2 < g.cy: val = 'inverted'
-                    except Exception:
-                        pass
+                    ch = getattr(g, 'char', None)
+                    if ch is not None:
+                        # (a character of a music font tells the direction: U above the note, u below it)
+                        if ch in ('u', '\uf075'): val = 'inverted'
+                    else:
+                        try:
+                            cs = _contours(g.src) if g.src is not None else []
+                            boxes = [b for b in (_bbox([c]) for c in cs) if g.x0 - .5 <= b[0] and b[2] <= g.x1 + .5 and g.y0 - .5 <= b[1] and b[3] <= g.y1 + .5]
+                            dot = min(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if len(boxes) > 1 else None
+                            if dot is not None and (dot[1] + dot[3]) / 2 < g.cy: val = 'inverted'
+                        except Exception:
+                            pass
                     # a fermata stands outside its chord: an upright one above every head, an inverted one below
                     # them (the fermata between the staves belongs to the lower staff, though the stem end of the
                     # chord above it may be nearer)

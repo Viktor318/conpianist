@@ -257,6 +257,8 @@ def write(score, path):
                 td = min((p[1] for p in xt), key=lambda on: abs(on - td))
                 return int(round((td - now) * div))
             for st, vn, evs in m.voices:
+                _cross_staff_stems(evs)
+            for st, vn, evs in m.voices:
                 t = F(0)
                 pend = [d for d in dirs if d[2] in ('dynamics', 'words', 'wedge', 'pedal', 'coda', 'segno')] if first_voice else []
                 for e in evs:
@@ -410,6 +412,24 @@ def _direction(d, offset=0, upper_empty=False, wedges_between=False):
                 f'</direction-type><staff>{staff}</staff></direction>')
     return (f'   <direction placement="below"><direction-type><words font-style="italic">{escape(d[3])}</words>'
             f'</direction-type><staff>1</staff></direction>')
+
+
+def _cross_staff_stems(evs):
+    """A beam over notes of both staves with every stem in one direction (Classic21 m33: the stems of the left
+    hand reaching up to the beam over the right hand) is not drawn by Lomse: such a beam is written between the
+    staves, with the stems of the upper staff down and of the lower staff up."""
+    grp = []
+    for e in evs:
+        tag = e.beam_tags.get(1) if e.heads and not e.grace else None
+        if tag in ('begin', 'continue', 'end') and (grp or tag == 'begin'):
+            grp.append(e)
+            if tag != 'end':
+                continue
+            if len({h.staff for g in grp for h in g.heads}) > 1 and len({g.stem for g in grp}) == 1 and \
+                    all(len({h.staff for h in g.heads}) == 1 for g in grp):
+                for g in grp:
+                    g.stem = 'down' if g.heads[0].staff == 0 else 'up'
+        grp = []
 
 
 def _tup(e):
