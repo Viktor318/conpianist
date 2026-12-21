@@ -685,7 +685,11 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             if not ev.heads or not ev.beam_ids or not all(S[0].bottom < h.g.cy < S[1].top for h in ev.heads):
                 continue
             mates = [o for o in events if o is not ev and set(o.beam_ids) & set(ev.beam_ids)]
-            if mates and all(o.staff != ev.staff for o in mates):
+            # (not a note just under or over its own staff, far from the other one - Classic28 Impromptu op.90-2
+            #  m81: the C4 of the right hand at the end of a run beamed from the left hand; in the other staff it
+            #  would stand on more than three ledger lines)
+            if mates and all(o.staff != ev.staff for o in mates) and \
+                    all(-7 <= S[mates[0].staff].pos(h.g.cy) <= 15 for h in ev.heads):
                 ev.staff = mates[0].staff
                 for h in ev.heads:
                     h.staff, h.pos = ev.staff, S[ev.staff].pos(h.g.cy)
@@ -761,6 +765,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             st = sy.staff_of(g.cy)
             ev = Event(g.x0, st, rest={'rest_q': 'quarter', 'rest_8': 'eighth', 'rest_16': '16th', 'rest_32': '32nd',
                                        'rest_half': 'half', 'rest_whole': 'whole'}[g.name], y=g.cy)
+            ev.ybox = (g.y0, g.y1)
             for d in glyphs:
                 if d.name == 'dot' and not d.used and 0 < d.cx - g.x1 < 1.2 * sp and abs(d.cy - g.cy) < 1.2 * sp:
                     # (not the staccato dot above or below the next note)
@@ -775,6 +780,20 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             line_above = min(S[st].ys, key=lambda y: abs(y - s.y0))
             kind = 'whole' if abs(line_above - s.y0) < 0.15 * sp else 'half'
             events.append(Event(s.x0, st, rest=kind, y=s.cy)); s.used = True
+    # (Sibelius) a rest between the staves belongs to the staff of the note right after it (Classic21 Prelude m1
+    # and m18: the sixteenth rest of the middle voice of the left hand, above the lower staff, and the dotted
+    # eighth after it; the notes of the other hand begin later)
+    if getattr(sy, 'opus', False) and len(S) > 1:
+        for ev in events:
+            # (the whole rest between the staves: not a rest reaching into the lower staff - Valse op.64-2 m13: the
+            #  quarter rest at the top of the lower staff, over the dotted half note of the left hand)
+            y0, y1 = getattr(ev, 'ybox', (ev.y, ev.y))
+            if not ev.rest or not (S[0].bottom < y0 and y1 < S[1].top):
+                continue
+            near = [(round((o.x - ev.x) / (0.5 * sp)), abs(h.g.cy - ev.y), h.staff) for o in events
+                    if o.heads and not o.grace and 0.3 * sp < o.x - ev.x < 4 * sp for h in o.heads]
+            if near:
+                ev.staff = min(near)[2]
     # --- durations
     base = {'whole': F(4), 'half': F(2), 'quarter': F(1), 'eighth': F(1, 2), '16th': F(1, 4), '32nd': F(1, 8)}
     for ev in events:
@@ -837,7 +856,12 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             for g in sorted([g for g in accs if sy.staff_of(g.cy) == st and m.x0 <= g.cx < m.x1], key=lambda g: g.x0):
                 ay = g.cy if g.name != 'flat' else g.y1 - 0.5 * sp
                 note_right = any(h.staff == st and -0.3 * sp < h.g.x0 - g.x1 < 1.5 * sp and abs(h.g.cy - ay) < 0.3 * sp for h in heads)
-                if g.x0 - x < 1.6 * sp and not note_right:
+                # (a key signature is of sharps or of flats, after the naturals cancelling the old one: a flat after
+                #  sharps is an accidental of the first chord - Classic28 Impromptu op.90-2 m165, the A flat of a
+                #  chord with four accidentals right after the key signature of two sharps)
+                kinds = {r.name for r in run if r.name != 'natural'}
+                mixed = (kinds and g.name not in kinds) or (g.name == 'natural' and kinds)
+                if g.x0 - x < 1.6 * sp and not note_right and not mixed:
                     run.append(g); x = g.x1
                 else:
                     break
@@ -862,10 +886,22 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
         if getattr(g, 'oy', None) is not None:
             ay = g.oy                       # (a character of a music font: its base line is the line of its note)
         # (a head between the staves may belong to the farther staff: its accidental stands next to it all the same)
+        # (the accidentals of a chord stand in columns: one farther from its head by the ones between them -
+        #  Classic28 Impromptu op.90-2 m165, four accidentals before a chord)
+        # (only the accidentals of the same chord count: not a key signature changing in the measure before it -
+        #  Pathetique 2nd mov. m42)
+        def reach(h):
+            if not getattr(sy, 'opus', False):
+                return 3.2 * sp     # (checked only on scores made by Sibelius)
+            between = [o for o in accs if o is not g and g.x1 <= o.x0 and o.x1 <= h.g.x0 + 0.3 * sp and
+                       abs(o.cy - g.cy) < 4 * sp and sy.staff_of(o.cy) == st and
+                       getattr(o, 'head', None) is not None and abs(o.head.g.x0 - h.g.x0) < 1.5 * sp]
+            return 3.2 * sp + 1.6 * sp * len({round(o.x0 / (0.5 * sp)) for o in between})
         cand = [h for h in heads if (h.staff == st or S[0].bottom < h.g.cy < S[1].top) and
-                -0.3 * sp < h.g.x0 - g.x1 < 3.2 * sp and abs(h.g.cy - ay) < 0.3 * sp and h.accidental is None]
+                -0.3 * sp < h.g.x0 - g.x1 < reach(h) and abs(h.g.cy - ay) < 0.3 * sp and h.accidental is None]
         if cand:
-            min(cand, key=lambda h: h.g.x0).accidental = g.name; g.used = True
+            h = min(cand, key=lambda h: h.g.x0)
+            h.accidental = g.name; g.used = True; g.head = h
     for g in accs:
         if not g.used:
             m = measure_at(g.cx)
@@ -1093,11 +1129,22 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             continue
         seen_curves.add(key)
 
-        def pick(tip, left):
+        def pick(tip, left, far=False):
             best = None
             for h in heads:
+                if far:
+                    # (Sibelius: the end of a slur under a beamed group, below the last note, whose head is high
+                    #  in the staff - Classic28 Impromptu op.90-2 m87: the slur under the low notes of the left
+                    #  hand, ending at the last note of the group)
+                    if abs(h.g.cx - tip[0]) < 1.0 * sp and abs(h.g.cy - tip[1]) < 5 * sp and \
+                            (best is None or abs(h.g.cy - tip[1]) < best[0]):
+                        best = (abs(h.g.cy - tip[1]), h)
+                    continue
                 dx = h.g.cx - tip[0]
-                if abs(dx) > 1.9 * sp or (left and dx > 1.0 * sp) or (not left and dx < -1.0 * sp):
+                # (a curve after a dotted note begins after the dot - Classic28 Impromptu op.90-2 m165: the ties
+                #  of a dotted half chord)
+                dots = max(h.dots, owner[id(h)].dots or 0) if left else 0
+                if abs(dx) > (1.9 + 1.3 * dots) * sp or (left and dx > 1.0 * sp) or (not left and dx < -1.0 * sp):
                     continue
                 dy = min(abs(h.g.cy - tip[1]), abs(owner[id(h)].y - tip[1]) if owner[id(h)].stem else 1e9)
                 if dy > 2.6 * sp:
@@ -1107,6 +1154,8 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                     best = (c, h)
             return best[1] if best else None
         a, b = pick(L, True), pick(R, False)
+        if getattr(sy, 'opus', False) and a is not None and b is None and not (R[0] > last_x + 0.5 * sp):
+            b = pick(R, False, far=True)
         # a short curve between two heads of the same pitch, at their height, is the tie of these two notes: of
         # the ties of a chord, one under the other, each one finds its own notes (the nearest head alone may
         # be another note of the chord, and the tie became a slur)
@@ -1329,7 +1378,30 @@ def _cross_staff(m, length):
             continue
         ids_a = {i for e in m.events if e.staff == a and not e.grace for i in e.beam_ids}
         moved = [e for e in m.events if e.staff == b and not e.grace and e.heads and set(e.beam_ids) & ids_a]
-        if moved and sum(e.dur for e in moved) == short and tot(b) - short == length:
+        # (the run goes on in the other staff with more beamed groups, its stems in the same direction - Classic21
+        #  Prelude m33: the sixteenths of the right hand down into the lower staff, two beamed groups)
+        if moved and sum(e.dur for e in moved) < short:
+            stem = moved[0].stem
+            groups = {}
+            for e in m.events:
+                if e.staff == b and not e.grace and e.heads and e.beam_ids and e not in moved:
+                    groups.setdefault(max(e.beam_ids), []).append(e)
+            ext = list(moved)
+            for g in sorted(groups.values(), key=lambda g: min(e.x for e in g)):
+                if min(e.x for e in g) < max(e.x for e in ext) or any(e.stem != stem for e in g):
+                    continue
+                if sum(e.dur for e in ext + g) > short:
+                    break
+                ext += g
+                if sum(e.dur for e in ext) == short:
+                    moved = ext
+                    break
+        rest_ok = False
+        if moved and sum(e.dur for e in moved) == short:
+            # (the staff left has two voices: the one with the stems of the run fills the measure with the rests)
+            rem = [e for e in m.events if e.staff == b and not e.grace and e not in moved]
+            rest_ok = sum((e.dur for e in rem if (e.heads and e.stem == moved[0].stem) or e.rest), F(0)) == length
+        if moved and sum(e.dur for e in moved) == short and (tot(b) - short == length or rest_ok):
             for e in moved:
                 e.staff = a
 
@@ -1340,8 +1412,17 @@ def solve_measure(m, length, sp, is_first):
         _cadenza(m, length)
         _cross_staff(m, length)
     voices = []     # (staff, [events])
+    # notes with their onsets already known (pdf2musicxml.aligned_triplets: a run of triplets among the notes of
+    # another voice with its stems in the same direction) are a voice of their own
+    fixed = [e for e in m.events if getattr(e, 'fixed_onset', None) is not None and not e.grace]
     for st in (0, 1):
-        evs = sorted([e for e in m.events if e.staff == st and not e.grace], key=lambda e: e.x)
+        fv = sorted([e for e in fixed if e.staff == st], key=lambda e: e.x)
+        if fv:
+            for e in fv:
+                e.onset = e.fixed_onset
+            voices.append((st, fv))
+    for st in (0, 1):
+        evs = sorted([e for e in m.events if e.staff == st and not e.grace and e not in fixed], key=lambda e: e.x)
         if not evs:
             continue
         for e in evs:
@@ -1392,8 +1473,11 @@ def solve_measure(m, length, sp, is_first):
             hit = [o for x, o, _ in xmap if abs(x - e.x) < 0.9 * sp]
             if not hit and e.heads:
                 # a head pushed to the right of the chord of the other voice (a second or a third apart) sounds with the chord
-                hit = [o for x, o, c in xmap if 0 < e.x - x < 1.7 * sp and o >= t and c.staff == e.staff and
-                       any(abs(h.pos - k.pos) <= 2 for h in e.heads for k in c.heads)]
+                # (measured between the heads too: Classic28 Impromptu op.90-2 m27, the head of an eighth with its
+                #  stem down pushed to the right of the head of a half note with its stem up, a unison)
+                hit = [o for x, o, c in xmap if o >= t and c.staff == e.staff and
+                       ((0 < e.x - x < 1.7 * sp and any(abs(h.pos - k.pos) <= 2 for h in e.heads for k in c.heads)) or
+                        any(abs(h.pos - k.pos) <= 2 and 0 < h.g.x0 - k.g.x0 < 1.7 * sp for h in e.heads for k in c.heads))]
             if hit and min(hit) >= t:
                 t = min(h for h in hit if h >= t)
             e.onset = t; xmap.append((e.x, t, e)); t += e.dur

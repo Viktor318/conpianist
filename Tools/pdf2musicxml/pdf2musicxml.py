@@ -256,7 +256,57 @@ def implied_triplets(m, L, with_rests=True):
     with the stems in the same direction) is too long for the measure, and it fits exactly when some of its beamed
     groups of three, six or twelve equal notes are triplets, they are triplets. A triplet may also be a flagged
     note and a beamed pair after it, with the stems in two directions (Czerny100 99: the first note of each beat,
-    a bass note or a melody note with its stem down, then two eighths beamed with their stems up)."""
+    a bass note or a melody note with its stem down, then two eighths beamed with their stems up).
+    A staff read as one voice that does not fit this way is tried as two voices, if each of them fits (Classic28
+    Impromptu op.90-2 m84: a dotted half note of the melody with its stem up, under it a quarter rest, a triplet
+    and a quarter with their stems down - the two voices are not at the same place at the beginning); there the
+    rests belong to the voices too."""
+
+    def plan(evs):
+        """(fits, groups to make triplets)"""
+        total = sum((e.dur for e in evs), F(0))
+        if total <= L:
+            return True, []
+        if not with_rests and any(e.rest for e in evs):
+            return False, []        # (a rest read with a wrong length would make false triplets of its neighbours)
+        groups = {}
+        for e in evs:
+            if e.heads and e.beam_ids and e.tuplet is None:
+                groups.setdefault(max(e.beam_ids), []).append(e)
+        cand = [g for g in groups.values() if len(g) in (3, 6, 12) and len({e.dur for e in g}) == 1]
+        # a triplet with a rest: a rest and two notes beamed together, of the same length, one after the other
+        # (the rest before, between or after the notes); the beam holds these two notes only
+        taken = {id(e) for g in cand for e in g}
+        seq = sorted(evs, key=lambda e: e.x)
+        k = 0
+        while k + 3 <= len(seq):
+            u = seq[k:k + 3]
+            notes = [e for e in u if e.heads]
+            whole_beams = all(len(groups.get(max(e.beam_ids), [])) == sum(1 for o in notes if o.beam_ids and max(o.beam_ids) == max(e.beam_ids))
+                              for e in notes if e.beam_ids)
+            paired = len(notes) == 2 and all(e.beam_ids for e in notes) and max(notes[0].beam_ids) == max(notes[1].beam_ids)
+            # a flagged note (no beam), then a pair beamed together (the beam holds these two notes only)
+            flagged = (len(notes) == 3 and notes[0] is u[0] and not u[0].beam_ids and u[1].beam_ids and u[2].beam_ids and
+                       max(u[1].beam_ids) == max(u[2].beam_ids) and len(groups.get(max(u[1].beam_ids), [])) == 2)
+            if (len({e.dur for e in u}) == 1 and ((paired and with_rests) or flagged) and whole_beams and
+                    all(e.tuplet is None and id(e) not in taken and not getattr(e, 'whole_measure', False) for e in u)):
+                cand.append(u); k += 3
+            else:
+                k += 1
+        cand.sort(key=lambda g: min(e.x for e in g))
+        gain = [sum((e.dur for e in g), F(0)) / 3 for g in cand]
+        if cand and sum(gain, F(0)) == total - L:
+            return True, cand
+        return False, []
+
+    def apply(chosen):
+        for g in chosen:
+            g.sort(key=lambda e: e.x)
+            for k in range(0, len(g), 3):
+                for e in g[k:k + 3]:
+                    e.dur = e.dur * F(2, 3); e.tuplet = (3, 2)
+                g[k].tuplet_start = True; g[k + 2].tuplet_stop = True
+
     for st in (0, 1):
         allv = [e for e in m.events if e.staff == st and not e.grace and e.dur]
         ups = [e for e in allv if e.heads and e.stem == 'up']; downs = [e for e in allv if e.heads and e.stem == 'down']
@@ -264,49 +314,181 @@ def implied_triplets(m, L, with_rests=True):
         # (heads of two voices on the same pitch stand side by side: one head width apart)
         two = any(abs(a.x - b.x) < 1.3 * a.heads[0].g.w for a in ups for b in downs) or \
             any(e.heads and e.stem is None for e in allv)
-        for evs in ([ups, downs] if two else [allv]):
-            total = sum((e.dur for e in evs), F(0))
-            if total <= L:
-                continue
-            if not with_rests and any(e.rest for e in evs):
-                continue        # (a rest read with a wrong length would make false triplets of its neighbours)
-            groups = {}
-            for e in evs:
-                if e.heads and e.beam_ids and e.tuplet is None:
-                    groups.setdefault(max(e.beam_ids), []).append(e)
-            cand = [g for g in groups.values() if len(g) in (3, 6, 12) and len({e.dur for e in g}) == 1]
-            # a triplet with a rest: a rest and two notes beamed together, of the same length, one after the other
-            # (the rest before, between or after the notes); the beam holds these two notes only
-            taken = {id(e) for g in cand for e in g}
-            seq = sorted(evs, key=lambda e: e.x)
-            k = 0
-            while k + 3 <= len(seq):
-                u = seq[k:k + 3]
-                notes = [e for e in u if e.heads]
-                whole_beams = all(len(groups.get(max(e.beam_ids), [])) == sum(1 for o in notes if o.beam_ids and max(o.beam_ids) == max(e.beam_ids))
-                                  for e in notes if e.beam_ids)
-                paired = len(notes) == 2 and all(e.beam_ids for e in notes) and max(notes[0].beam_ids) == max(notes[1].beam_ids)
-                # a flagged note (no beam), then a pair beamed together (the beam holds these two notes only)
-                flagged = (len(notes) == 3 and notes[0] is u[0] and not u[0].beam_ids and u[1].beam_ids and u[2].beam_ids and
-                           max(u[1].beam_ids) == max(u[2].beam_ids) and len(groups.get(max(u[1].beam_ids), [])) == 2)
-                if (len({e.dur for e in u}) == 1 and ((paired and with_rests) or flagged) and whole_beams and
-                        all(e.tuplet is None and id(e) not in taken and not getattr(e, 'whole_measure', False) for e in u)):
-                    cand.append(u); k += 3
-                else:
-                    k += 1
-            cand.sort(key=lambda g: min(e.x for e in g))
-            gain = [sum((e.dur for e in g), F(0)) / 3 for g in cand]
-            excess = total - L
-            if sum(gain, F(0)) == excess:
-                chosen = cand
-            else:
-                continue
-            for g in chosen:
-                g.sort(key=lambda e: e.x)
-                for k in range(0, len(g), 3):
-                    for e in g[k:k + 3]:
-                        e.dur = e.dur * F(2, 3); e.tuplet = (3, 2)
-                    g[k].tuplet_start = True; g[k + 2].tuplet_stop = True
+
+        def split():
+            """The two voices, with the rests: a rest goes to the other voice than a note at its place (m84: the
+            quarter rest under the half note of the melody); a rest alone at its place goes to the voice whose
+            notes are nearer to it"""
+            vu, vd = list(ups), list(downs)
+            def near(r, vs):
+                return any(abs(r.x - a.x) < 1.3 * a.heads[0].g.w for a in vs)
+            def mean_y(vs):
+                ys = [h.g.cy for a in vs for h in a.heads]
+                return sum(ys) / len(ys) if ys else None
+            yu, yd = mean_y(ups), mean_y(downs)
+            for r in allv:
+                if r.heads:
+                    continue
+                nu, nd = near(r, ups), near(r, downs)
+                if nu and not nd:
+                    vd.append(r)
+                elif nd and not nu:
+                    vu.append(r)
+                elif yu is not None and yd is not None:
+                    (vu if abs(r.y - yu) <= abs(r.y - yd) else vd).append(r)
+            return [vu, vd]
+
+        if two:
+            for evs in (ups, downs):
+                ok, chosen = plan(evs)
+                if ok:
+                    apply(chosen)
+        else:
+            ok, chosen = plan(allv)
+            if ok:
+                apply(chosen)
+            elif ups and downs:
+                plans = [plan(evs) for evs in split()]
+                if all(ok for ok, _ in plans) and any(ch for _, ch in plans):
+                    for _, ch in plans:
+                        apply(ch)
+
+
+def _rests_to_voices(evs, ups, downs):
+    """The two voices of a staff (the notes with their stems up and down) with the rests: a rest goes to the other
+    voice than a note at its place; a rest alone at its place goes to the voice whose notes are nearer to it."""
+    vu, vd = list(ups), list(downs)
+    def near(r, vs):
+        return any(abs(r.x - a.x) < 1.3 * a.heads[0].g.w for a in vs)
+    def mean_y(vs):
+        ys = [h.g.cy for a in vs for h in a.heads]
+        return sum(ys) / len(ys) if ys else None
+    yu, yd = mean_y(ups), mean_y(downs)
+    for r in evs:
+        if r.heads:
+            continue
+        nu, nd = near(r, ups), near(r, downs)
+        if nu and not nd:
+            vd.append(r)
+        elif nd and not nu:
+            vu.append(r)
+        elif yu is not None and yd is not None:
+            (vu if abs(r.y - yu) <= abs(r.y - yd) else vd).append(r)
+    return vu, vd
+
+
+def aligned_triplets(m, L, sp):
+    """(Sibelius) Triplets without their number that implied_triplets() cannot see: a run of beamed groups of three
+    equal notes whose time span is known from the other voices of the measure (Classic28 Impromptu op.90-2: m77 and
+    m81, nine eighths running from one staff into the other over the three beats; m124, a triplet in the middle
+    voice after a quarter rest; m280, two triplets running from the upper staff into the lower one, under them a
+    chord on the first and the third beat). The run starts at a note of a complete voice (one filling the measure)
+    or at the beginning of the measure; it ends at the next note of its voice, where it stands with a note of a
+    complete voice (or the end of the measure less the notes after the run), or at the end of the measure. If the
+    run lasts two thirds of its written length, its groups are triplets. A beam may run from one staff into the
+    other: its notes are one group, in the voice of the staff holding most of them; its notes in the other staff go
+    into that voice if nothing else is in their staff."""
+    evs = [e for e in m.events if not e.grace and e.dur]
+    if not evs:
+        return
+    tol = 0.9 * sp
+    x_first = min(e.x for e in evs)
+    groups = {}
+    for e in evs:
+        if e.heads and e.beam_ids:
+            groups.setdefault(max(e.beam_ids), []).append(e)
+    cand = []
+    for g in groups.values():
+        if (len(g) in (3, 6, 12) and len({e.dur for e in g}) == 1 and len({e.stem for e in g}) == 1 and
+                g[0].stem in ('up', 'down') and all(e.tuplet is None for e in g)):
+            n0 = sum(1 for e in g if e.staff == 0)
+            home = 0 if n0 * 2 > len(g) else 1 if n0 * 2 < len(g) else None
+            if home is not None:
+                cand.append((sorted(g, key=lambda e: e.x), home))
+    if not cand:
+        return
+    in_cand = {id(e) for g, _ in cand for e in g}
+    # onsets known from the complete voices (without notes of the groups)
+    anchors = []
+    for st in (0, 1):
+        se = [e for e in evs if e.staff == st]
+        ups = [e for e in se if e.heads and e.stem == 'up']; downs = [e for e in se if e.heads and e.stem == 'down']
+        vu, vd = _rests_to_voices(se, ups, downs)
+        for v in (ups, downs, vu, vd, se):
+            if v and not any(id(e) in in_cand for e in v) and sum((e.dur for e in v), F(0)) == L:
+                t = F(0)
+                for e in sorted(v, key=lambda e: e.x):
+                    anchors.append((e, t)); t += e.dur
+
+    def onset_at(n):
+        # a note at the place of a note of a complete voice, or its head pushed to the right of that note's head
+        # (a unison, a second or a third apart; m27: the first eighth of the triplets of the middle voice, its stem
+        # down, on the pitch of the half note of the melody, its stem up)
+        hit = {t for a, t in anchors if abs(a.x - n.x) < tol or
+               (a.staff == n.staff and any(abs(h.pos - k.pos) <= 2 and 0 < h.g.x0 - k.g.x0 < 1.7 * sp
+                                           for h in n.heads for k in a.heads))}
+        return hit.pop() if len(hit) == 1 else None
+
+    cand.sort(key=lambda c: c[0][0].x)
+
+    def lane(home, stem):
+        return [e for e in evs if e.staff == home and e.heads and e.stem == stem and id(e) not in in_cand]
+
+    used = set()
+    for i, (g, home) in enumerate(cand):
+        if i in used:
+            continue
+        # the run: the groups one after the other, in either staff, with their stems in either direction (m81: from
+        # the lower staff into the upper one; m225: the last group of three with its stems down), with no other
+        # note of their voices between them
+        run = [i]
+        while True:
+            last = cand[run[-1]]
+            nxt = run[-1] + 1
+            if nxt >= len(cand) or nxt in used or cand[nxt][0][0].x <= last[0][-1].x:
+                break
+            a, b = last[0][-1].x, cand[nxt][0][0].x
+            lanes = lane(last[1], last[0][0].stem) + lane(cand[nxt][1], cand[nxt][0][0].stem)
+            if any(a + tol < e.x < b - tol for e in lanes):
+                break
+            run.append(nxt)
+        used.update(run)
+        notes = [e for k in run for e in cand[k][0]]
+        start, end = notes[0].x, notes[-1].x
+        first_lane = lane(cand[run[0]][1], cand[run[0]][0][0].stem)
+        last_lane = lane(cand[run[-1]][1], cand[run[-1]][0][0].stem)
+        home = cand[run[-1]][1]
+        after = sorted([e for e in last_lane if e.x > end], key=lambda e: e.x)
+        t0 = onset_at(notes[0])
+        if t0 is None and abs(start - x_first) < tol and not any(e.x < start - tol for e in first_lane):
+            t0 = F(0)
+        if after:
+            t1 = onset_at(after[0])
+            if t1 is None:
+                t1 = L - sum((e.dur for e in after), F(0))
+        else:
+            t1 = L
+        nominal = sum((e.dur for e in notes), F(0))
+        if t0 is None or t1 <= t0 or t1 - t0 != nominal * F(2, 3):
+            continue
+        for k in run:
+            gg = cand[k][0]
+            for j in range(0, len(gg), 3):
+                for o in gg[j:j + 3]:
+                    o.dur = o.dur * F(2, 3); o.tuplet = (3, 2)
+                gg[j].tuplet_start = True; gg[j + 2].tuplet_stop = True
+        # notes of another voice with their stems in the same direction among the notes of the run (m77: the bass
+        # line under the run of the left hand): the run is a voice of its own, with its onsets known here
+        if any(start - tol <= e.x <= end + tol for k in run for e in lane(cand[k][1], cand[k][0][0].stem)):
+            t = t0
+            for o in notes:
+                o.fixed_onset = t; t += o.dur
+        for k in run:
+            gg, h = cand[k]
+            other = [o for o in gg if o.staff != h]
+            if other and not any(o.staff != h and o not in notes for o in evs):
+                for o in other:
+                    o.staff = h
 
 
 def finish_part(measures, systems, sp):
@@ -335,6 +517,13 @@ def finish_part(measures, systems, sp):
             if i == 0 and L < nominal:
                 m.implicit = True
         else:
+            # (Sibelius: the triplets written without their number after the first ones, "simile" - Classic28
+            #  Impromptu op.90-2; without a json file the length of the measure is its time signature)
+            # (not in a compound time - 6/8, 9/8, 12/8: there the groups of three are the beats; Invention 12)
+            compound = time[0] % 3 == 0 and time[0] > 3 and time[1] >= 8
+            if systems and getattr(systems[0], 'opus', False) and not compound:
+                implied_triplets(m, nominal, with_rests=False)
+                aligned_triplets(m, nominal, sp)
             solve_measure(m, nominal, sp, i == 0)
     if len(measures) > 1 and getattr(measures[0], 'implicit', False):
         last = measures[-1]
