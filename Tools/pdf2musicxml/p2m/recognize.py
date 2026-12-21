@@ -557,6 +557,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             if k > 0 and jb[k - 1]['len'] <= 0 and (k - 1 == 0 or jb[k - 2]['len'] > 0):
                 x0 = jb[k - 1]['x0']           # the preceding zero-length part (clef/key signature) belongs to this measure
             m = Measure(x0, b['x1'])
+            m.opus = getattr(sy, 'opus', False)
             m.jlen, m.jid = b['len'], b.get('idx', b['id'])
             if b.get('timeSignatureTop') and b.get('timeSignatureBottom'):
                 m.jtime = (b['timeSignatureTop'], b['timeSignatureBottom'])

@@ -512,7 +512,11 @@ def finish_part(measures, systems, sp):
         if jl is not None:
             L = F(str(jl)).limit_denominator(96)
             # (on a page stored as an image the lengths of the rests are less certain: no triplets with rests there)
-            implied_triplets(m, L, with_rests=not (systems and getattr(systems[0], 'image', False)))
+            # (Sibelius, in a compound time - 6/8, 9/8, 12/8: the groups of three are the beats, as without a json
+            #  file - Invention 12 m16)
+            compound = time[0] % 3 == 0 and time[0] > 3 and time[1] >= 8
+            if not (systems and getattr(systems[0], 'opus', False) and compound):
+                implied_triplets(m, L, with_rests=not (systems and getattr(systems[0], 'image', False)))
             solve_measure(m, L, sp, False)
             if i == 0 and L < nominal:
                 m.implicit = True
