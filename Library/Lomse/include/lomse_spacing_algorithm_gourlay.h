@@ -635,6 +635,7 @@ public:
     //specific to deal with lyrics
     void add_lyrics(ScoreMeter* pMeter);
     LUnits measure_lyric(ImoLyric* pLyric, ScoreMeter* pMeter, TextMeter& textMeter);
+    LUnits measure_hyphen(ImoLyric* pLyric, ScoreMeter* pMeter, TextMeter& textMeter);   //ConPianist
     inline LUnits get_lyrics_rod() { return m_dxRLyrics; }
 
 protected:

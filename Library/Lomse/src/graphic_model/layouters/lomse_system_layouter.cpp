@@ -1443,6 +1443,16 @@ void SystemLayouter::add_lyrics_shapes_to_model(const string& tag, int layer, bo
     ctx.yStaffTop = pInstrEngrv->get_top_line_of_staff(iStaff);
     ctx.pShapeOfStaffObj = &m_shapeOfStaffObj;
 
+    //ConPianist: the barlines of the system (the start barline of a column is the end
+    //barline of the previous measure; the one after the last column ends the system)
+    int numCols = m_pScoreLyt->get_num_columns();
+    for (int iCol = m_iFirstCol + 1; iCol <= m_iLastCol + 1 && iCol < numCols; ++iCol)
+    {
+        GmoShapeBarline* pBarline = m_pScoreLyt->get_start_barline_shape_for_column(iCol);
+        if (pBarline)
+            ctx.barlines.push_back( make_pair(pBarline->get_left(), pBarline->get_right()) );
+    }
+
     int numShapes = pEngrv->create_shapes(ctx);
 
     //add shapes to model

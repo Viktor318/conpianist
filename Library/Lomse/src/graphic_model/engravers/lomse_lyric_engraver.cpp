@@ -102,6 +102,7 @@ int LyricEngraver::create_shapes(const RelObjEngravingContext& ctx)
     m_uStaffTop = ctx.yStaffTop;
     m_pVProfile = ctx.pVProfile;
     m_pShapeOfStaffObj = ctx.pShapeOfStaffObj;
+    m_barlines = ctx.barlines;
 
     //ConPianist fork: a lyrics line that goes on in the next system may have no syllable
     //in this system. There is nothing to engrave then (and front() on the empty list
@@ -121,6 +122,10 @@ int LyricEngraver::create_shapes(const RelObjEngravingContext& ctx)
     xRight = min(xRight, pShape->get_right());
 
     //create shapes
+    size_t numLyrics = m_lyrics.size();
+    m_syllablesLeft.assign(numLyrics, 0.0f);
+    m_syllablesRight.assign(numLyrics, 0.0f);
+    m_hyphens.assign(numLyrics, nullptr);
     int i = 0;
     list< pair<ImoLyric*, GmoShape*> >::iterator it;
     for(it=m_lyrics.begin(); it != m_lyrics.end(); ++it, ++i)
@@ -136,6 +141,7 @@ int LyricEngraver::create_shapes(const RelObjEngravingContext& ctx)
 
         create_shape(i, pNoteShape, pLyric, pNextNoteShape, xLeft, xRight);
     }
+    place_hyphens();
 
     int ret = int(m_lyrics.size());
     m_numShapes += ret;
@@ -240,6 +246,8 @@ void LyricEngraver::create_shape(int iNote, GmoShapeNote* pNoteShape, ImoLyric* 
     //shift syllables for centering on note head
     m_pLyricsShape->shift_origin(USize(shift, 0.0f));
     LUnits syllablesRight = m_pLyricsShape->get_right();
+    m_syllablesLeft[iNote] = m_pLyricsShape->get_left();     //ConPianist
+    m_syllablesRight[iNote] = syllablesRight;
 
     //add shape for hyphenation, if needed
     if (pLyric->has_hyphenation() && !pLyric->has_melisma())
@@ -248,6 +256,7 @@ void LyricEngraver::create_shape(int iNote, GmoShapeNote* pNoteShape, ImoLyric* 
                                                   TextEngraver::k_class_lyric_hyphenation,
                                                   xCur, yPos, m_libraryScope);
         m_pLyricsShape->add(pShape);
+        m_hyphens[iNote] = pShape;      //ConPianist: final place in place_hyphens()
 
         //shift shape to center between this and next syllable
         if (pNextNoteShape)
@@ -303,6 +312,50 @@ void LyricEngraver::create_shape(int iNote, GmoShapeNote* pNoteShape, ImoLyric* 
     m_pShape = m_pLyricsShape;
     ShapeBoxInfo* pInfo = m_shapesInfo[iNote];
     pInfo->pShape = m_pLyricsShape;
+}
+
+//---------------------------------------------------------------------------------------
+void LyricEngraver::place_hyphens()
+{
+    //ConPianist: a hyphen goes in the middle of the gap between its syllable and the next
+    //one, not between the syllable and the next note: the next syllable is centered on
+    //its note and, when it is wider than the note, starts before it, and the hyphen ran
+    //into it. If a barline is in the gap, the hyphen goes in the wider part of the gap,
+    //beside the barline, not on it.
+    //The spacing algorithm leaves room for a space, the hyphen and a space after the
+    //syllable (see TimeSliceNoterest::measure_hyphen())
+
+    size_t numLyrics = m_hyphens.size();
+    for (size_t i=0; i + 1 < numLyrics; ++i)
+    {
+        GmoShape* pHyphen = m_hyphens[i];
+        if (pHyphen == nullptr)
+            continue;
+
+        LUnits xStart = m_syllablesRight[i];
+        LUnits xEnd = m_syllablesLeft[i + 1];
+        if (xEnd <= xStart)
+            continue;
+
+        for (const auto& barline : m_barlines)
+        {
+            if (barline.second > xStart && barline.first < xEnd)
+            {
+                if (barline.first - xStart >= xEnd - barline.second)
+                    xEnd = barline.first;
+                else
+                    xStart = barline.second;
+                break;
+            }
+        }
+
+        LUnits shift = (xStart + xEnd - pHyphen->get_width()) / 2.0f - pHyphen->get_left();
+        pHyphen->shift_origin(USize(shift, 0.0f));
+        GmoCompositeShape* pLyricsShape =
+                static_cast<GmoCompositeShape*>(m_shapesInfo[i]->pShape);
+        if (pLyricsShape)
+            pLyricsShape->force_recompute_bounds();
+    }
 }
 
 //---------------------------------------------------------------------------------------

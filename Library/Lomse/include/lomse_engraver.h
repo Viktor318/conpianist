@@ -237,6 +237,9 @@ struct RelObjEngravingContext
     //ConPianist: the shapes of the notes of the system with attached objects (see
     //SystemLayouter::m_shapeOfStaffObj), for the end of a melisma line
     const std::map<ImoStaffObj*, GmoShape*>* pShapeOfStaffObj = nullptr;
+    //ConPianist: left and right of the barlines of the system, for placing the lyrics
+    //hyphens beside the barline, not on it
+    std::vector< std::pair<LUnits, LUnits> > barlines;
 
     RelObjEngravingContext() {}
 };

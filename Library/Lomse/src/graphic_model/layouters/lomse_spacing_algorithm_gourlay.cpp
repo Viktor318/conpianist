@@ -2117,17 +2117,22 @@ void TimeSliceNoterest::assign_spacing_values(vector<ShapeData*>& shapes,
     //take lyrics into account
     LUnits xLyrics = 0.0f;      //space required by lyrics
     vector< pair<ImoLyric*, int> >::iterator it;
+    LUnits xHyphen = 0.0f;      //ConPianist: space for the hyphen, after the lyric
     for (it=m_lyrics.begin(); it != m_lyrics.end(); ++it)
     {
         LUnits width = (measure_lyric((*it).first, pMeter, textMeter) - m_dxL) / 2.0f;
         //lyric is centered: half as right rod and half as prev space.
         xLyrics = max(xLyrics, width);
-        //TODO: the split must not include the hyphenation
+
+        //ConPianist: the hyphen goes between this syllable and the next one, with a space
+        //before and after it, so all its space is needed after the note (not half of it
+        //before the note, as it was)
+        xHyphen = max(xHyphen, measure_hyphen((*it).first, pMeter, textMeter));
     }
     if (xLyrics > 0.0f)
     {
         //set half of lyrics width as lyrics rod
-        increment_dxR(xLyrics);
+        increment_dxR(xLyrics + xHyphen);
         //the other half, before the note, is going to be transferred. Discount fixed space
         xLyrics = max(0.0f, xLyrics - m_dxLeft);
     }
@@ -2446,15 +2451,31 @@ LUnits TimeSliceNoterest::measure_lyric(ImoLyric* pLyric, ScoreMeter* pMeter,
     }
     totalWidth += pMeter->tenths_to_logical_max(10.0);
 
-    //hyphenation, if needed
-    if (pLyric->has_hyphenation() && !pLyric->has_melisma())
-    {
-        // coverity[var_deref_model]
-        totalWidth += measure_text("-", pStyle, "en", textMeter)
-                      + pMeter->tenths_to_logical_max(10.0);
-    }
+    //ConPianist: the space for the hyphenation is in measure_hyphen()
 
     return totalWidth;
+}
+
+//---------------------------------------------------------------------------------------
+LUnits TimeSliceNoterest::measure_hyphen(ImoLyric* pLyric, ScoreMeter* pMeter,
+                                         TextMeter& textMeter)
+{
+    //ConPianist: the space needed after a lyric for its hyphenation: a space, the
+    //hyphen and a space (see LyricEngraver::place_hyphens())
+
+    if (!pLyric->has_hyphenation() || pLyric->has_melisma())
+        return 0.0f;
+
+    int numSyllables = pLyric->get_num_text_items();
+    if (numSyllables == 0)
+        return 0.0f;
+
+    ImoStyle* pStyle = pLyric->get_text_item(numSyllables - 1)->get_syllable_style();
+    if (pStyle == nullptr)
+        pStyle = pMeter->get_style_info("Lyrics");
+
+    return measure_text("-", pStyle, "en", textMeter)
+           + 2.0f * measure_text(" ", pStyle, "en", textMeter);
 }
 
 //---------------------------------------------------------------------------------------

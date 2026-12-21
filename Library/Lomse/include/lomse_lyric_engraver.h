@@ -50,6 +50,13 @@ protected:
 
     GmoShape* melisma_end_shape(GmoShapeNote* pNoteShape);
 
+    //ConPianist: for placing the hyphens between the syllables (see place_hyphens())
+    std::vector<LUnits> m_syllablesLeft;
+    std::vector<LUnits> m_syllablesRight;
+    std::vector<GmoShape*> m_hyphens;
+    std::vector< std::pair<LUnits, LUnits> > m_barlines;
+    void place_hyphens();
+
     LUnits m_fontAscender;
     LUnits m_fontDescender;
     LUnits m_fontHeight;
