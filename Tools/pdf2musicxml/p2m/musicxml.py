@@ -475,10 +475,16 @@ def _event(e, vn, st, div, clef, ka, alter_state):
         if not i and e.stacciss: art += '<staccatissimo/>'
         if not i and e.tenuto: art += '<tenuto/>'
         if art: nt += f'<articulations>{art}</articulations>'
-        if not i and getattr(e, 'ornament', ''):
+        if not i and (getattr(e, 'ornament', '') or getattr(e, 'delayed_turn', False)):
             # (scores made by Sibelius: the ornament above the staff, as in the PDF; see write)
             above = ' placement="above"' if _ORNAMENTS_ABOVE else ''
-            nt += '<ornaments><%s%s/></ornaments>' % ({'trill': 'trill-mark', 'mordent': 'inverted-mordent', 'mordent_lower': 'mordent', 'turn': 'turn'}[e.ornament], above)
+            orn = ''
+            if getattr(e, 'ornament', ''):
+                name = {'trill': 'trill-mark', 'mordent': 'inverted-mordent', 'mordent_lower': 'mordent', 'turn': 'turn'}[e.ornament]
+                orn += '<%s%s/>' % (name, above)
+            if getattr(e, 'delayed_turn', False):
+                orn += '<delayed-turn%s/>' % above      # (after the note, between it and the next one)
+            nt += '<ornaments>%s</ornaments>' % orn
         if e.arpeggio: nt += '<arpeggiate/>'
         # the fermata of a chord belongs to its outer note (above: the top one), so that it is drawn beyond the chord
         ft = (e.fermata if isinstance(e.fermata, str) else 'upright') if e.fermata else None

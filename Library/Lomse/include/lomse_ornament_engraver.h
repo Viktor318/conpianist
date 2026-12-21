@@ -22,6 +22,12 @@ class ImoOrnament;
 class GmoShape;
 class ScoreMeter;
 class GmoShapeOrnament;
+class GmoShape;
+
+//ConPianist: a delayed turn stands after its note, between it and the next one, not over
+//it: the x of its middle (also of the fingering of the note, which goes with the turn).
+//0 if the note has no delayed turn.
+LUnits conpianist_delayed_turn_center(GmoShape* pNoteShape, LUnits gap);
 
 //---------------------------------------------------------------------------------------
 class OrnamentEngraver : public AuxObjEngraver

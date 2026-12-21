@@ -130,13 +130,47 @@ UPoint OrnamentEngraver::compute_location(UPoint pos)
 }
 
 //---------------------------------------------------------------------------------------
+LUnits conpianist_delayed_turn_center(GmoShape* pNoteShape, LUnits gap)
+{
+    if (!pNoteShape || !pNoteShape->is_shape_note())
+        return 0.0f;
+    ImoNoteRest* pNR = dynamic_cast<ImoNoteRest*>(pNoteShape->get_creator_imo());
+    if (!pNR)
+        return 0.0f;
+    bool fDelayed = false;
+    for (int i=0; i < pNR->get_num_attachments() && !fDelayed; ++i)
+    {
+        ImoAuxObj* pAO = pNR->get_attachment(i);
+        if (pAO && pAO->is_ornament())
+        {
+            int type = static_cast<ImoOrnament*>(pAO)->get_ornament_type();
+            fDelayed = (type == k_ornament_delayed_turn || type == k_ornament_delayed_inverted_turn);
+        }
+    }
+    if (!fDelayed)
+        return 0.0f;
+    //after the note and its dot, about half a space away from it (the turn is about
+    //1.6 spaces wide); the space up to the next note is wider than this after a dotted note
+    GmoShapeNote* pNote = static_cast<GmoShapeNote*>(pNoteShape);
+    LUnits right = std::max(pNote->get_notehead_right(), pNote->get_right());
+    return right + gap;
+}
+
+//---------------------------------------------------------------------------------------
 void OrnamentEngraver::center_on_parent()
 {
     if (!m_pParentShape)
         return;
 
+    int type = m_pOrnament->get_ornament_type();
     LUnits uCenterPos;
-    if (m_pParentShape->is_shape_note())
+    if ((type == k_ornament_delayed_turn || type == k_ornament_delayed_inverted_turn)
+        && conpianist_delayed_turn_center(m_pParentShape, tenths_to_logical(13.0f)) > 0.0f)
+    {
+        //ConPianist: after the note (see conpianist_delayed_turn_center)
+        uCenterPos = conpianist_delayed_turn_center(m_pParentShape, tenths_to_logical(13.0f));
+    }
+    else if (m_pParentShape->is_shape_note())
     {
 		//it is a note. Center ornament on notehead shape
         GmoShapeNote* pNote = static_cast<GmoShapeNote*>(m_pParentShape);

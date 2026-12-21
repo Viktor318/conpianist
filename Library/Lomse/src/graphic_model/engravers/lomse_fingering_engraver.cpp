@@ -16,6 +16,7 @@
 #include "lomse_glyphs.h"
 #include "lomse_shape_note.h"
 #include "lomse_vertical_profile.h"
+#include "lomse_ornament_engraver.h"
 
 
 namespace lomse
@@ -277,7 +278,15 @@ void FingeringEngraver::center_on_parent()
         return;
 
     LUnits uCenterPos;
-    if (m_pParentShape->is_shape_note())
+    if (m_pFingering && m_pFingering->num_fingerings() > 1
+        && conpianist_delayed_turn_center(m_pParentShape, tenths_to_logical(13.0f)) > 0.0f)
+    {
+        //ConPianist: two or more fingers on a note with a delayed turn are the fingers of the
+        //turn ("4 3" over it): they stand over the turn, after the note. A single finger is
+        //the finger of the note (Invention 9, m33: "3" over the C, the turn after it)
+        uCenterPos = conpianist_delayed_turn_center(m_pParentShape, tenths_to_logical(13.0f));
+    }
+    else if (m_pParentShape->is_shape_note())
     {
 		//it is a note. Center fingering on notehead shape
         GmoShapeNote* pNote = static_cast<GmoShapeNote*>(m_pParentShape);

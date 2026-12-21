@@ -871,6 +871,27 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             m = measure_at(g.cx)
             xs = [e.x for e in events if m.x0 <= e.x < m.x1]
             if g.x1 < min(xs or [m.x1]) or (m is sy.measures[-1] and g.x0 > max(xs or [m.x0]) + 2 * sp): g.used = True
+    # --- (Sibelius) a turn between two notes, above the upper staff or below the lower one, with no note under
+    # it: a delayed turn, after the note before it in that staff (Invention 9, m16; Invention 11, m10); its
+    # fingering stands over it (see below)
+    delayed = []
+    if getattr(sy, 'opus', False):
+        for g in glyphs:
+            if g.name != 'turn' or g.used:
+                continue
+            st = 0 if g.cy < S[0].top else 1 if g.cy > S[1].bottom else None
+            if st is None:
+                continue
+            row = [e for e in events if e.heads and not e.grace and e.staff == st]
+            if any(abs(e.x + 0.6 * sp - g.cx) < 0.9 * sp for e in row):
+                continue
+            before = [e for e in row if e.x + 0.6 * sp < g.cx and g.cx - e.x < 6 * sp]
+            after = [e for e in row if e.x + 0.6 * sp > g.cx]
+            if not before or not after:
+                continue
+            e = max(before, key=lambda e: e.x)
+            e.delayed_turn = True; g.used = True    # (the note may have an ornament of its own too)
+            delayed.append((g, e, st))
     # --- fingering: small digits
     owner_f = {id(h): ev for ev in events for h in ev.heads}
     fd = [g for g in glyphs if g.name in DIGITS and not g.used and 0.9 * sp < g.h < 1.5 * sp]
@@ -905,6 +926,21 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     for c in cols:
         cx = sum(g.cx for g in c) / len(c); cy = (c[0].y0 + c[-1].y1) / 2
         cand = [h for h in heads if abs(h.g.cx - cx) < 1.3 * sp] or [h for h in heads if abs(h.g.cx - cx) < 2.8 * sp and abs(h.g.cy - cy) < 6 * sp]
+        # (the fingering over a delayed turn: of the note of the turn)
+        turn = next((t for t in delayed if abs(t[0].cx - cx) < 1.0 * sp and
+                     (0 < t[0].cy - cy < 3 * sp if t[2] == 0 else 0 < cy - t[0].cy < 3 * sp)), None)
+        if turn is not None and not any(abs(h.g.cx - cx) < 0.9 * sp for h in cand):
+            hs = sorted(turn[1].heads, key=lambda h: h.g.cy)
+            h = hs[0] if turn[2] == 0 else hs[-1]
+            digits = getattr(c[0], 'digits', None) if len(c) == 1 else None
+            h.fingering = tuple(DIGITS[d.name] for d in digits) if digits else DIGITS[c[0].name] if len(c) == 1 else \
+                tuple(DIGITS[g.name] for g in c)
+            for g in c:
+                g.used = True
+                for d in getattr(g, 'digits', ()):
+                    d.used = True
+            h.fing_place = 'above' if turn[2] == 0 else 'below'
+            continue
         if not cand:
             sy.measures[0].warnings.append(f"ujjrend-szam parositatlan x={cx:.0f} y={cy:.0f}"); continue
         if cy < S[0].top: st = 0
