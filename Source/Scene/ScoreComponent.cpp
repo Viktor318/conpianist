@@ -399,8 +399,8 @@ void LomseScoreComponent::BuildControls()
 		juce::Image(), 0.750f, Colour (0x00000000),
 		juce::Image(), 1.000f, Colour (0x00000000));
     // from the corner of the score view, so that it is easy to hit (on the iPad too);
-    // larger would reach the measure number of a score with little space above it
-    menuButton->setBounds(0, 0, 48, 48);
+    // its lower right corner is where it was when the button was 28 x 28 at 8, 8
+    menuButton->setBounds(0, 0, 36, 36);
 
 	addChildComponent(m_zoomIndicator);
 }
