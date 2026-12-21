@@ -177,7 +177,6 @@ private:
 	// the parts of the accompaniment in three groups (Rhythm, Bass, Others), on / off
 	Label partsLabel;
 	TextButton partGroupButtons[PianoController::NumStyleGroups];
-	TextButton shortcutsButton; // shows the list of the keyboard shortcuts
 
 	// Registration memories: the style, the tempo, the key and the keyboard parts are
 	// saved with the Memory button and a number, and recalled with the number (or F1..F8).
@@ -264,7 +263,6 @@ private:
 	void updateRegistrationButtons();
 	bool registrationTooltipsDirty = true; // the tooltips of the numbers are built again
 	void timerCallback() override;
-	Label hintLabel;            // a message, e.g. that the piano is not connected
 
 	void update();
 	void loadStyles();      // the categories that have styles (of the chosen time signature)

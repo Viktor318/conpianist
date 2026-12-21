@@ -315,8 +315,11 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 	initButton(syncStartButton, TRANS("Sync Start"));
 	syncStartButton.setTooltip(TRANS("The accompaniment starts with the first chord played on the piano"));
 
+	// the position while the style plays, or that the piano is not connected (the two are
+	// never needed at once); a long text goes in two lines instead of being squeezed
 	initLabel(positionLabel, "");
-	positionLabel.setJustificationType(Justification::centredRight);
+	positionLabel.setJustificationType(Justification::centred);
+	positionLabel.setMinimumHorizontalScale(1.0f);
 
 	initLabel(introLabel, TRANS("Intro"));
 	initLabel(mainLabel, "Main"); // the name of the section, not translated (unlike the Main part)
@@ -359,13 +362,6 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 			}
 		};
 	addAndMakeVisible(volumeSlider);
-
-	initButton(shortcutsButton, TRANS("Keyboard shortcuts"));
-	shortcutsButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("Shows the keys that control the accompaniment while this window is active (H)")));
-
-	initLabel(hintLabel, "");
-	hintLabel.setJustificationType(Justification::centredRight);
-	hintLabel.setMinimumHorizontalScale(0.7f);
 
 	initLabel(partsLabel, TRANS("Parts"));
 	initButton(partGroupButtons[PianoController::sgRhythm], TRANS("Rhythm"));
@@ -481,7 +477,7 @@ void AccompanimentComponent::updateOtsButton()
 }
 
 // vertical positions of the lines between the groups of the controls
-static const int AccompanimentSeparatorY[] = {204, 258, 340, 392, 524, 568, 612, 664};
+static const int AccompanimentSeparatorY[] = {204, 258, 340, 392, 560, 604, 648};
 
 void AccompanimentComponent::paint(Graphics& g)
 {
@@ -572,44 +568,44 @@ void AccompanimentComponent::resized()
 	startButton.setBounds(16, 350, 128, 32);
 	syncStartButton.setBounds(156, 350, 128, 32);
 	positionLabel.setBounds(296, 350, 128, 32);
-	// sections
-	introLabel.setBounds(16, 402, 70, 32);
-	mainLabel.setBounds(16, 442, 70, 32);
-	endingLabel.setBounds(16, 482, 70, 32);
+	// sections: square buttons, and the buttons in their rows as high as they
+	const int sectionHeight = 44;
+	const int sectionY[3] = {402, 402 + sectionHeight + 8, 402 + 2 * (sectionHeight + 8)};
+	introLabel.setBounds(16, sectionY[0], 70, sectionHeight);
+	mainLabel.setBounds(16, sectionY[1], 70, sectionHeight);
+	endingLabel.setBounds(16, sectionY[2], 70, sectionHeight);
 	for (int i = 0; i < NumIntros; i++)
 	{
-		introButtons[i].setBounds(90 + i * 48, 402, 44, 32);
+		introButtons[i].setBounds(90 + i * 48, sectionY[0], 44, sectionHeight);
 	}
 	for (int i = 0; i < NumMains; i++)
 	{
-		mainButtons[i].setBounds(90 + i * 48, 442, 44, 32);
+		mainButtons[i].setBounds(90 + i * 48, sectionY[1], 44, sectionHeight);
 	}
 	for (int i = 0; i < NumEndings; i++)
 	{
-		endingButtons[i].setBounds(90 + i * 48, 482, 44, 32);
+		endingButtons[i].setBounds(90 + i * 48, sectionY[2], 44, sectionHeight);
 	}
-	autoFillButton.setBounds(290, 402, 134, 32);
-	fillInButton.setBounds(290, 442, 64, 32);
-	breakButton.setBounds(360, 442, 64, 32);
-	otsButton.setBounds(290, 482, 134, 32);
+	autoFillButton.setBounds(290, sectionY[0], 134, sectionHeight);
+	fillInButton.setBounds(290, sectionY[1], 64, sectionHeight);
+	breakButton.setBounds(360, sectionY[1], 64, sectionHeight);
+	otsButton.setBounds(290, sectionY[2], 134, sectionHeight);
 	// volume
-	volumeLabel.setBounds(16, 534, 170, 24);
-	volumeSlider.setBounds(186, 534, 238, 24);
+	volumeLabel.setBounds(16, 570, 170, 24);
+	volumeSlider.setBounds(186, 570, 238, 24);
 	// the groups of the parts: three buttons from the line of the lists to the right edge,
 	// 3 pixels apart
-	partsLabel.setBounds(16, 578, 74, 24);
-	partGroupButtons[PianoController::sgRhythm].setBounds(90, 576, 109, 28);
-	partGroupButtons[PianoController::sgBass].setBounds(202, 576, 110, 28);
-	partGroupButtons[PianoController::sgOthers].setBounds(315, 576, 109, 28);
+	partsLabel.setBounds(16, 614, 74, 24);
+	partGroupButtons[PianoController::sgRhythm].setBounds(90, 612, 109, 28);
+	partGroupButtons[PianoController::sgBass].setBounds(202, 612, 110, 28);
+	partGroupButtons[PianoController::sgOthers].setBounds(315, 612, 109, 28);
 	// registration memories: Memory in the column of the labels, the numbers spread
 	// evenly from the line of the lists to the right edge
-	memoryButton.setBounds(16, 622, 70, 32);
+	memoryButton.setBounds(16, 658, 70, 32);
 	for (int i = 0; i < NumRegistrations; i++)
 	{
-		registrationButtons[i].setBounds(90 + i * 296 / (NumRegistrations - 1), 622, 38, 32);
+		registrationButtons[i].setBounds(90 + i * 296 / (NumRegistrations - 1), 658, 38, 32);
 	}
-	shortcutsButton.setBounds(16, 674, 190, 28);
-	hintLabel.setBounds(214, 676, 210, 24);
 }
 
 void AccompanimentComponent::buttonClicked(Button* button)
@@ -649,10 +645,6 @@ void AccompanimentComponent::buttonClicked(Button* button)
 	else if (button == &resetTempoButton)
 	{
 		resetTempo();
-	}
-	else if (button == &shortcutsButton)
-	{
-		showShortcuts();
 	}
 	else if (button == &memoryButton)
 	{
@@ -1221,13 +1213,18 @@ void AccompanimentComponent::update()
 	markButton(syncStartButton, connected && pianoController.GetStyleSyncStart(), false);
 
 	String position;
-	if (playing)
+	if (!connected)
+	{
+		position = TRANS("The piano is not connected.");
+	}
+	else if (playing)
 	{
 		const PianoController::Position where = pianoController.GetStylePosition();
 		const String bullet = " " + String(CharPointer_UTF8("\xe2\x80\xa2")) + " ";
 		position = TRANS("Measure NUMBER").replace("NUMBER", String(jmax(1, where.measure))) + bullet + String(jmax(1, where.beat));
 	}
 	positionLabel.setText(position, dontSendNotification);
+	positionLabel.setColour(Label::textColourId, connected ? Colours::white : Colours::orange);
 
 	const int current = connected ? pianoController.GetStyleSection() : (int)PianoController::ssNone;
 	const int next = connected ? pianoController.GetStyleNextSection() : (int)PianoController::ssNone;
@@ -1304,7 +1301,6 @@ void AccompanimentComponent::update()
 	const int splitPoint = pianoController.GetStyleSplitPoint();
 	splitNameLabel.setText(connected && splitPoint > 0 ? noteName(splitPoint) : String("-"), dontSendNotification);
 
-	shortcutsButton.setEnabled(true); // the list can be read without the piano too
 	otsButton.setEnabled(true);       // the window opens without the piano too
 	updateOtsButton();
 	if (!connected && memoryArmed)
@@ -1312,8 +1308,6 @@ void AccompanimentComponent::update()
 		setMemoryArmed(false);
 	}
 	updateRegistrationButtons();
-	hintLabel.setText(connected ? String() : TRANS("The piano is not connected."), dontSendNotification);
-	hintLabel.setColour(Label::textColourId, Colours::orange);
 }
 
 // The filter of the lists: the time signature the style is shown with.
