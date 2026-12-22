@@ -40,6 +40,24 @@ void ::LookAndFeel::drawButtonBackground(Graphics& gr, Button& btn, const Colour
 
 	Rectangle<int> r = buttonArea(btn);
 
+	// a section of the style (Accompaniment window): filled, so that it stands out from the
+	// other buttons; the only outline is the white one of the section that comes next
+	if (btn.getProperties().contains("section"))
+	{
+		const float outlineWidth = 2.5f;
+		const Rectangle<float> area = r.toFloat().reduced(outlineWidth / 2);
+		const Colour sectionColour(0xff5a6a73);
+		gr.setColour(!enabled ? Colour(0xff3D484E) : toggle ? Colour(0xFEEE6C0A) :
+			isMouseOverButton || isButtonDown ? sectionColour.brighter(isButtonDown ? 0.3f : 0.15f) : sectionColour);
+		gr.fillRoundedRectangle(area, 5.0f);
+		if (live && enabled)
+		{
+			gr.setColour(outline);
+			gr.drawRoundedRectangle(area, 5.0f, outlineWidth);
+		}
+		return;
+	}
+
 	gr.setColour(fill);
 	if (tab)
 	{

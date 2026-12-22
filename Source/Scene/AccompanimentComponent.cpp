@@ -339,7 +339,23 @@ AccompanimentComponent::AccompanimentComponent(Settings& settings, PianoControll
 		initButton(endingButtons[i], String(i + 1));
 		endingButtons[i].setTooltip(GuiHelper::WithoutShortcut(TRANS("Ending NUMBER (Ctrl+NUMBER)").replace("NUMBER", String(i + 1))));
 	}
-	initButton(autoFillButton, TRANS("Auto Fill"));
+	// the buttons that play a part of the style stand out from the others (see LookAndFeel)
+	for (TextButton& button : introButtons)
+	{
+		button.getProperties().set("section", true);
+	}
+	for (TextButton& button : mainButtons)
+	{
+		button.getProperties().set("section", true);
+	}
+	for (TextButton& button : endingButtons)
+	{
+		button.getProperties().set("section", true);
+	}
+	fillInButton.getProperties().set("section", true);
+	breakButton.getProperties().set("section", true);
+
+	initButton(autoFillButton, TRANS("Auto Fill").replace(" ", "\n")); // narrow and high: in two lines
 	autoFillButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("When on, a fill in is played before the new main section when the main section is changed (A)")));
 	initButton(fillInButton, TRANS("Fill In"));
 	fillInButton.setTooltip(GuiHelper::WithoutShortcut(TRANS("One measure of fill in, staying in the same main section (F)")));
@@ -568,28 +584,32 @@ void AccompanimentComponent::resized()
 	startButton.setBounds(16, 350, 128, 32);
 	syncStartButton.setBounds(156, 350, 128, 32);
 	positionLabel.setBounds(296, 350, 128, 32);
-	// sections: square buttons, and the buttons in their rows as high as they
+	// sections: four columns of equal buttons (Fill In after the intros, Break after the
+	// endings), then Auto Fill and OTS in a column of their own at the right edge
 	const int sectionHeight = 44;
+	const int sectionWidth = 64;
+	const int sectionStep = sectionWidth + 6;
+	const int sectionX = 74; // left of the line of the lists: the short labels leave room
 	const int sectionY[3] = {402, 402 + sectionHeight + 8, 402 + 2 * (sectionHeight + 8)};
-	introLabel.setBounds(16, sectionY[0], 70, sectionHeight);
-	mainLabel.setBounds(16, sectionY[1], 70, sectionHeight);
-	endingLabel.setBounds(16, sectionY[2], 70, sectionHeight);
+	introLabel.setBounds(16, sectionY[0], 55, sectionHeight);
+	mainLabel.setBounds(16, sectionY[1], 55, sectionHeight);
+	endingLabel.setBounds(16, sectionY[2], 55, sectionHeight);
 	for (int i = 0; i < NumIntros; i++)
 	{
-		introButtons[i].setBounds(90 + i * 48, sectionY[0], 44, sectionHeight);
+		introButtons[i].setBounds(sectionX + i * sectionStep, sectionY[0], sectionWidth, sectionHeight);
 	}
 	for (int i = 0; i < NumMains; i++)
 	{
-		mainButtons[i].setBounds(90 + i * 48, sectionY[1], 44, sectionHeight);
+		mainButtons[i].setBounds(sectionX + i * sectionStep, sectionY[1], sectionWidth, sectionHeight);
 	}
 	for (int i = 0; i < NumEndings; i++)
 	{
-		endingButtons[i].setBounds(90 + i * 48, sectionY[2], 44, sectionHeight);
+		endingButtons[i].setBounds(sectionX + i * sectionStep, sectionY[2], sectionWidth, sectionHeight);
 	}
-	autoFillButton.setBounds(290, sectionY[0], 134, sectionHeight);
-	fillInButton.setBounds(290, sectionY[1], 64, sectionHeight);
-	breakButton.setBounds(360, sectionY[1], 64, sectionHeight);
-	otsButton.setBounds(290, sectionY[2], 134, sectionHeight);
+	fillInButton.setBounds(sectionX + NumIntros * sectionStep, sectionY[0], sectionWidth, sectionHeight);
+	breakButton.setBounds(sectionX + NumEndings * sectionStep, sectionY[2], sectionWidth, sectionHeight);
+	autoFillButton.setBounds(360, sectionY[0], 64, sectionY[1] + sectionHeight - sectionY[0]);
+	otsButton.setBounds(360, sectionY[2], 64, sectionHeight);
 	// volume
 	volumeLabel.setBounds(16, 570, 170, 24);
 	volumeSlider.setBounds(186, 570, 238, 24);
@@ -601,10 +621,10 @@ void AccompanimentComponent::resized()
 	partGroupButtons[PianoController::sgOthers].setBounds(315, 612, 109, 28);
 	// registration memories: Memory in the column of the labels, the numbers spread
 	// evenly from the line of the lists to the right edge
-	memoryButton.setBounds(16, 658, 70, 32);
+	memoryButton.setBounds(16, 658, 70, 38);
 	for (int i = 0; i < NumRegistrations; i++)
 	{
-		registrationButtons[i].setBounds(90 + i * 296 / (NumRegistrations - 1), 658, 38, 32);
+		registrationButtons[i].setBounds(90 + i * 296 / (NumRegistrations - 1), 658, 38, 38);
 	}
 }
 
