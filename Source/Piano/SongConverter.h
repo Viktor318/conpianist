@@ -46,6 +46,10 @@
 //     normalized: together they sound as the song does, and do not go over full scale. A part that turns out silent gets no file.
 //     The files are put beside the song only when every pass of the song has succeeded.
 //
+// Before the first song a quiet test note is played on the piano: it has to arrive on the
+// audio input, clearly above the noise that is there without it. If it does not (twice),
+// nothing is recorded: the run ends with Report::noTestSound.
+//
 // Used on the message thread only (the file is written on a thread of its own). What it
 // needs of the program is behind Host, so it can be tested without the piano.
 class SongConverter : private Timer
@@ -69,6 +73,12 @@ public:
 		virtual bool IsSessionReady() = 0;
 		// Still the own player on the piano (the user has not chosen another one).
 		virtual bool IsSessionIntact() = 0;
+		// The test note (see above): the piano is made ready for it, it is switched on and
+		// off, and what was changed for it is given back. EndTest is called after PrepareTest
+		// in every case.
+		virtual void PrepareTest() = 0;
+		virtual void TestNote(bool on) = 0;
+		virtual void EndTest() = 0;
 		virtual void LoadFile(const File& file) = 0;
 		virtual bool IsFileLoaded(const File& file) = 0; // the song of the player is this file
 		virtual int GetLoadCount() = 0;                  // counted up when a song is loaded
@@ -102,6 +112,7 @@ public:
 	{
 		stIdle,
 		stBeginning, // waiting for the own player on the piano
+		stTesting,   // the test note is played
 		stLoading,   // the song was asked for
 		stSettling,  // loaded and prepared; the audio is armed
 		stStarting,  // started; waiting until the player plays
@@ -121,6 +132,7 @@ public:
 		StringArray failed;          // could not be loaded or recorded ...
 		StringArray failedReasons;   // ... and why (in English: to be translated when shown)
 		bool cancelled = false;      // by the user
+		bool noTestSound = false;    // the test note did not arrive on the audio input: nothing was recorded
 		String aborted;              // the reason (in English), if the run ended by itself before the end of the list
 	};
 
@@ -157,6 +169,14 @@ public:
 
 	static const int TickMs = 50;
 	static const int BeginTimeoutMs = 10000;
+	// The test note: a pause (what sounded before fades), the noise is measured, the note
+	// sounds and is measured, all this at most TestTries times; a pause before the first song.
+	static const int TestPauseMs = 500;
+	static const int TestQuietMs = 500;
+	static const int TestNoteMs = 600;
+	static const int TestTries = 2;
+	static constexpr float TestMinLevel = 0.003f; // -50 dBFS: the note has to be louder than this ...
+	static constexpr float TestNoiseFactor = 3.0f; // ... and than this many times the noise
 	static const int LoadTimeoutMs = 20000;
 	static const int SettleMs = 800;       // after the song is loaded and prepared, before it is started
 	static const int StartTimeoutMs = 5000;
@@ -183,6 +203,12 @@ private:
 	SongAudio::Fingerprint m_fingerprint; // of the MIDI file, taken before it is loaded
 	Report m_report;
 	bool m_session = false;
+	enum TestStep { tsPause, tsQuiet, tsNote, tsDone };
+	TestStep m_testStep = tsPause;
+	int m_testTry = 0;
+	float m_testNoise = 0.0f;
+	bool m_testPrepared = false; // PrepareTest was called, EndTest not yet
+	bool m_testNoteOn = false;
 	bool m_separate = false;
 	// the passes of the song: the parts to record (-1: the whole song); empty until the song
 	// is loaded the first time
@@ -217,6 +243,10 @@ private:
 	void timerCallback() override;
 	void setState(State state);
 	void changed();
+	void beginTest();
+	void tickTest(double inState);
+	void setTestStep(TestStep step);
+	void endTest();
 	void next();              // the next song to record, or the end of the run
 	void beginSong(int index);
 	void beginPass();

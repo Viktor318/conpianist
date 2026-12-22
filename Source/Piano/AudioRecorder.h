@@ -55,6 +55,12 @@ public:
 	void Release();
 	bool IsOpen() const;          // a device with an input is open
 	bool HasChosenDevice() const; // a device was chosen on the Audio tab
+	// The name of the open audio input, to be shown (iPad: that of its channels, the device
+	// is the same for every input there); empty: none is open.
+	String GetInputName() const;
+	// The open input looks like that of the piano, by the names of the device and of its
+	// channels: "CSP", "Clavinova", or the driver of Yamaha (ASIO, named after the driver).
+	bool IsPianoInput() const;
 	void SaveState();             // the chosen device and its setup, into the settings (the part that is not open now is kept)
 	// The input latency the driver reports, in samples; the sample rate (0: no device).
 	int GetInputLatencySamples() const;

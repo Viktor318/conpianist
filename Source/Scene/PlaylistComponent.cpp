@@ -89,8 +89,9 @@ bool PlaylistConverterHost::CanBegin()
 		pianoController.GetRecorder().GetState() == LiveRecorder::stIdle;
 }
 
-bool PlaylistConverterHost::Open(String& reason)
+bool PlaylistConverterHost::Open(String& reason, bool& inSettings)
 {
+	inSettings = false;
 	if (!pianoController.IsLocalPlaybackAvailable())
 	{
 		reason = TRANS("The piano is not connected over USB: the songs are played by ConPianist's own player on the piano.");
@@ -106,6 +107,7 @@ bool PlaylistConverterHost::Open(String& reason)
 	}
 	if (audioRecorder.IsSynthSource())
 	{
+		inSettings = true;
 		reason = TRANS("The source of the sound recording is the built-in synthesizer. Choose the audio input of the piano in the MIDI and Audio Settings.");
 		return false;
 	}
@@ -117,6 +119,7 @@ bool PlaylistConverterHost::Open(String& reason)
 	if (!audioRecorder.IsOpen())
 	{
 		Close();
+		inSettings = true;
 		reason = TRANS("The audio input cannot be opened. Choose the audio input of the piano on the Audio tab of the MIDI and Audio Settings.");
 		return false;
 	}
@@ -202,6 +205,33 @@ bool PlaylistConverterHost::IsSessionReady()
 bool PlaylistConverterHost::IsSessionIntact()
 {
 	return pianoController.GetPlaybackSource() == PianoController::psLocal && pianoController.IsLocalPlaybackAvailable();
+}
+
+static const int TestNoteNumber = 60; // middle C
+static const int TestNoteVelocity = 60;
+static const int TestNoteVolume = 100;
+
+void PlaylistConverterHost::PrepareTest()
+{
+	// (the last song may have faded out, or its channel 1 may be turned down)
+	oldTestVolume = pianoController.GetEnabled(PianoController::chMidi1) ? pianoController.GetVolume(PianoController::chMidi1) : -1;
+	pianoController.SetVolume(PianoController::chMidi1, TestNoteVolume);
+	pianoController.SendMidiMessage(MidiMessage::controllerEvent(1, 11, 127)); // expression
+}
+
+void PlaylistConverterHost::TestNote(bool on)
+{
+	pianoController.SendMidiMessage(on ? MidiMessage::noteOn(1, TestNoteNumber, (uint8)TestNoteVelocity) :
+		MidiMessage::noteOff(1, TestNoteNumber));
+}
+
+void PlaylistConverterHost::EndTest()
+{
+	if (oldTestVolume >= 0)
+	{
+		pianoController.SetVolume(PianoController::chMidi1, oldTestVolume);
+		oldTestVolume = -1;
+	}
 }
 
 bool PlaylistConverterHost::IsFileLoaded(const File& file)
@@ -554,6 +584,10 @@ void PlaylistComponent::UpdateInfo()
 		{
 			text = TRANS("Converting: the next part follows");
 		}
+		else if (state == SongConverter::stTesting)
+		{
+			text = TRANS("Converting: testing the sound of the piano");
+		}
 		else if (index >= 0)
 		{
 			text = TRANS("Loading: SONGNAME").replace("SONGNAME", song);
@@ -635,8 +669,14 @@ void PlaylistComponent::ConvertClicked()
 		return;
 	}
 	String reason;
-	if (!converterHost.Open(reason))
+	bool inSettings = false;
+	if (!converterHost.Open(reason, inSettings))
 	{
+		if (inSettings)
+		{
+			ShowInputWarning(reason, converterHost, this);
+			return;
+		}
 		AlertWindow::showAsync(MessageBoxOptions()
 				.withIconType(MessageBoxIconType::WarningIcon)
 				.withTitle(TRANS("Convert to FLAC"))
@@ -646,6 +686,58 @@ void PlaylistComponent::ConvertClicked()
 			nullptr);
 		return;
 	}
+	if (converterHost.IsPianoInput())
+	{
+		AskToConvert();
+		return;
+	}
+	// another input (e.g. a microphone) was left chosen; the piano may also be connected to
+	// it by a cable, so it can be used
+	AlertWindow::showAsync(MessageBoxOptions()
+			.withIconType(MessageBoxIconType::WarningIcon)
+			.withTitle(TRANS("Convert to FLAC"))
+			.withMessage(TRANS("The audio input does not look like that of the piano:") + "\n\n" +
+				converterHost.GetInputName() + "\n\n" +
+				TRANS("If the sound of the piano does not come in there, the recordings will not hold it."))
+			.withButton(TRANS("Settings"), 2)
+			.withButton(TRANS("Use this one"), 1)
+			.withButton(TRANS("Cancel"), 0)
+			.withAssociatedComponent(this),
+		[this, self = Component::SafePointer<Component>(this), host = &converterHost](int button)
+		{
+			if (self != nullptr && button == 1)
+			{
+				AskToConvert();
+				return;
+			}
+			host->Close();
+			if (button == 2 && host->onShowAudioSettings)
+			{
+				host->onShowAudioSettings();
+			}
+		});
+}
+
+void PlaylistComponent::ShowInputWarning(const String& message, PlaylistConverterHost& host, Component* component)
+{
+	AlertWindow::showAsync(MessageBoxOptions()
+			.withIconType(MessageBoxIconType::WarningIcon)
+			.withTitle(TRANS("Convert to FLAC"))
+			.withMessage(message)
+			.withButton(TRANS("Settings"), 1)
+			.withButton(TRANS("Cancel"), 0)
+			.withAssociatedComponent(component),
+		[host = &host](int button)
+		{
+			if (button == 1 && host->onShowAudioSettings)
+			{
+				host->onShowAudioSettings();
+			}
+		});
+}
+
+void PlaylistComponent::AskToConvert()
+{
 	// the warning: nothing else may sound while the songs are recorded
 	AlertWindow::showAsync(MessageBoxOptions()
 			.withIconType(MessageBoxIconType::WarningIcon)
@@ -654,6 +746,8 @@ void PlaylistComponent::ConvertClicked()
 					TRANS("The songs of the playlist are played on the piano one after the other, without repeating, and their sound is recorded: each song once for each of its parts (right hand, left hand, backing). It takes about three times as long as the songs last.") :
 					TRANS("The songs of the playlist are played on the piano one after the other, once each, without repeating, and their sound is recorded. It takes as long as the songs last.")) + "\n\n" +
 				TRANS("Do not play the piano meanwhile, and keep the microphone and the Aux In silent: everything that sounds gets into the recording.") + "\n\n" +
+				TRANS("Audio input: INPUTNAME").replace("INPUTNAME", converterHost.GetInputName()) + "\n" +
+				TRANS("First a quiet test note sounds on the piano.") + "\n\n" +
 				TRANS("Can the conversion begin?"))
 			.withButton(TRANS("OK"), 1)
 			.withButton(TRANS("Cancel"), 0)

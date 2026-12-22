@@ -163,6 +163,108 @@ void SongConverter::Cancel()
 	finish();
 }
 
+void SongConverter::beginTest()
+{
+	AudioCapture& capture = m_host.GetCapture();
+	capture.Clear();
+	if (!capture.Arm())
+	{
+		abort("the audio input is not running");
+		return;
+	}
+	m_testTry = 0;
+	m_testPrepared = true;
+	m_host.PrepareTest();
+	setTestStep(tsPause);
+}
+
+void SongConverter::setTestStep(TestStep step)
+{
+	m_testStep = step;
+	m_host.GetCapture().TakeRecentPeak(); // (the level is measured from here on)
+	setState(stTesting);
+}
+
+void SongConverter::tickTest(double inState)
+{
+	AudioCapture& capture = m_host.GetCapture();
+	if (!m_host.IsSessionIntact())
+	{
+		abort("another player was chosen");
+		return;
+	}
+	if (capture.HasFailed())
+	{
+		abort("the audio input has stopped");
+		return;
+	}
+	switch (m_testStep)
+	{
+		case tsPause:
+			if (inState >= TestPauseMs)
+			{
+				setTestStep(tsQuiet);
+			}
+			break;
+
+		case tsQuiet:
+			if (inState >= TestQuietMs)
+			{
+				m_testNoise = capture.TakeRecentPeak();
+				m_testNoteOn = true;
+				m_host.TestNote(true);
+				setTestStep(tsNote);
+			}
+			break;
+
+		case tsNote:
+			if (inState >= TestNoteMs)
+			{
+				const float level = capture.TakeRecentPeak();
+				const bool arrived = level >= jmax(TestMinLevel, m_testNoise * TestNoiseFactor);
+				m_testNoteOn = false;
+				m_host.TestNote(false);
+				m_testTry++;
+				Logger::writeToLog("Convert to FLAC: test note " + String(m_testTry) + ": " +
+					String(Decibels::gainToDecibels(level), 1) + " dBFS, without it " +
+					String(Decibels::gainToDecibels(m_testNoise), 1) + " dBFS: " + (arrived ? "arrived" : "not arrived"));
+				if (!arrived && m_testTry >= TestTries)
+				{
+					m_report.noTestSound = true;
+					finish();
+					return;
+				}
+				if (arrived)
+				{
+					endTest(); // (its settings arrive at the piano before those of the song)
+				}
+				setTestStep(arrived ? tsDone : tsPause);
+			}
+			break;
+
+		case tsDone:
+			if (inState >= TestPauseMs)
+			{
+				next();
+			}
+			break;
+	}
+}
+
+void SongConverter::endTest()
+{
+	if (m_testNoteOn)
+	{
+		m_testNoteOn = false;
+		m_host.TestNote(false);
+	}
+	if (m_testPrepared)
+	{
+		m_testPrepared = false;
+		m_host.EndTest();
+	}
+}
+
 void SongConverter::next()
 {
 	for (int index = m_current + 1; index < (int)m_songs.size(); index++)
@@ -273,6 +375,7 @@ void SongConverter::finish()
 	stopTimer();
 	if (m_session)
 	{
+		endTest(); // (if it was going on)
 		m_session = false;
 		m_host.GetCapture().Clear();
 		m_host.EndSession();
@@ -281,6 +384,7 @@ void SongConverter::finish()
 	Logger::writeToLog("Convert to FLAC: ended: " + String(m_report.converted.size()) + " recorded, " +
 		String(m_report.skippedExisting.size()) + " recorded already, " + String(m_report.skippedNoFile.size()) + " without MIDI file, " +
 		String(m_report.failed.size()) + " not recorded" + (m_report.cancelled ? ", stopped by the user" : "") +
+		(m_report.noTestSound ? ", the test note did not arrive" : "") +
 		(m_report.aborted.isNotEmpty() ? ", ended early: " + m_report.aborted : String()));
 	changed();
 	if (onFinished)
@@ -306,12 +410,17 @@ void SongConverter::Tick()
 	{
 		if (m_host.IsSessionReady())
 		{
-			next();
+			beginTest();
 		}
 		else if (inState > BeginTimeoutMs)
 		{
 			abort("the own player on the piano could not be chosen");
 		}
+		return;
+	}
+	if (m_state == stTesting)
+	{
+		tickTest(inState);
 		return;
 	}
 	const File file = m_songs[(size_t)m_current].file;
@@ -327,6 +436,7 @@ void SongConverter::Tick()
 	{
 		case stIdle:
 		case stBeginning:
+		case stTesting:
 			break;
 
 		case stLoading:

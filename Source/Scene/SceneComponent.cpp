@@ -702,9 +702,11 @@ SceneComponent::SceneComponent (Settings& settings)
 	// Playlist window may be closed by then)
 	converterHost = std::make_unique<PlaylistConverterHost>(pianoController, *playlistPlayer,
 		[this]() -> AudioRecorder& { return getAudioRecorder(); });
+	converterHost->onShowAudioSettings = [this]() { showAudioInput(true); };
 	songConverter = std::make_unique<SongConverter>(*converterHost);
 	songConverter->onFinished = [this](const SongConverter::Report& report)
 		{
+			const String inputName = converterHost->GetInputName(); // (known while it is open)
 			converterHost->Close();
 			pianoController.SongAudioChanged(); // (the Audio button of the left panel)
 			chooseDefaultPlaybackSource();      // (not asked during the conversion)
@@ -714,6 +716,15 @@ SceneComponent::SceneComponent (Settings& settings)
 				{
 					selector->Refresh(); // the new recordings in the Sound column
 				}
+			}
+			if (report.noTestSound)
+			{
+				PlaylistComponent::ShowInputWarning(
+					TRANS("The test note of the piano has not arrived on the audio input, so the conversion has not begun.") + "\n\n" +
+					TRANS("Audio input: INPUTNAME").replace("INPUTNAME", inputName) + "\n\n" +
+					TRANS("Check that the audio input of the piano is chosen, and that its level is not turned down."),
+					*converterHost, this);
+				return;
 			}
 			AlertWindow::showAsync(MessageBoxOptions()
 					.withIconType(MessageBoxIconType::InfoIcon)
@@ -2980,7 +2991,7 @@ void SceneComponent::showStyleMixer()
 // The MIDI and Audio Settings window (Main menu, Tools): the MIDI In, the MIDI Out and the
 // SoundFont, and the audio input for the audio recording. Not modal, like the other
 // windows; its audio device is open only while its Audio tab is shown.
-void SceneComponent::showAudioInput()
+void SceneComponent::showAudioInput(bool audioTab)
 {
 	if (!audioInputWindow)
 	{
@@ -2990,6 +3001,10 @@ void SceneComponent::showAudioInput()
 		{
 			audioInputWindow->centreAroundComponent(this, audioInputWindow->getWidth(), audioInputWindow->getHeight());
 		}
+	}
+	if (audioTab)
+	{
+		audioInputWindow->ShowAudioTab();
 	}
 	audioInputWindow->setVisible(true);
 	audioInputWindow->setMinimised(false); // opened again while it is minimised

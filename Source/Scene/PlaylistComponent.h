@@ -83,14 +83,25 @@ public:
 
 	// (for the button) the piano can be played by the own player, and nothing is recorded now
 	bool CanBegin();
-	// Opens the audio input. False: a run cannot begin, "reason" tells why (translated).
-	bool Open(String& reason);
+	// Opens the audio input. False: a run cannot begin, "reason" tells why (translated);
+	// "inSettings": it can be put right on the Audio tab of the MIDI and Audio Settings.
+	bool Open(String& reason, bool& inSettings);
 	void Close();
+	// (between Open and Close) the name of the audio input, and whether it looks like that of the piano
+	String GetInputName() { return getAudioRecorder().GetInputName(); }
+	bool IsPianoInput() { return getAudioRecorder().IsPianoInput(); }
+	// Shows the Audio tab of the MIDI and Audio Settings (set by the main window).
+	std::function<void()> onShowAudioSettings;
 
 	void BeginSession() override;
 	void EndSession() override;
 	bool IsSessionReady() override;
 	bool IsSessionIntact() override;
+	// The test note sounds on channel 1 of the song, with the voice that is there; the
+	// volume of the channel is set for it, and set back.
+	void PrepareTest() override;
+	void TestNote(bool on) override;
+	void EndTest() override;
 	// (without its score: nothing but the playing is to happen during a recording)
 	void LoadFile(const File& file) override;
 	bool IsFileLoaded(const File& file) override;
@@ -119,6 +130,7 @@ private:
 	PianoController::PlaybackSource oldSource = PianoController::psPiano;
 	bool oldSourceAutomatic = false;
 	int oldTranspose = 0;
+	int oldTestVolume = -1; // of the channel of the test note; -1: not to be set back
 	bool oldParts[SongAudio::NumParts] = {true, true, true}; // the parts (right, left, backing) that sounded before the session
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PlaylistConverterHost)
@@ -150,6 +162,8 @@ public:
 	void ConverterChanged() override;
 	// What a run of the converter did, as shown when it has ended (translated).
 	static String ReportText(const SongConverter::Report& report);
+	// A warning about the audio input, with a button that opens its settings.
+	static void ShowInputWarning(const String& message, PlaylistConverterHost& host, Component* component);
 
 	// TableListBoxModel
 	int getNumRows() override;
@@ -186,6 +200,7 @@ private:
 	void UpdateInfo();
 	void ClearList();
 	void ConvertClicked();
+	void AskToConvert(); // the last question before it begins
 	void StartConverting();
 	void timerCallback() override; // (while the converter runs: the time in the info line)
 

@@ -120,6 +120,7 @@ public:
 	MidiAudioSettingsWindow(Settings& settings, AudioRecorder& audioRecorder);
 	void visibilityChanged() override;
 	void moved() override;
+	void ShowAudioTab();
 	// Moves the window where it was the last time; false if that is not known (or not
 	// on a screen any more).
 	bool RestorePosition();

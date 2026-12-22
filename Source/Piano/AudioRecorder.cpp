@@ -585,6 +585,48 @@ bool AudioRecorder::IsOpen() const
 		device->getActiveInputChannels().countNumberOfSetBits() > 0;
 }
 
+// The names of the open channels of the input.
+static StringArray ActiveInputChannelNames(AudioIODevice& device)
+{
+	const StringArray all = device.getInputChannelNames();
+	const BigInteger active = device.getActiveInputChannels();
+	StringArray names;
+	for (int i = 0; i < all.size(); i++)
+	{
+		if (active[i])
+		{
+			names.add(all[i]);
+		}
+	}
+	return names;
+}
+
+String AudioRecorder::GetInputName() const
+{
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	if (synthSource != nullptr || device == nullptr || device->getActiveInputChannels().isZero())
+	{
+		return String();
+	}
+#if JUCE_IOS
+	return ActiveInputChannelNames(*device).joinIntoString(", ");
+#else
+	const String name = deviceManager.getAudioDeviceSetup().inputDeviceName;
+	return name.isNotEmpty() ? name : device->getName();
+#endif
+}
+
+bool AudioRecorder::IsPianoInput() const
+{
+	const String name = GetInputName();
+	if (name.isEmpty())
+	{
+		return false;
+	}
+	const String names = name + " " + ActiveInputChannelNames(*deviceManager.getCurrentAudioDevice()).joinIntoString(" ");
+	return names.containsIgnoreCase("CSP") || names.containsIgnoreCase("Clavinova") || names.containsIgnoreCase("Yamaha");
+}
+
 bool AudioRecorder::HasChosenDevice() const
 {
 	return synthSource != nullptr || settings.audioState.isNotEmpty();

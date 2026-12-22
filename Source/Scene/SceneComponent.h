@@ -107,7 +107,7 @@ public:
 	void showStyleMixer();
 	void showBalance();
 	void showPianoRoom();
-	void showAudioInput();
+	void showAudioInput(bool audioTab = false);
 	// showSong: the loaded song is shown in it (a click on the song's name); otherwise it is
 	// opened where it was left (the Song Selector button of the top bar)
 	void showSongSelector(bool showSong = false);

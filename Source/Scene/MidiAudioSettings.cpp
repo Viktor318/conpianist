@@ -393,6 +393,11 @@ void MidiAudioSettingsWindow::visibilityChanged()
 	}
 }
 
+void MidiAudioSettingsWindow::ShowAudioTab()
+{
+	content->ShowTab(MidiAudioSettingsComponent::tabAudio);
+}
+
 // The position is remembered (saved with the settings when the program exits).
 void MidiAudioSettingsWindow::moved()
 {
