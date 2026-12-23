@@ -1228,10 +1228,14 @@ def build(path, out_path):
             split = []
             for s, e, ps, tin, tout in pieces:
                 cuts = [s]
+                # (a note held over a whole beat in triplets - the triplets are in the other hand - is not split:
+                #  only where the note starts or ends within the triplets)
                 for bstart, (blen, d, trip) in divisions.items():
-                    if trip and s < bstart < e:
+                    if not trip or (ps is not None and s <= bstart and e >= bstart + blen):
+                        continue
+                    if s < bstart < e:
                         cuts.append(bstart)
-                    if trip and s < bstart + blen < e:
+                    if s < bstart + blen < e:
                         cuts.append(bstart + blen)
                 # a note starting off the beat is tied over at the next beat (the beat stays visible);
                 # but a note of one beat from the middle of a beat (an eighth, a quarter, an eighth) is
@@ -1254,7 +1258,7 @@ def build(path, out_path):
             for s, e, ps, tin, tout in split:
                 bstart = max((b for b in divisions if b <= s), default=None)
                 tri = bstart is not None and divisions[bstart][2] and s < bstart + divisions[bstart][0] \
-                    and not (s == bstart and e == bstart + divisions[bstart][0])
+                    and not (s == bstart and e >= bstart + divisions[bstart][0])
                 parts = triplet_parts(e - s, ppq) if tri else straight_parts(e - s)
                 t = s
                 for k, (v, typ, dots, mark) in enumerate(parts):
