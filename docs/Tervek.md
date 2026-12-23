@@ -20,6 +20,7 @@ Ez a fájl a ConPianist jövőbeli fejlesztéseit gyűjti egy helyre. Új ötlet
 Ide bármikor beírható egy új ötlet, egy sorban, akár félkészen is. A következő alkalommal kerül a megfelelő csomagba, a munkaigény és a függőségek megjelölésével.
 
 - **Általános „Beállítások” ablak** (Viktor terve, december 19.; „hamarosan”): új ablak, ahol a programmal kapcsolatos minden beállítás egy helyen állítható, például az állapot mentése kilépéskor, az ablakok helyének mentése, és a kotta felajánlása MIDI-fájlból (lásd „5.5 – Kotta létrehozása MIDI-fájlból a Dalválasztóban”). UI-munka: előtte skicc; össze kell gyűjteni, mely beállítások vannak ma menükben és más ablakokban.
+- **Pop24 The House Of The Rising Sun: 6/8-os kotta** (Viktor, december 23.; „majd később”): a gépi kotta (`midi2musicxml`) most végig 4/4-ben van, tele triolával; 6/8-ban ezek sima nyolcadok lennének. Eldöntendő: egy mostani ütemben két akkord van (Am–C, D–F), 6/8-ban akkordonként egy ütem lenne, tehát kétszer annyi ütem; meg kell nézni, mit jelent ez az ütemkövetésnél lejátszáskor. A MIDI nem módosul.
 
 ## Folyamatban
 
