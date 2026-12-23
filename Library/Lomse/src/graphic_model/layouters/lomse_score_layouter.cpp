@@ -1447,7 +1447,11 @@ void ShapesCreator::continue_engraving_relobj(ImoRelObj* pRO, const AuxObjContex
 {
     RelObjEngraver* pEngrv
         = static_cast<RelObjEngraver*>(m_engravers.get_engraver(pRO));
-    pEngrv->set_middle_staffobj(pRO, aoc);
+
+    //ConPianist fork: pEngrv could not exist, as in the methods below (a crash with
+    //Classic28 Impromptu op.90-2)
+    if (pEngrv)
+        pEngrv->set_middle_staffobj(pRO, aoc);
 }
 
 //---------------------------------------------------------------------------------------

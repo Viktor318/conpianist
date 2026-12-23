@@ -14,6 +14,8 @@
 #include "lomse_injectors.h"
 #include "lomse_engraver.h"
 
+#include <set>
+
 namespace lomse
 {
 
@@ -73,6 +75,14 @@ protected:
     void compute_control_points(int type);
     //void add_user_displacements(int iSlur, UPoint* points);
     void find_contour_reference_points();
+
+    //ConPianist fork: the digits of a fingering beside the end notes of the slur
+    bool is_fingering_over_slur_end(GmoShape* pShape);
+    void compute_slur(int type);
+    bool crosses_digits_beside();
+    std::set<GmoShape*> m_digitsBeside;
+    bool m_fIgnoreDigitsBeside = true;
+
     void compute_baseline();
 
     void compute_start_point();

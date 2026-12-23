@@ -469,6 +469,44 @@ vector<UPoint> VerticalProfile::get_max_profile_points(LUnits xStart, LUnits xEn
     return dataPoints;
 }
 
+//---------------------------------------------------------------------------------------
+//ConPianist fork: the limit in an interval, without the shapes to ignore
+LUnits VerticalProfile::get_limit_for(bool fMax, LUnits xStart, LUnits xEnd, int idxStaff,
+                                      const ShapeFilter& ignore)
+{
+    LUnits y = (fMax ? LOMSE_PAPER_LOWER_LIMIT : LOMSE_PAPER_UPPER_LIMIT);
+    list<VProfilePoint>* pPoints = (fMax ? m_xMax[idxStaff] : m_xMin[idxStaff]);
+    PointsIterator it = locate_insertion_point(pPoints, xStart);
+    if (it != pPoints->begin())
+        --it;
+    for (; it != pPoints->end() && (*it).x <= xEnd; ++it)
+    {
+        if ((*it).shape && ignore((*it).shape))
+            continue;
+        y = (fMax ? max(y, (*it).y) : min(y, (*it).y));
+    }
+    return y;
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist fork: the profile points in an interval, without the shapes to ignore
+vector<UPoint> VerticalProfile::get_profile_points(bool fMax, LUnits xStart, LUnits xEnd,
+                                                   int idxStaff, const ShapeFilter& ignore)
+{
+    vector<UPoint> dataPoints;
+    const LUnits yNothing = (fMax ? LOMSE_PAPER_LOWER_LIMIT : LOMSE_PAPER_UPPER_LIMIT);
+    list<VProfilePoint>* pPoints = (fMax ? m_xMax[idxStaff] : m_xMin[idxStaff]);
+    PointsIterator it = locate_insertion_point(pPoints, xStart);
+    if (it != pPoints->begin())
+        --it;
+    for (; it != pPoints->end() && (*it).x <= xEnd; ++it)
+    {
+        if ((*it).y != yNothing && !((*it).shape && ignore((*it).shape)))
+            dataPoints.push_back( UPoint((*it).x, (*it).y) );
+    }
+    return dataPoints;
+}
+
 ////---------------------------------------------------------------------------------------
 //AuxShapesAligner* VerticalProfile::get_current_aux_shapes_aligner(int staff, bool fAbove)
 //{

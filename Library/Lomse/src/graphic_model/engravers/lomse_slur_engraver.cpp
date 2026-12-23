@@ -129,13 +129,57 @@ GmoShape* SlurEngraver::create_last_shape(const RelObjEngravingContext& ctx)
 }
 
 //---------------------------------------------------------------------------------------
-GmoShape* SlurEngraver::create_shape(int type)
+//ConPianist: the steps to compute the slur, taken out of create_shape()
+void SlurEngraver::compute_slur(int type)
 {
     compute_start_end_points(type);
     apply_rules_for_start_end_points(type);
     find_contour_reference_points();
     compute_baseline();
     compute_control_points(type);
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: true if the computed curve goes through one of the digits found beside the
+//end notes
+bool SlurEngraver::crosses_digits_beside()
+{
+    const int numSteps = 100;
+    for (GmoShape* pDigit : m_digitsBeside)
+    {
+        for (int i = 0; i <= numSteps; ++i)
+        {
+            float t = float(i) / float(numSteps);
+            float u = 1.0f - t;
+            LUnits x = u*u*u*x0 + 3.0f*u*u*t*x1 + 3.0f*u*t*t*x2 + t*t*t*x3;
+            LUnits y = u*u*u*y0 + 3.0f*u*u*t*y1 + 3.0f*u*t*t*y2 + t*t*t*y3;
+            if (x > pDigit->get_left() && x < pDigit->get_right()
+                && y > pDigit->get_top() && y < pDigit->get_bottom())
+                return true;
+        }
+    }
+    return false;
+}
+
+//---------------------------------------------------------------------------------------
+GmoShape* SlurEngraver::create_shape(int type)
+{
+    //ConPianist: if digits of a fingering stand beside an end note (see
+    //is_fingering_over_slur_end) the slur is computed without them and, only if it would
+    //cross them, again as if they were an obstacle like the others.
+    m_digitsBeside.clear();
+    m_fIgnoreDigitsBeside = true;
+    compute_slur(type);
+    if (crosses_digits_beside())
+    {
+        m_fIgnoreDigitsBeside = false;
+        compute_slur(type);
+        if (crosses_digits_beside())    //(crossed anyway: the flatter one)
+        {
+            m_fIgnoreDigitsBeside = true;
+            compute_slur(type);
+        }
+    }
     //add_user_displacements(0, &m_points[0]);
 
     ++m_numShapes;
@@ -157,6 +201,52 @@ GmoShape* SlurEngraver::create_shape(int type)
         pShape->set_add_to_vprofile(false);
 
     return pShape;
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: true for a digit of the fingering of an end note of the slur, if the digit
+//stands beside the notehead (two digits side by side, as "4 3") and the slur goes to the
+//notehead under the fingering, which stands beyond the stem of the note (fUnderFingering).
+//The slur has not to pass over such a digit: it stands just before the end of the slur,
+//and pushed it up steeply (Valse op.64-2, m.10). A digit centered on its note, and the
+//fingering of a beamed note, still count: the slur must not cross them.
+static bool conpianist_is_digit_beside(GmoShape* pShape, ImoNote* pNote,
+                                       GmoShapeNote* pNoteShape, bool fUnderFingering)
+{
+    if (!fUnderFingering || !pNote || !pNoteShape || !pShape->is_shape_fingering())
+        return false;
+
+    LUnits xCenter = (pShape->get_left() + pShape->get_right()) / 2.0f;
+    if (xCenter >= pNoteShape->get_notehead_left()
+        && xCenter <= pNoteShape->get_notehead_right())
+        return false;
+
+    ImoObj* pOwner = pShape->get_creator_imo();
+    while (pOwner && !pOwner->is_note())
+        pOwner = pOwner->get_parent_imo();
+    if (!pOwner)
+        return false;
+
+    ImoNote* pFingered = static_cast<ImoNote*>(pOwner);
+    return pFingered == pNote || (pFingered->is_in_chord() && pNote->is_in_chord()
+                                  && pFingered->get_chord() == pNote->get_chord());
+}
+
+//---------------------------------------------------------------------------------------
+bool SlurEngraver::is_fingering_over_slur_end(GmoShape* pShape)
+{
+    //the slur is at the side of the stem, but it is attached to the notehead
+    bool fStart = m_pStartNote && m_pStartNoteShape && !m_fStartOverStem
+                  && m_pStartNote->has_stem() && !m_pStartNote->is_beamed()
+                  && m_pStartNoteShape->is_up() != m_fSlurBelow;
+    bool fEnd = m_pEndNote && m_pEndNoteShape && !m_fEndOverStem
+                && m_pEndNote->has_stem() && !m_pEndNote->is_beamed()
+                && m_pEndNoteShape->is_up() != m_fSlurBelow;
+    bool fBeside = conpianist_is_digit_beside(pShape, m_pStartNote, m_pStartNoteShape, fStart)
+                   || conpianist_is_digit_beside(pShape, m_pEndNote, m_pEndNoteShape, fEnd);
+    if (fBeside)
+        m_digitsBeside.insert(pShape);
+    return fBeside && m_fIgnoreDigitsBeside;
 }
 
 //---------------------------------------------------------------------------------------
@@ -633,10 +723,9 @@ void SlurEngraver::compute_control_points(int type)
         points.push_back(UPoint(x0, y0));
         for (LUnits x = xs + tenths_to_logical(1.0f); x + step <= xe; x += step)
         {
-            pair<LUnits, GmoShape*> limit = (m_fSlurBelow
-                ? m_pVProfile->get_max_for(x, x + step, idxStaff)
-                : m_pVProfile->get_min_for(x, x + step, idxStaff));
-            LUnits y = limit.first;
+            LUnits y = m_pVProfile->get_limit_for(m_fSlurBelow, x, x + step, idxStaff,
+                [this](GmoShape* pShape) {
+                    return is_fingering_over_slur_end(pShape); });
             if (y <= LOMSE_PAPER_LOWER_LIMIT / 2.0f || y >= LOMSE_PAPER_UPPER_LIMIT / 2.0f)
                 continue;       //(nothing there)
             points.push_back(UPoint(x + step / 2.0f, y + (m_fSlurBelow ? space : -space)));
@@ -982,8 +1071,10 @@ void SlurEngraver::find_contour_reference_points()
     int idxStaff = (m_fSlurBelow ? max(m_idxStaffEnd, m_idxStaffStart)
                                  : min(m_idxStaffEnd, m_idxStaffStart));
 
-    vector<UPoint> data = (m_fSlurBelow ? m_pVProfile->get_max_profile_points(x0, x3, idxStaff)
-                                        : m_pVProfile->get_min_profile_points(x0, x3, idxStaff) );
+    //(ConPianist: without the digits beside the end notes, see is_fingering_over_slur_end)
+    vector<UPoint> data = m_pVProfile->get_profile_points(m_fSlurBelow, x0, x3, idxStaff,
+        [this](GmoShape* pShape) {
+            return is_fingering_over_slur_end(pShape); });
 
     //fix x coordinates for start and end points
     if (data.size() > 1)

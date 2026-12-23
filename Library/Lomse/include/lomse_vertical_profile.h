@@ -13,6 +13,7 @@
 #include "lomse_basic.h"
 
 #include <vector>
+#include <functional>
 #include <list>
 
 namespace lomse
@@ -91,6 +92,14 @@ public:
         interval [xStart, xEnd], and the shape responsible for that value. */
     std::pair<LUnits, GmoShape*> get_max_for(LUnits xStart, LUnits xEnd, int idxStaff);
     std::pair<LUnits, GmoShape*> get_min_for(LUnits xStart, LUnits xEnd, int idxStaff);
+
+    /** ConPianist fork: as get_max_for() / get_min_for() and the get_xxx_profile_points()
+        methods below, but the shapes for which 'ignore' returns true do not count. */
+    typedef std::function<bool (GmoShape*)> ShapeFilter;
+    LUnits get_limit_for(bool fMax, LUnits xStart, LUnits xEnd, int idxStaff,
+                         const ShapeFilter& ignore);
+    std::vector<UPoint> get_profile_points(bool fMax, LUnits xStart, LUnits xEnd,
+                                           int idxStaff, const ShapeFilter& ignore);
 
     /** Return minimun distance between max profile for staff idxStaff-1 and
         min profile for staff idxStaff. A negative distance means that
