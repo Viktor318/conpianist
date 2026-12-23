@@ -478,6 +478,7 @@ void SpAlgGourlay::do_spacing(int iColumnToTrace)
     compute_rods_ds_and_di();
     fix_neighborhood_spacing_problems(iColumnToTrace);
     compute_springs();
+    make_room_for_texts();      //ConPianist
 
     //all information ready. Proceed by columns
     int numInstruments = m_pScoreMeter->num_instruments();
@@ -601,6 +602,95 @@ void SpAlgGourlay::compute_springs()
     list<TimeSlice*>::iterator it;
     for (it = m_slices.begin(); it != m_slices.end(); ++it)
         (*it)->compute_spring_data(m_uSmin, m_alpha, m_dmin, fProportional, dsFixed);
+}
+
+//---------------------------------------------------------------------------------------
+void SpAlgGourlay::make_room_for_texts()
+{
+    //ConPianist: the texts of the directions below a staff (e.g. words sung where the
+    //piano has no note) do not take space in the spacing model, so the words of a measure
+    //with a rest were all at the same place, over each other, or crossed the barline.
+    //Here the distances are checked with a bit less than the natural width of the slices
+    //(force Fopt), as a system can be justified with a smaller force.
+    //Where a text does not fit before the next text of its staff, or in its measure, the
+    //missing space is added as fixed space, so the measure is wider.
+
+    TextMeter textMeter(m_libraryScope);
+    const int numStaves = m_pScoreMeter->num_staves();
+    vector<LUnits> textEnd(numStaves, 0.0f);        //end of last text + space
+    vector<LUnits> firstEnd(numStaves, 0.0f);       //end of first text, moved to the left
+    vector<int> numTexts(numStaves, 0);             //num.texts in this measure
+    const float F = 0.75f * m_Fopt;
+    LUnits xPos = 0.0f;         //position from the start of the measure
+    LUnits xNoteEnd = 0.0f;     //right side of the last note or rest
+
+    for (TimeSlice* pSlice : m_slices)
+    {
+        pSlice->apply_force(F);
+
+        if (pSlice->get_type() == TimeSlice::k_non_timed)
+        {
+            //all the texts of the slice are at the end of its fixed space
+            vector<LUnits> widths(numStaves, 0.0f);
+            LUnits missing = 0.0f;
+            ColStaffObjsEntry* pEntry = pSlice->get_first_entry();
+            for (int i=0; i < pSlice->get_num_entries(); ++i, pEntry = pEntry->get_next())
+            {
+                int iInstr = pEntry->num_instrument();
+                int iStaff = pEntry->staff();
+                int idxStaff = m_pScoreMeter->staff_index(iInstr, iStaff);
+                LUnits width = pSlice->measure_direction_text(pEntry->imo_object(), textMeter);
+                if (width > 0.0f)
+                {
+                    width += m_pScoreMeter->tenths_to_logical(8.0f, iInstr, iStaff);
+                    widths[idxStaff] = max(widths[idxStaff], width);
+                    if (numTexts[idxStaff] > 0)
+                        missing = max(missing, textEnd[idxStaff] - xPos - pSlice->get_width());
+                }
+            }
+            if (missing > 0.0f)
+                pSlice->increment_fixed_extent(missing);
+            pSlice->apply_force(F);
+
+            for (int i=0; i < numStaves; ++i)
+            {
+                if (widths[i] > 0.0f)
+                {
+                    textEnd[i] = xPos + pSlice->get_width() + widths[i];
+                    firstEnd[i] = xNoteEnd + widths[i];
+                    ++numTexts[i];
+                }
+            }
+        }
+        else if (pSlice->get_type() == TimeSlice::k_barline)
+        {
+            //a single text can be moved to the left, up to the previous note (see
+            //SystemLayouter::engrave_attached_object), more texts can not
+            LUnits missing = 0.0f;
+            for (int i=0; i < numStaves; ++i)
+            {
+                if (numTexts[i] == 1)
+                    missing = max(missing, firstEnd[i] - xPos);
+                else if (numTexts[i] > 1)
+                    missing = max(missing, textEnd[i] - xPos);
+            }
+            if (missing > 0.0f)
+            {
+                pSlice->increment_fixed_extent(missing);
+                pSlice->apply_force(F);
+            }
+            numTexts.assign(numStaves, 0);
+            xPos = 0.0f;
+            xNoteEnd = 0.0f;
+            continue;
+        }
+        else if (pSlice->get_type() == TimeSlice::k_prolog)
+            xNoteEnd = xPos + pSlice->get_width();
+        else if (pSlice->get_type() == TimeSlice::k_noterest)
+            xNoteEnd = xPos + pSlice->get_left_space() + pSlice->get_left_rod();
+
+        xPos += pSlice->get_width();
+    }
 }
 
 //---------------------------------------------------------------------------------------
@@ -1205,6 +1295,34 @@ LUnits TimeSlice::measure_text(const string& text, ImoStyle* pStyle,
                       pStyle->is_bold(),
                       pStyle->is_italic() );
     return meter.measure_width(text);
+}
+
+//---------------------------------------------------------------------------------------
+LUnits TimeSlice::measure_direction_text(ImoStaffObj* pSO, TextMeter& meter)
+{
+    //ConPianist: width of the text of a direction placed below its staff; 0 if none
+
+    if (!pSO->is_direction() || pSO->get_num_attachments() == 0)
+        return 0.0f;
+
+    LUnits width = 0.0f;
+    ImoAttachments* pAuxObjs = pSO->get_attachments();
+    int size = pAuxObjs->get_num_items();
+    for (int i=0; i < size; ++i)
+    {
+        ImoAuxObj* pAO = static_cast<ImoAuxObj*>( pAuxObjs->get_item(i) );
+        if (!pAO->is_score_text())
+            continue;
+
+        ImoScoreText* pText = static_cast<ImoScoreText*>(pAO);
+        if (pText->get_style()
+            && pText->get_user_ref_point_y() + pText->get_user_location_y() > 40.0f)
+        {
+            width = max(width, measure_text(pText->get_text(), pText->get_style(),
+                                            pText->get_language(), meter));
+        }
+    }
+    return width;
 }
 
 //---------------------------------------------------------------------------------------

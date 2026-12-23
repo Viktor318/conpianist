@@ -259,6 +259,7 @@ void SystemLayouter::engrave_system(LUnits indent, int iFirstCol, int iLastCol,
     m_iFirstCol = iFirstCol;
     m_iLastCol = iLastCol;
     m_pagePos = pos;
+    m_lyricShapes.clear();      //ConPianist
 
     set_position_and_width_for_staves(indent);
     create_vertical_profile();
@@ -276,7 +277,11 @@ void SystemLayouter::engrave_system(LUnits indent, int iFirstCol, int iLastCol,
     engrave_measure_numbers();
 
     if (!m_libraryScope.draw_vertical_profile())
+    {
+        const vector<LUnits> yStaves = get_staves_top();        //ConPianist
         move_staves_to_avoid_collisions(pPrevBoxSystem);
+        align_lyrics_between_staves(yStaves);                   //ConPianist
+    }
 
     engrave_instrument_details();
     add_instruments_info();
@@ -881,6 +886,94 @@ void SystemLayouter::move_staves_to_avoid_collisions(GmoBoxSystem* pPrevBoxSyste
 }
 
 //---------------------------------------------------------------------------------------
+vector<LUnits> SystemLayouter::get_staves_top()
+{
+    //ConPianist: current position of all the staves, by staff index
+
+    vector<LUnits> yStaves(m_pScoreMeter->num_staves(), 0.0f);
+    int numInstrs = m_pScore->get_num_instruments();
+    for (int iInstr = 0; iInstr < numInstrs; iInstr++)
+    {
+        InstrumentEngraver* pEngrv = m_pPartsEngraver->get_engraver_for(iInstr);
+        for (int iStaff=0; iStaff < pEngrv->get_num_staves(); iStaff++)
+            yStaves[m_pScoreMeter->staff_index(iInstr, iStaff)] =
+                                                    pEngrv->get_top_line_of_staff(iStaff);
+    }
+    return yStaves;
+}
+
+//---------------------------------------------------------------------------------------
+void SystemLayouter::align_lyrics_between_staves(const vector<LUnits>& yStavesBefore)
+{
+    //ConPianist: when the melody goes from one hand to the other, the lyrics between two
+    //staves of an instrument are in part below the upper staff and in part above the lower
+    //staff, on two heights. Here they are put in one line: as near as possible to the
+    //line of the upper staff. If something is in the way, they are left as they are.
+    //The vertical profile has the positions before moving the staves (yStavesBefore).
+
+    const vector<LUnits> yStaves = get_staves_top();
+    int numInstrs = m_pScore->get_num_instruments();
+    for (int iInstr = 0; iInstr < numInstrs; iInstr++)
+    {
+        int numStaves = m_pPartsEngraver->get_engraver_for(iInstr)->get_num_staves();
+        for (int iStaff=1; iStaff < numStaves; iStaff++)
+        {
+            const int iLower = m_pScoreMeter->staff_index(iInstr, iStaff);
+            const int iUpper = iLower - 1;
+            const LUnits gap = m_pScoreMeter->tenths_to_logical(5.0f, iInstr, iStaff);
+
+            vector<LyricShape> upper, lower;
+            bool fOneVerse = true;
+            for (const LyricShape& item : m_lyricShapes)
+            {
+                if (item.idxStaff != iUpper && item.idxStaff != iLower)
+                    continue;
+                ImoLyric* pLyric = static_cast<ImoLyric*>(item.pShape->get_creator_imo());
+                fOneVerse &= pLyric->get_number() == 1;
+                const bool fAbove = pLyric->get_placement() == k_placement_above;
+                if (item.idxStaff == iUpper && !fAbove)
+                    upper.push_back(item);
+                else if (item.idxStaff == iLower && fAbove)
+                    lower.push_back(item);
+            }
+            if (upper.empty() || lower.empty() || !fOneVerse)
+                continue;
+
+            const LUnits yUpper = upper.front().pShape->get_top();
+            const LUnits yLower = lower.front().pShape->get_top();
+            const LUnits shiftUpper = yStaves[iUpper] - yStavesBefore[iUpper];
+            const LUnits shiftLower = yStaves[iLower] - yStavesBefore[iLower];
+
+            //the lyrics of the lower staff must be clear of the notes of the upper one
+            LUnits yLine = yUpper;
+            for (const LyricShape& item : lower)
+                yLine = max(yLine, gap + shiftUpper
+                            + m_pVProfile->get_max_for(item.pShape->get_left(),
+                                                       item.pShape->get_right(), iUpper).first);
+
+            //and all the lyrics, of the notes of the lower staff
+            bool fFits = true;
+            for (const LyricShape& item : lower)
+                fFits &= yLine <= yLower
+                         || item.pShape->get_bottom() + yLine - yLower + gap
+                            <= shiftLower + item.yNotes;
+            for (const LyricShape& item : upper)
+                fFits &= yLine <= yUpper
+                         || item.pShape->get_bottom() + yLine - yUpper + gap
+                            <= shiftLower + m_pVProfile->get_min_for(item.pShape->get_left(),
+                                                    item.pShape->get_right(), iLower).first;
+            if (!fFits)
+                continue;
+
+            for (const LyricShape& item : upper)
+                item.pShape->shift_origin(USize(0.0f, yLine - yUpper));
+            for (const LyricShape& item : lower)
+                item.pShape->shift_origin(USize(0.0f, yLine - yLower));
+        }
+    }
+}
+
+//---------------------------------------------------------------------------------------
 void SystemLayouter::increment_cross_staff_stems(GmoShapeBeam* pShapeBeam, LUnits yIncrement)
 
 {
@@ -1454,6 +1547,17 @@ void SystemLayouter::add_lyrics_shapes_to_model(const string& tag, int layer, bo
     }
 
     int numShapes = pEngrv->create_shapes(ctx);
+
+    //ConPianist: the notes under each lyric, before the lyrics are in the profile
+    for (int i=0; i < numShapes; ++i)
+    {
+        ShapeBoxInfo* pInfo = pEngrv->get_shape_box_info(i);
+        if (pInfo->pShape)
+            m_lyricShapes.push_back( { pInfo->pShape, pInfo->idxStaff,
+                    m_pVProfile->get_min_for(pInfo->pShape->get_left(),
+                                             pInfo->pShape->get_right(),
+                                             pInfo->idxStaff).first } );
+    }
 
     //add shapes to model
     for (int i=0; i < numShapes; ++i)

@@ -111,6 +111,11 @@ protected:
     //ConPianist: the shapes of the staffobjs with attached objects engraved in this system
     //(a lyric's melisma line ends at the note where its slur ends)
     std::map<ImoStaffObj*, GmoShape*> m_shapeOfStaffObj;
+
+    //ConPianist: the lyrics of current system, their staff index and the top of the notes
+    //of that staff under them
+    struct LyricShape { GmoShape* pShape; int idxStaff; LUnits yNotes; };
+    std::vector<LyricShape> m_lyricShapes;
     std::unique_ptr<AuxShapesAlignersSystem> m_curAuxShapesAligner;
 
 
@@ -180,6 +185,8 @@ protected:
     void setup_aux_shapes_aligner(EAuxShapesAlignmentScope scope, Tenths maxAlignDistance = 0.0f);
     void add_instruments_info();
     void move_staves_to_avoid_collisions(GmoBoxSystem* pPrevBoxSystem);
+    std::vector<LUnits> get_staves_top();      //ConPianist
+    void align_lyrics_between_staves(const std::vector<LUnits>& yStavesBefore);  //ConPianist
     void reposition_staves_in_engravers(const std::vector<LUnits>& yOrgShifts);
     void reposition_slice_boxes_and_shapes(const vector<LUnits>& yOrgShifts,
                                            vector<LUnits>& heights,

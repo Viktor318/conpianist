@@ -137,6 +137,7 @@ protected:
     void compute_rods_ds_and_di();
     void fix_neighborhood_spacing_problems(int iColumnToTrace);
     void compute_springs();
+    void make_room_for_texts();     //ConPianist
     void determine_spacing_parameters();
     bool accept_for_prolog_slice(ColStaffObjsEntry* pEntry);
     int determine_required_slice_type(ImoStaffObj* pSO, bool fInProlog);
@@ -433,6 +434,7 @@ public:
     inline ColStaffObjsEntry* get_first_entry() { return m_firstEntry; }
     inline ColStaffObjsEntry* get_last_entry() { return m_lastEntry; }
     inline LUnits get_width() { return m_width; }
+    LUnits measure_direction_text(ImoStaffObj* pSO, TextMeter& meter);   //ConPianist
 
     //operations
     void add_shapes_to_box(GmoBoxSliceInstr* pSliceInstrBox, int iInstr,
