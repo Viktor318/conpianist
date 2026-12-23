@@ -412,17 +412,21 @@ bool LocalSongPlayer::Load(const File& file)
 	// first note of each channel; everything before it is "setup"
 	int firstNoteTick[NumChannels];
 	std::fill(std::begin(firstNoteTick), std::end(firstNoteTick), std::numeric_limits<int>::max());
-	for (bool& used : m_usedChannels)
-	{
-		used = false;
-	}
+	std::fill(std::begin(m_usedChannels), std::end(m_usedChannels), false);
+	std::fill(std::begin(m_audibleChannels), std::end(m_audibleChannels), false);
+	bool volumeOff[NumChannels] = {};
 	for (const Event& event : m_events)
 	{
+		const int ch = event.message.getChannel() - 1;
 		if (event.message.isNoteOn())
 		{
-			const int ch = event.message.getChannel() - 1;
 			firstNoteTick[ch] = std::min(firstNoteTick[ch], event.tick);
 			m_usedChannels[ch] = true;
+			m_audibleChannels[ch] = m_audibleChannels[ch] || !volumeOff[ch];
+		}
+		else if (event.message.isControllerOfType(7))
+		{
+			volumeOff[ch] = event.message.getControllerValue() == 0;
 		}
 	}
 
@@ -585,6 +589,12 @@ std::vector<int> LocalSongPlayer::GetUsedChannels() const
 		}
 	}
 	return channels;
+}
+
+bool LocalSongPlayer::IsAudibleChannel(int channel) const
+{
+	const ScopedLock lock(m_lock);
+	return m_loaded && channel >= 1 && channel <= NumChannels && m_audibleChannels[channel - 1];
 }
 
 //==============================================================================

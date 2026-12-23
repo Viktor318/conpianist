@@ -703,7 +703,8 @@ public:
 	void SetPart(Part part, bool enable);
 	Channel GetPartChannel(Part part) { return m_partChannels[part]; }
 	// The loaded song has notes in the part: on the channel of the right or the left hand,
-	// or (the backing) on any other channel.
+	// or (the backing) on any other channel. In a song of our own player only the notes
+	// that can be heard count (see LocalSongPlayer::IsAudibleChannel).
 	bool HasPartNotes(Part part) const;
 	void SetPartChannel(Part part, Channel channel);
 	int GetPartAuto() { return m_partAuto; }

@@ -1589,16 +1589,22 @@ bool PianoController::SongHasAudio()
 
 bool PianoController::HasPartNotes(Part part) const
 {
+	// (In a song of our own player the silent channels do not count: the Stream Lights
+	// channels would pass for a backing.)
+	auto hasNotes = [this](Channel ch)
+		{
+			return m_channels[ch].enabled && (!IsLocalSongLoaded() || m_localPlayer->IsAudibleChannel(ch - chMidi0));
+		};
 	const Channel right = m_partChannels[paRight];
 	const Channel left = m_partChannels[paLeft];
 	if (part == paRight || part == paLeft)
 	{
 		const Channel ch = part == paRight ? right : left;
-		return IsSongChannel(ch) && m_channels[ch].enabled;
+		return IsSongChannel(ch) && hasNotes(ch);
 	}
 	for (Channel ch : MidiChannels)
 	{
-		if (ch != right && ch != left && m_channels[ch].enabled)
+		if (ch != right && ch != left && hasNotes(ch))
 		{
 			return true;
 		}

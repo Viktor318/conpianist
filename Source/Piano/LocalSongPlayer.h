@@ -182,6 +182,11 @@ public:
 	// MIDI channels (1..16) that contain notes
 	std::vector<int> GetUsedChannels() const;
 
+	// The channel (1..16) contains a note that is played while the volume of the song (CC7)
+	// is not 0. The piano's songs have silent copies of the hands for the Stream Lights
+	// (channels 15 and 16, volume 0): used, but not audible.
+	bool IsAudibleChannel(int channel) const;
+
 private:
 	struct Event
 	{
@@ -231,6 +236,7 @@ private:
 	double m_endSeconds = 0.0;
 	double m_baseBpm = 120.0;
 	bool m_usedChannels[NumChannels] = {};
+	bool m_audibleChannels[NumChannels] = {}; // see IsAudibleChannel
 	bool m_drumChannel[NumChannels] = {};     // plays drums: its notes are not transposed
 	bool m_muted[NumChannels] = {};
 	double m_volumeScale[NumChannels];
