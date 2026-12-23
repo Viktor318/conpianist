@@ -15,6 +15,7 @@ Fuggoseg: pip install pymupdf
 Opcionalis: Tesseract OCR (a cim, szerzo es tempo kiolvasasahoz; nelkule a fajlnevbol veszi a cimet).
 """
 import argparse
+import copy
 import glob
 import json
 import math
@@ -542,6 +543,143 @@ def aligned_triplets(m, L, sp):
                     o.staff = h
 
 
+def midi_timing(measures, systems, sp, md, order):
+    """Measures whose notes do not stand at the times of the MIDI file beside the PDF: triplets without their number
+    in a voice that does not fill the measure alone (the melody runs from one hand into the other and the missing time
+    is not written as rests - Harmonie des anges m10, Arabesque No.1 m1), or groups taken for triplets that are none
+    (Nocturne KK4a-16 m62). The measures are timed on a copy first and compared with the MIDI file; where a measure
+    differs, the notes get the times of the MIDI file as hints (Event.midi_onset), the beamed groups of three whose
+    notes follow each other at two thirds of their length become triplets, and the measure is timed again. It is
+    kept only if more of its notes agree with the MIDI file, and none of the voices runs over the measure.
+    Returns: the numbers of the measures corrected."""
+    ms, sy2 = copy.deepcopy((measures, systems))
+    finish_part(ms, sy2, sp)
+    musicxml.assign_pitches(ms)
+    _, stats = compare.compare(ms, md, lambda *_: None, order=order)
+    if not stats.get('at'):
+        return []
+    # where a measure is played: as the comparison found it, and by the playing order of the json file (the comparison
+    # may take a measure read badly for a similar one elsewhere: Arabesque No.1 m8)
+    at = {k: [t] for k, t in stats['at'].items()}
+    t = stats['start']
+    for k in order or []:
+        if t not in at.setdefault(k, []): at[k].append(t)
+        t += ms[k].length
+    chans = stats['chans']
+    notes = sorted((F(round(n.start / 5) * 5, md.ppq), n.pitch) for n in md.notes if n.chan in chans)
+    eps = F(1, 40)
+    done = []
+
+    def agree(tm, src, M):
+        """(notes of the measure at the time of a MIDI note, faults of the timing, of these: notes over the measure)"""
+        idx = {id(e): i for i, e in enumerate(tm.events)}
+        hit = over = runs = 0; places = []
+        for _, _, evs in tm.voices:
+            for e in evs:
+                if e.grace or e.onset is None: continue
+                if e.onset + e.dur > tm.length: runs += 1
+                places.append((e.x, e.onset))
+                for h in src.events[idx[id(e)]].heads:
+                    if not h.tie_stop and any(p == h.midi and abs(q - e.onset) < eps for q, p in M): hit += 1
+            if sum(e.tuplet_start for e in evs) != sum(e.tuplet_stop for e in evs): over += 100      # a triplet torn apart
+        # notes standing apart in the PDF but at the same time, or going back in time from left to right
+        places.sort()
+        over += sum(1 for n, (x, q) in enumerate(places) for x2, q2 in places[n + 1:] if x2 - x > 2 * sp and q2 <= q)
+        return hit, over + runs, runs
+
+    for k, m in enumerate(measures):
+        if k not in at or not ms[k].voices or not m.events:
+            continue
+        src = ms[k]
+        if len(src.events) != len(m.events) or any(getattr(h, 'midi', None) is None for e in src.events for h in e.heads):
+            continue
+        L = src.length
+        M = max(([(q - t, p) for q, p in notes if t - eps < q < t + L - eps] for t in at[k]), key=lambda M: agree(src, src, M)[0])
+        old = agree(src, src, M)
+        if old[0] >= sum(1 for e in src.events if not e.grace for h in e.heads if not h.tie_stop):
+            continue        # (all its notes are at their times)
+        evs = sorted([(e.x, i) for i, e in enumerate(src.events) if e.heads and not e.grace and not all(h.tie_stop for h in e.heads)])
+        # the times of the notes in the MIDI file, never going back from left to right: the choice with the most notes
+        best = [(0, F(-1), -1e9, None)]         # (notes placed, time and place of the last one, (note, time, before))
+        for x, i in evs:
+            ps = {h.midi for h in src.events[i].heads if not h.tie_stop}
+            cand = sorted({q for q, p in M if p in ps and all(any(p2 == r and abs(q2 - q) < eps for q2, p2 in M) for r in ps)})
+            more = []
+            for q in cand:
+                prev = [b for b in best if (b[1] < q - eps and b[2] < x - 0.3 * sp) or (abs(b[1] - q) < eps and x - b[2] < 1.8 * sp)]
+                if prev:
+                    b = max(prev, key=lambda b: (b[0], -b[1]))
+                    more.append((b[0] + 1, q, x, (i, q, b[3])))
+            best += more
+        chain, hints = max(best, key=lambda b: (b[0], -b[1]))[3], {}
+        while chain:
+            hints[chain[0]] = chain[1]; chain = chain[2]
+        if not hints:
+            continue
+        groups = {}
+        for x, i in sorted((e.x, i) for i, e in enumerate(m.events)):
+            e = m.events[i]
+            if e.heads and not e.grace and e.beam_ids and e.tuplet is None:
+                groups.setdefault(max(e.beam_ids), []).append(i)
+        triplets = []
+        for g in groups.values():
+            if len(g) % 3 or len({m.events[i].dur for i in g}) != 1: continue
+            step = m.events[g[0]].dur * F(2, 3)
+            known = [(n, hints[i]) for n, i in enumerate(g) if i in hints]
+            if len(known) >= 2 and all(abs((b[1] - a[1]) - (b[0] - a[0]) * step) < eps for a, b in zip(known, known[1:])):
+                triplets += [g[j:j + 3] for j in range(0, len(g), 3)]
+        # a rest and two notes beamed together, of the same length (m11: the last beat): the two notes tell it
+        inside = {i for g in triplets for i in g}
+        for st in (0, 1):
+            seq = [i for _, i in sorted((e.x, i) for i, e in enumerate(m.events) if e.staff == st and not e.grace and e.dur)]
+            for j in range(len(seq) - 2):
+                u = seq[j:j + 3]
+                es = [m.events[i] for i in u]
+                pos = [n for n in range(3) if es[n].heads]
+                if len(pos) != 2 or len({e.dur for e in es}) != 1 or any(e.tuplet for e in es) or inside & set(u): continue
+                a, b = pos
+                if not (es[a].beam_ids and es[b].beam_ids and max(es[a].beam_ids) == max(es[b].beam_ids)
+                        and len(groups.get(max(es[a].beam_ids), ())) == 2 and u[a] in hints and u[b] in hints): continue
+                if abs(hints[u[b]] - hints[u[a]] - (b - a) * es[0].dur * F(2, 3)) < eps:
+                    triplets.append(u); inside |= set(u)
+        # a beam running from one staff into the other: its notes are one voice, of the staff holding most of them
+        # (the heads stay in their own staves)
+        moved = {}
+        for g in groups.values():
+            if any(i in inside for i in g):
+                n0 = sum(1 for i in g if m.events[i].staff == 0)
+                home = 0 if 2 * n0 > len(g) else 1 if 2 * n0 < len(g) else m.events[g[0]].staff
+                moved.update({i: home for i in g if m.events[i].staff != home})
+        trials = []
+        for implied in (True, False):
+            t = copy.deepcopy(m)
+            t.timed = implied
+            for i, q in hints.items(): t.events[i].midi_onset = q
+            for g in triplets: _make_triplet([t.events[i] for i in g])
+            for i, st in moved.items(): t.events[i].staff = st
+            if implied: implied_triplets(t, L, with_rests=not getattr(systems[0], 'image', False))
+            solve_measure(t, L, sp, k == 0)
+            hit, over, runs = agree(t, src, M)
+            if not runs or runs <= old[2]: trials.append((hit, -over, implied))
+        if not trials:
+            continue
+        hit, over, implied = max(trials)
+        # (most of the notes must agree: a few may agree by chance, at a wrong place of the MIDI file)
+        if hit > old[0] and -over <= old[1] % 100 and hit >= 0.6 * sum(1 for e in src.events if not e.grace for h in e.heads if not h.tie_stop):
+            m.timed = implied
+            for i, q in hints.items(): m.events[i].midi_onset = q
+            for g in triplets: _make_triplet([m.events[i] for i in g])
+            for i, st in moved.items(): m.events[i].staff = st
+            done.append(k + 1)
+    return done
+
+
+def _make_triplet(g):
+    for e in g:
+        e.dur = e.dur * F(2, 3); e.tuplet = (3, 2)
+    g[0].tuplet_start = True; g[-1].tuplet_stop = True
+
+
 def finish_part(measures, systems, sp):
     """Measure lengths, voices, pickup, curves, voltas for one part."""
     time = (4, 4, None)
@@ -566,7 +704,7 @@ def finish_part(measures, systems, sp):
             # (Sibelius, in a compound time - 6/8, 9/8, 12/8: the groups of three are the beats, as without a json
             #  file - Invention 12 m16)
             compound = time[0] % 3 == 0 and time[0] > 3 and time[1] >= 8
-            if not (systems and getattr(systems[0], 'opus', False) and compound):
+            if not (systems and getattr(systems[0], 'opus', False) and compound) and getattr(m, 'timed', True):
                 implied_triplets(m, L, with_rests=not (systems and getattr(systems[0], 'image', False)))
             solve_measure(m, L, sp, False)
             if i == 0 and L < nominal:
@@ -804,6 +942,21 @@ def convert(pdf, out_dir, args):
         meta['title'] = title_from_name(name)
     pkeys = sorted(part_measures)
     nparts = len(pkeys)
+    mid = find_midi(pdf, args.midi) if args.midi else None
+    if not args.midi:
+        # the MIDI file beside the PDF with the same name is found without --midi (like the .json file)
+        for ext in ('.mid', '.midi'):
+            if os.path.isfile(os.path.splitext(pdf)[0] + ext):
+                mid = os.path.splitext(pdf)[0] + ext; break
+    md = Midi(mid) if mid else None
+    if md and jdata and nparts == 1:
+        ms = part_measures[pkeys[0]]
+        for _ in range(3):      # (again: the measures corrected show better where the MIDI file is in the score)
+            idx = {getattr(m, 'jid', None): i for i, m in enumerate(ms)}
+            order = [idx[b] for e in jdata['seqs'] for b in e if b in idx] if jdata.get('seqs') else None
+            timed = midi_timing(ms, part_systems[pkeys[0]], sp, md, order)
+            if not timed: break
+            log(f"  utemek a MIDI idejevel: {', '.join(map(str, timed))}")
     for k in pkeys:
         finish_part(part_measures[k], part_systems[k], sp)
     measures = part_measures[pkeys[0]] if pkeys else []
@@ -842,17 +995,10 @@ def convert(pdf, out_dir, args):
     measures = part_measures[pkeys[0]] if pkeys else []
     # ---- MIDI comparison per part
     midi_lines, part_diffs, part_stats = [], {}, {}
-    mid = find_midi(pdf, args.midi) if args.midi else None
-    if not args.midi:
-        # the MIDI file beside the PDF with the same name is found without --midi (like the .json file)
-        for ext in ('.mid', '.midi'):
-            if os.path.isfile(os.path.splitext(pdf)[0] + ext):
-                mid = os.path.splitext(pdf)[0] + ext; break
     if args.midi and not mid:
         midi_lines = ["", "=== MIDI osszevetes ===", "  nem talaltam a PDF-hez tartozo MIDI fajlt"]
     tempo_lines = []
     if mid:
-        md = Midi(mid)
         start = None
         for k in pkeys:
             ms = part_measures[k]

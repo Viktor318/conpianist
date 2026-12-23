@@ -226,7 +226,7 @@ def compare(ms, midi, log, chans=None, tol=0, start=None, order=None):
             diffs.append((k, sorted(only_s), sorted(only_m)))
         seen.update((k, key) for key in set(S) & set(M))
     rest = len([n for n in notes if n[0] >= t_end])
-    stats = dict(grace=(grace_ok, grace_n), ott_conflict=sorted(ott_conflict), fixed_at=sorted(fixed_at), start=t_start, chans=chans, played=len(played), order=[k for k, _ in played], matched=matched, score_notes=total_s, midi_notes=total_m,
+    stats = dict(at={k: t for k, t in reversed(played)}, grace=(grace_ok, grace_n), ott_conflict=sorted(ott_conflict), fixed_at=sorted(fixed_at), start=t_start, chans=chans, played=len(played), order=[k for k, _ in played], matched=matched, score_notes=total_s, midi_notes=total_m,
                  orn_notes=orn_notes, fixed=fixed, durdiff=durdiff, hand=hand, shifted=shifted, leftover=rest, jumps=jumps, unplayed=sorted(set(range(len(ms))) - {k for k, _ in played}))
     return diffs, stats
 

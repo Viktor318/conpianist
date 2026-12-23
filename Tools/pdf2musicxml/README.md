@@ -140,6 +140,15 @@ akkor is, ha a nyomtatott kotta az első csoportok után elhagyja. Az egymásra 
 (egy hang két szólamban) két szárat kap. A külön zászlós (nem gerendás) tizenhatod kettős zászlója is a hanghoz tartozik.
 Az ismeretlen karaktereket a jelentés felsorolja.
 
+**Triolák és ütemkezdetek a MIDI szerint** (2026. december 24.): ha a PDF mellett MIDI és JSON fájl is van, a konverter
+minden olyan ütemet, amelynek hangjai nem a MIDI szerinti időben állnak, a MIDI alapján újra beoszt. Ez kell ott, ahol a
+szám nélküli triola szólama egyedül nem tölti ki az ütemet, mert a dallam átmegy a másik kézbe, és a hiányzó időt nem
+jelöli szünet (Harmonie des anges, 10. ütem; Arabesque No.1, 1. ütem). Triola akkor lesz a hármas gerendacsoportból (vagy
+egy szünetből és két összegerendázott hangból), ha a hangjai a MIDI-ben a leírt hossz kétharmadánként követik egymást. Az
+új beosztás csak akkor marad meg, ha az ütem több hangja egyezik a MIDI-vel, mint előtte, a hangok legalább 60%-a
+egyezik, és nem lesz az ütemmutatónál hosszabb szólam, kettészakadt triola vagy egymásra csúszott hang. Az így
+beosztott ütemeket a jelentés „utemek a MIDI idejevel” sora sorolja fel. Csak az egyszólamú (kétkezes) kottákban működik.
+
 Állapot (2026. november 15.): a 303 kottából 196-ban minden hang egyezik a MIDI-vel,
 a hangok 97,6%-a egyezik összesen. Még nincs bekötve: a szöveges feliratok (a PDF-ben sima szövegként
 megvannak, OCR nem kell hozzájuk), a szögletes vonallal jelölt pedál, a 8va karakter (a szaggatott vonalat

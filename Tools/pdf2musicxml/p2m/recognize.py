@@ -1511,6 +1511,9 @@ def solve_measure(m, length, sp, is_first):
                         any(abs(h.pos - k.pos) <= 2 and 0 < h.g.x0 - k.g.x0 < 1.7 * sp for h in e.heads for k in c.heads))]
             if hit and min(hit) >= t:
                 t = min(h for h in hit if h >= t)
+            q = getattr(e, 'midi_onset', None)       # (the time of the note in the MIDI file, see midi_timing)
+            if q is not None and q >= t - F(1, 40):
+                t = q.limit_denominator(48) if q > t + F(1, 40) else t
             e.onset = t; xmap.append((e.x, t, e)); t += e.dur
         if t > length:
             m.warnings.append(f"szolam tullog az utemen ({float(t)} > {float(length)})")
