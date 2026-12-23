@@ -202,12 +202,60 @@ def link_curves(systems, measures):
             for h in e.heads:
                 if h.staff == b.staff and h.pos == b.pos: return (h, e)
         return None
+    def off_staff(h, y, sp):
+        # height of a point above the staff of a head (from its top line, downwards)
+        return y - (h.g.cy + (h.pos - 8) * sp / 2)
+
+    def goes_on(c, sy):
+        # (Sibelius) a long slur drawn from the first note of a line, while a slur of the same staff ran out of
+        # the line before at the same height, with no other rest of it here: one slur over both lines (Valse
+        # op.64-2 m90-98, m141-147)
+        if not getattr(sy, 'opus', False) or c['a'] is None or c['b'] is c['a'] or c['R'][0] - c['L'][0] < 10 * sy.sp:
+            return None
+        # (between two notes of the same pitch: a tie - Invention 4 m21, 10 m23)
+        if c['b'] is not None and (c['b'].staff, c['b'].pos) == (c['a'].staff, c['a'].pos):
+            return None
+        if c['ea'].x > min(e.x for m in sy.measures for e in m.events if e.heads) + 0.1 * sy.sp:
+            return None
+        here = off_staff(c['a'], c['L'][1], sy.sp)
+        best = None
+        for k, p in enumerate(pending):
+            if p.get('age') != 1 or p['a'].staff != c['a'].staff or p['over'] != c['over'] or p['R'][0] - p['L'][0] < 10 * sy.sp:
+                continue
+            there = p['y_off'] if 'y_off' in p else off_staff(p['a'], p['R'][1], sy.sp)
+            if any(q['a'] is None and q['b'] is not None and q['b'].staff == p['a'].staff and q['over'] == p['over'] and
+                   (q['R'][0] - q['L'][0] > 4 * sy.sp or abs(off_staff(q['b'], q['L'][1], sy.sp) - there) < abs(here - there))
+                   for q in sy.curves):
+                continue
+            if abs(here - there) < 2 * sy.sp and (best is None or abs(here - there) < best[0]):
+                best = (abs(here - there), k)
+        return best[1] if best else None
     for sy in systems:
         cur['sy'] = sy
         for c in sorted(getattr(sy, 'curves', []), key=lambda c: c['y']):
             cur['c'] = c
+            if c['a'] is None and c['b'] is None:
+                # a slur over the whole line: it is still open in the next one (Valse op.64-2 m76-82)
+                before = [p for p in pending if p.get('age') == 1]
+                if before:
+                    p = max(before, key=lambda p: (p['over'] == c['over'], p['R'][0] - p['L'][0]))
+                    p['age'] = 0
+                    # (its last piece is this one now)
+                    h = next((h for m in sy.measures for e in m.events for h in e.heads if h.staff == p['a'].staff), None)
+                    if h is not None:
+                        p.update(L=c['L'], R=c['R'], y_off=off_staff(h, c['R'][1], sy.sp))
+                continue
+            k = goes_on(c, sy) if pending else None
+            if k is not None:
+                p = pending.pop(k)
+                if c['b'] is None:
+                    pending.append(dict(c, a=p['a'], ea=p['ea'], age=0, L=p['L']))
+                    continue
+                c = dict(c, a=p['a'], ea=p['ea'], stitched=True)
             if c['a'] is None and c['b'] is not None:
                 same = [k for k in range(len(pending)) if pending[k]['a'].staff == c['b'].staff and pending[k]['a'].pos == c['b'].pos]
+                # (a slur just seen over the whole line is not the one that ends here)
+                same.sort(key=lambda k: pending[k].get('y_off') is not None and pending[k].get('age') == 0)
                 if same:
                     p = pending.pop(same[0]); c = dict(c, a=p['a'], ea=p['ea'], stitched=True)
                 elif pending and not prev_tail(c['b']):

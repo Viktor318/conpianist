@@ -1119,7 +1119,9 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     sy.curves = []
     seen_curves = set()
     for s_ in fills:
-        if s_.ops not in ('cc', 'clcl', 'clc') or s_.h > 9 * sp or s_.w < 0.9 * sp or (s_.w < 1.5 * s_.h and s_.h > 5 * sp) or s_.used:
+        # (Sibelius: a slur over a whole line can be higher - Valse op.64-2 m126, m177: 9.2 spaces)
+        too_high = 14 * sp if getattr(sy, 'opus', False) and s_.w > 30 * sp else 9 * sp
+        if s_.ops not in ('cc', 'clcl', 'clc') or s_.h > too_high or s_.w < 0.9 * sp or (s_.w < 1.5 * s_.h and s_.h > 5 * sp) or s_.used:
             continue
         pts = [(p.x, p.y) for it in s_.items for p in (it[1], it[-1])]
         L = min(pts); R = max(pts)
@@ -1172,12 +1174,25 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             if pairs:
                 _, _, a, b = min(pairs, key=lambda q: q[:2])
                 paired = True
+        # (Sibelius: a level short curve is a tie: if the head found at one end has another pitch, but a head of
+        #  the pitch of the other end stands in the same place, it is that one - Valse op.64-2 m160: the G# held
+        #  under the E of the upper voice)
+        if getattr(sy, 'opus', False) and a is not None and b is not None and R[0] - L[0] < 10 * sp and \
+                abs(L[1] - R[1]) < 0.3 * sp and (a.staff, a.pos) != (b.staff, b.pos):
+            twin = [h for h in heads if h.staff == b.staff and h.pos == b.pos and abs(h.g.cx - a.g.cx) < 1.5 * sp and h is not b]
+            if twin:
+                a = twin[0]
+            else:
+                twin = [h for h in heads if h.staff == a.staff and h.pos == a.pos and abs(h.g.cx - b.g.cx) < 1.5 * sp and h is not a]
+                if twin: b = twin[0]
         if a is not None and b is not None and a is b:
             # stub of a curve crossing the system break: it is on one side of the head
             if R[0] <= a.g.cx + 0.3 * sp and L[0] < a.g.x0: a = None
             elif L[0] >= a.g.cx - 0.3 * sp and R[0] > a.g.x1: b = None
             else: continue
-        if a is None and not (L[0] < first_x - 0.5 * sp):
+        # (Sibelius: the rest of a slur from the line before begins right at the first note, or a little before it -
+        #  Valse op.64-2 m50, m61)
+        if a is None and not (L[0] < first_x - (0 if getattr(sy, 'opus', False) else 0.5 * sp)):
             sy.measures[0].warnings.append(f"iv kezdete parositatlan x={L[0]:.0f} y={L[1]:.0f}"); continue
         if b is None and not (R[0] > last_x + 0.5 * sp):
             sy.measures[0].warnings.append(f"iv vege parositatlan x={R[0]:.0f} y={R[1]:.0f}"); continue

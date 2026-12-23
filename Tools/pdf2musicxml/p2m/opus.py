@@ -97,7 +97,7 @@ def glyphs(page, log=None):
                 if ch in '0123456789':
                     out.append(Glyph('tuplet' + ch, x0, y0, x1, y1, 'font'))
                 elif ch in DYNAMICS:
-                    dyn.append((x0, y0, x1, y1, ch))
+                    dyn.append((x0, y0, x1, y1, ch, origin[1]))
                 else:
                     unknown['text:' + ch] = unknown.get('text:' + ch, 0) + 1
                 continue
@@ -136,13 +136,14 @@ def glyphs(page, log=None):
                 not any(abs(p.cy - g.cy) < 3 and -3 < (g.x0 - p.x1 if p.name == 'paren_l' else p.x0 - g.x1) < 3
                         for p in parens):
             g.name = 'tuplet8'
-    # dynamics: neighbouring letters make one mark (p + p = pp, m + f = mf)
-    dyn.sort(key=lambda d: (round(d[1] / 3), d[0]))
+    # dynamics: neighbouring letters make one mark (p + p = pp, m + f = mf); they stand on one base line (the top
+    # of the f is higher than that of the m - Valse op.64-2 m65: only the f of the mf was read)
+    dyn.sort(key=lambda d: (round(d[5] / 3), d[0]))
     i = 0
     while i < len(dyn):
         grp = [dyn[i]]
         i += 1
-        while i < len(dyn) and abs(dyn[i][1] - grp[-1][1]) < 2 and dyn[i][0] - grp[-1][2] < 3:
+        while i < len(dyn) and abs(dyn[i][5] - grp[-1][5]) < 2 and dyn[i][0] - grp[-1][2] < 3:
             grp.append(dyn[i])
             i += 1
         txt = ''.join(d[4] for d in grp)
