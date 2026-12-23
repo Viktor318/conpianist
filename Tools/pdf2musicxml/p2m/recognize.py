@@ -679,6 +679,21 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                     ev.beams = 2 if f.name.endswith('2') else 1; f.used = True      # (a double flag: a sixteenth)
         ev.y = tip
         events.append(ev)
+    # (Sibelius) A stem that only touches the beam of the other staff, where the staves are close to each other: it ends in the
+    # nearest beam of a group beamed from the other side, short of the next one (a note of the group itself reaches
+    # the beam farthest from its head). The note is not in that group (Classic21 Prelude m4-5: the quarter notes of
+    # the left hand under the sixteenths of the right hand became eighths).
+    for ev in events if getattr(sy, 'opus', False) else ():
+        if not ev.heads or not ev.beam_ids:
+            continue
+        mates = [o for o in events if o is not ev and set(o.beam_ids) & set(ev.beam_ids)]
+        if not mates or any(o.staff == ev.staff or o.stem == ev.stem for o in mates):
+            continue
+        x = stems[ev.heads[0].stem_i].x0
+        sgn = -1 if ev.stem == 'up' else 1
+        if any(bi not in ev.beam_ids and b.x0 - 0.25 * sp <= x <= b.x1 + 0.25 * sp and
+               0 < sgn * (_beam_y(b, x) - ev.y) < 1.2 * sp for bi, b in enumerate(beams)):
+            ev.beam_ids, ev.beams = (), 0
     # (Sibelius: a note on ledger lines between the staves, nearer to the other staff, belongs to the staff of
     #  the notes beamed with it - Invention 13, m19: the high F of the left hand under the beam of the right hand)
     if getattr(sy, 'opus', False):
