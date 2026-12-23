@@ -40,6 +40,9 @@ FULL_WORDS = {'dolce', 'legato', 'leggiero', 'cantabile', 'espressivo', 'sostenu
               'crescendo', 'diminuendo', 'ritardando', 'rallentando', 'accelerando', 'calando', 'smorzando'}
 
 
+DYN_BEFORE_WORD = re.compile(r'(ppp|pp|p|mp|mf|fff|ff|f|sfz|sf|fz)\s?(?=(?:dim|cresc|decresc|rit|rall|dolce|legato|leggiero|espress|sempre)\b)')
+
+
 def ocr(page, rect, psm=7):
     exe = shutil.which('tesseract') or next((p for p in (
         r'C:\Program Files\Tesseract-OCR\tesseract.exe',
@@ -758,6 +761,13 @@ def convert(pdf, out_dir, args):
                     # from the line after it
                     if re.search(r'\b[Cc][RrTtYy][Ee][Ss][Cc]\b', t) and not re.search(r'\bcresc\.', t):
                         t = re.sub(r'\b[Cc][RrTtYy][Ee][Ss][Cc]\b\.?', 'cresc.', t).strip(' —–-:')
+                    # a dynamic mark printed right before the word and drawn as one shape with it ("p dim.") is read
+                    # as one word ("pdim."): the mark is written as a mark of its own, the word begins after it
+                    mk = DYN_BEFORE_WORD.match(t)
+                    if mk:
+                        sy.measure_at(c['x0']).directions.append((c['x0'], 0, 'dynamics', mk.group(1)))
+                        t = t[mk.end():]
+                        c['x0'] += (0.4 + 1.5 * len(mk.group(1))) * sy.sp
                     # full words are not abbreviations: a dot read after them is OCR noise
                     if t.endswith('.') and t[:-1].split()[-1].lower() in FULL_WORDS: t = t[:-1]
                     place = 'above' if (c['y0'] + c['y1']) / 2 < sy.staves[0].top else 'below'
