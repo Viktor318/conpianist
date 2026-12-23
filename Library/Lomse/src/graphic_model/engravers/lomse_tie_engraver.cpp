@@ -77,6 +77,10 @@ GmoShape* TieEngraver::create_first_or_intermediate_shape(const RelObjEngravingC
 {
     save_context_parameters(ctx);
 
+    //invisible notes (print-object="no") have no note shape: their tie is not drawn
+    if (!m_pStartNoteShape)
+        return nullptr;
+
     if (m_numShapes == 0)
     {
         decide_placement();
@@ -90,6 +94,10 @@ GmoShape* TieEngraver::create_first_or_intermediate_shape(const RelObjEngravingC
 GmoShape* TieEngraver::create_last_shape(const RelObjEngravingContext& ctx)
 {
     save_context_parameters(ctx);
+
+    //invisible notes (print-object="no") have no note shape: their tie is not drawn
+    if (!m_pStartNoteShape || !m_pEndNoteShape)
+        return nullptr;
 
     if (m_numShapes == 0)
     {
