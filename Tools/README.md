@@ -80,9 +80,11 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   nyolcad, nem nyolcad átkötve tizenhatodra. Az énekelt, kitartott hangokra ez nem vonatkozik.
 - **Akkordjelek** az XF akkordeseményekből, **dalszöveg** az XF szövegeseményekből. A fájlban a
   szavak egészben állnak: a több szótagú szavakat a szkript szótagokra bontja (angol kiejtési
-  szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. A szöveg,
-  amely alatt nincs jobb kezes hang (például a háttérvokálé, vagy ahol a jobb kéz nem játssza az
-  éneket), dőlt betűvel, szótagolás nélkül a két kottasor közé kerül.
+  szótár és elválasztási szabályok alapján), a szótagok a következő hangokra kerülnek. Ahol a
+  jobb kéz szünetel, és a bal kéz játssza a dallamot (legalább három egymást követő szó,
+  `LH_WORDS_MIN`, mind a bal kéz egy-egy önálló hangján), a szótagok a bal kéz hangjaihoz kerülnek,
+  az alsó kottasor fölé. A többi szöveg, amely alatt nincs hang (például a háttérvokálé), dőlt
+  betűvel, szótagolás nélkül a két kottasor közé kerül.
 - Ütemmutató, előjegyzés és a kezdő tempó a fájlból; a beállító ütem (amelyben nem szól semmi)
   kimarad, mint a kézzel készített kottákban.
 - INTRO az első ütemben, END egy üres záró ütemben (ha a fájlban van ilyen jelölés); ezek és a

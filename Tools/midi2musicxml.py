@@ -38,8 +38,10 @@ A note before a rest that is longer than half a beat and shorter than a beat (an
 beat, in simple time) is rounded to half a beat or a beat, halfway to the shorter: an eighth, not
 an eighth tied to a 16th.
 
-Lyrics with no right-hand note under them (sung by the backing vocals, or where the right hand
-does not play the melody) are written as text between the staves, word by word as in the file.
+Lyrics with no right-hand note under them: where the left hand plays the melody (three or more
+words in a row, each on a single note of the left hand), the syllables go on the left-hand notes,
+between the staves; the others (sung by the backing vocals, or where neither hand plays the
+melody) are written as text between the staves, word by word as in the file.
 
 As in the hand-made scores: the setup measure(s) at the start of the file, where nothing
 sounds, are left out; the section marks INTRODUCTION and END are written as INTRO (first
@@ -251,6 +253,7 @@ CLEFS = {'G': ('<sign>G</sign><line>2</line>', 30, 38),    # (the lowest and the
          'F': ('<sign>F</sign><line>4</line>', 18, 26)}    #  in steps from C0: E4 and F5, G2 and A3)
 
 
+LH_WORDS_MIN = 3          # so many words in a row on the notes of the left hand: it plays the melody
 MELISMA_MAX = 4           # a syllable is sung on at most this many more notes (a slur joins them)
 CLEF_MIN_MEASURES = 2     # a passage is written in the other clef from this many measures
 
@@ -957,7 +960,7 @@ def build(path, out_path):
 
     # lyric -> the right-hand note start nearest to it
     rh_starts = [e[0] for e in staves[1] if e[2]]
-    lyric_at, labels, loose, placed = {}, [], [], []
+    lyric_at, labels, off_rh, loose, placed = {}, [], [], [], []
     stats_split = [0]
     stats_held = [0]
     for t, kind, text, syl in lyr:
@@ -966,8 +969,7 @@ def build(path, out_path):
             continue
         s = min(rh_starts, key=lambda x: abs(x - t)) if rh_starts else None
         if s is None or abs(s - t) > ppq:
-            # the right hand does not play the sung melody here: the words go under the staff as text
-            loose.append((int(round(t / (ppq / 4)) * (ppq // 4)), text))   # (on the 16th grid)
+            off_rh.append((t, text, syl))                  # the right hand does not play the sung melody here
             continue
         if s in lyric_at:
             prev_text, prev_syl = lyric_at[s]
@@ -978,25 +980,51 @@ def build(path, out_path):
             lyric_at[s] = (text, syl)
         placed.append((s, t))
 
+    # Where the left hand plays the melody instead (LH_WORDS_MIN or more words in a row, each on a
+    # single note of the left hand of its own), the words go on the left-hand notes; the other words go under
+    # the staff as text.
+    lh_single = {e[0] for e in staves[2] if e[2] and len(e[2]) == 1}
+    lyric_lh, placed_lh = {}, []
+    groups = []
+    for x in off_rh:
+        if groups and x[0] - groups[-1][-1][0] < 6 * ppq \
+                and not any(groups[-1][-1][0] < t < x[0] for s, t in placed):
+            groups[-1].append(x)
+        else:
+            groups.append([x])
+    for group in groups:
+        at = [min(lh_single, key=lambda x: abs(x - t)) if lh_single else None for t, text, syl in group]
+        if len(group) >= LH_WORDS_MIN and len(set(at)) == len(at) \
+                and all(s is not None and abs(s - t) <= ppq // 4 for s, (t, _, _) in zip(at, group)):
+            for s, (t, text, syl) in zip(at, group):
+                lyric_lh[s] = (text, syl)
+                placed_lh.append((s, t))
+        else:
+            loose += [(int(round(t / (ppq / 4)) * (ppq // 4)), text) for t, text, syl in group]   # (on the 16th grid)
+
     # The lyric events hold whole words: a word of more syllables is split, its syllables go on
-    # the right-hand notes after the word's note, up to the next word (as many as there are).
-    later = sorted([x[0] for x in lyr if x[1] == 'lyric'] + [s for s, _ in placed])
-    for s, t in placed:
-        if s not in lyric_at or ' ' in lyric_at[s][0]:
-            continue                                       # (two words on one note stay as they are)
-        text, syl = lyric_at[s]
-        limit = min([x for x in later if x > max(s, t)], default=1 << 62)
-        free = [x for x in rh_starts if s < x < limit and x not in lyric_at][:8]
-        parts = syllables.split(text, min(syllables.count(text), 1 + len(free)))
-        if len(parts) < 2:
-            continue
-        starts_word = syl in ('single', 'begin')
-        ends_word = syl in ('single', 'end')
-        for k, (x, piece) in enumerate(zip([s] + free, parts)):
-            first, last = k == 0, k == len(parts) - 1
-            kind = ('begin' if starts_word else 'middle') if first else (('end' if ends_word else 'middle') if last else 'middle')
-            lyric_at[x] = (piece, kind)
-        stats_split[0] += 1
+    # the notes of the same hand after the word's note, up to the next word (as many as there are).
+    later = sorted([x[0] for x in lyr if x[1] == 'lyric'] + [s for s, _ in placed + placed_lh])
+    lh_starts = [e[0] for e in staves[2] if e[2]]
+    for at, starts_of_hand, words in ((lyric_at, rh_starts, placed), (lyric_lh, lh_starts, placed_lh)):
+        for s, t in words:
+            if s not in at or ' ' in at[s][0]:
+                continue                                   # (two words on one note stay as they are)
+            text, syl = at[s]
+            limit = min([x for x in later if x > max(s, t)], default=1 << 62)
+            if at is lyric_lh:
+                limit = min(limit, s + 4 * ppq)            # (then the left hand may go on with the accompaniment)
+            free = [x for x in starts_of_hand if s < x < limit and x not in at][:8]
+            parts = syllables.split(text, min(syllables.count(text), 1 + len(free)))
+            if len(parts) < 2:
+                continue
+            starts_word = syl in ('single', 'begin')
+            ends_word = syl in ('single', 'end')
+            for k, (x, piece) in enumerate(zip([s] + free, parts)):
+                first, last = k == 0, k == len(parts) - 1
+                kind = ('begin' if starts_word else 'middle') if first else (('end' if ends_word else 'middle') if last else 'middle')
+                at[x] = (piece, kind)
+            stats_split[0] += 1
 
     # A sung syllable lasts until the next note (the piano part may play it short): the right-hand
     # note under a syllable is held to the next note, unless the line of the text ends there, the
@@ -1266,12 +1294,15 @@ def build(path, out_path):
                             ties = ('<tie type="stop"/>' if tie_stop else '') + ('<tie type="start"/>' if tie_start else '')
                             tied = ('<tied type="stop"/>' if tie_stop else '') + ('<tied type="start"/>' if tie_start else '')
                             lyr_xml = ''
-                            if st == 1 and j == 0 and first and not tin and t in lyric_at:
-                                text, syl = lyric_at.pop(t)
+                            lyric_of = lyric_at if st == 1 else lyric_lh
+                            if j == 0 and first and not tin and t in lyric_of:
+                                text, syl = lyric_of.pop(t)
                                 # (a melisma on the end of a word: the extender line after the syllable; within
                                 #  a word the hyphen goes on to the next syllable)
-                                ext = '<extend/>' if t in slur_start and syl in ('single', 'end') else ''
-                                lyr_xml = '<lyric number="1"><syllabic>%s</syllabic><text>%s</text>%s</lyric>' % (syl, escape(text), ext)
+                                ext = '<extend/>' if st == 1 and t in slur_start and syl in ('single', 'end') else ''
+                                # (the syllables of the left hand stand above its staff: between the staves, as the others)
+                                lyr_xml = '<lyric number="1"%s><syllabic>%s</syllabic><text>%s</text>%s</lyric>' % (
+                                    '' if st == 1 else ' placement="above"', syl, escape(text), ext)
                                 stats['lyrics'] += 1
                             nots = tied + (tup if j == 0 else '')
                             if st == 1 and j == 0 and first and not tin and (t in slur_start or t in slur_stop):
