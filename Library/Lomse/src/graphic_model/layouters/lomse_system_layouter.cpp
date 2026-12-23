@@ -196,7 +196,7 @@ static const std::initializer_list<EngravingOrderInfo> m_order
     { k_imo_volta_bracket,          k_alignment_scope_begin,    LOMSE_INFINITE_LENGTH   },
     { k_imo_dynamics_mark,          k_alignment_scope_begin,    50.0f                   },
     { k_imo_wedge,                  k_alignment_scope_continue                          },
-    { k_imo_score_text },
+    { k_imo_score_text,             k_alignment_scope_continue                          },
     { k_imo_lyric },
     { k_imo_score_title },
     { k_imo_line },

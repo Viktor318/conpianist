@@ -32,6 +32,7 @@ GmoShapeText::GmoShapeText(ImoObj* pCreatorImo, ShapeId idx, const std::string& 
     , m_pFontStorage( libraryScope.font_storage() )
     , m_libraryScope(libraryScope)
     , m_space(0.0f)
+    , m_textBaseline(0.0f)
     , m_classid(classid)
 {
     //bounds
@@ -44,6 +45,7 @@ GmoShapeText::GmoShapeText(ImoObj* pCreatorImo, ShapeId idx, const std::string& 
     m_space = m_size.height - meter.get_ascender() + meter.get_descender();
     m_origin.x = xLeft;
     m_origin.y = yBaseline - meter.get_ascender() + m_space;
+    m_textBaseline = yBaseline - m_origin.y;
 
     //color
     if (m_pStyle)
@@ -57,6 +59,15 @@ Color GmoShapeText::get_normal_color()
         return m_pStyle->color();
     else
         return m_color;
+}
+
+//---------------------------------------------------------------------------------------
+LUnits GmoShapeText::get_baseline_y() const
+{
+    //only for the texts of the directions; the other texts (e.g. "Ped.") as before
+    if (m_classid == TextEngraver::k_class_repetition_mark)
+        return m_origin.y + m_textBaseline;
+    return GmoSimpleShape::get_baseline_y();
 }
 
 //---------------------------------------------------------------------------------------

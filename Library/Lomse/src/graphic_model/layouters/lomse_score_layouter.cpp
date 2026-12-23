@@ -57,6 +57,7 @@
 #include "lomse_spacing_algorithm_gourlay.h"
 #include "lomse_gm_measures_table.h"
 #include "lomse_vertical_profile.h"
+#include "lomse_aux_shapes_aligner.h"
 #include "lomse_fingering_engraver.h"
 
 namespace lomse
@@ -1322,7 +1323,34 @@ GmoShape* ShapesCreator::create_auxobj_shape(ImoAuxObj* pAO, const AuxObjContext
             TextEngraver engrv(m_libraryScope, m_pScoreMeter, pImo->get_text(),
                                pImo->get_language(), pImo->get_style(),
                                TextEngraver::k_class_repetition_mark);
-            return engrv.create_shape(pImo, 0, pos.x, pos.y);
+            GmoShape* pShape = engrv.create_shape(pImo, 0, pos.x, pos.y);
+
+            //ConPianist fork: a text below the staff ("legato", "cresc.") is placed as the
+            //dynamics marks: it keeps clear of the shapes already engraved (notes, beams,
+            //fingerings...) and stands in one line with the marks next to it
+            const LUnits tenth = m_pScoreMeter->tenths_to_logical(1.0f, iInstr, iStaff);
+            if (pVProfile && pShape->get_top() > yTop + 40.0f * tenth)
+            {
+                //a text next to a dynamics mark ("f stacc.") that only runs a little into
+                //the mark moves to the right, so it stays beside the mark, not below it
+                GmoShape* pMark = (pAligner ? pAligner->get_aligner(idxStaff, false)
+                                                  .find_shape(pShape->get_left())
+                                            : nullptr);
+                if (pMark && pMark->is_shape_dynamics_mark())
+                {
+                    LUnits overlap = pMark->get_right() - pShape->get_left();
+                    if (overlap < 15.0f * tenth && overlap < pShape->get_width() / 2.0f)
+                        pShape->shift_origin(USize(overlap + 3.0f * tenth, 0.0f));
+                }
+
+                LUnits yMin = pVProfile->get_max_for(pShape->get_left(), pShape->get_right(),
+                                                     idxStaff).first + 5.0f * tenth;
+                if (pShape->get_top() < yMin)
+                    pShape->set_top(yMin);
+                if (pAligner)
+                    pAligner->get_aligner(idxStaff, false).add_shape(pShape);
+            }
+            return pShape;
         }
         case k_imo_text_box:
         {

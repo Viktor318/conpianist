@@ -35,6 +35,7 @@ protected:
     FontStorage* m_pFontStorage;
     LibraryScope& m_libraryScope;
     LUnits m_space;
+    LUnits m_textBaseline;      //ConPianist fork: relative to m_origin.y
     int m_classid;
 
 public:
@@ -43,6 +44,9 @@ public:
                  LUnits xLeft, LUnits yBaseline, LibraryScope& libraryScope);
 
     void on_draw(Drawer* pDrawer, RenderOptions& opt) override;
+
+    //ConPianist fork: to align the texts of the directions with the dynamics marks
+    LUnits get_baseline_y() const override;
 
     //dynamic modification
     void set_text(const std::string& text);
