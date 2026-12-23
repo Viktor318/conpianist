@@ -67,9 +67,12 @@ szöveg a MIDI-fájl szerint a helyükön vannak.
   - két ilyen szakasz között egy-két ütemre, amely a másik kulcsban sem rosszabb, nem vált vissza.
 - **Hajlítás** (dalszöveges kottáknál): ha egy szótag hangja után a jobb kézben szöveg nélküli
   hangok jönnek (a következő szótagig, egy ütemrésznyi szünetig vagy a szövegsor végéig), azokat a
-  szótagon kell énekelni: ív köti össze őket a szótag hangjától az utolsóig, mindig a hangok fölött.
-  A szavak a MIDI-fájl szerinti helyükön maradnak. Négynél több ilyen hang (`MELISMA_MAX`) már
-  zongorás átvezetés, oda nem kerül ív.
+  szótagon kell énekelni: ív köti össze őket a szótag hangjától az utolsóig, a hangfejek oldalán
+  (a szárakkal ellentétes oldalon), a szó végi szótag után pedig vonal áll az utolsó hangig. A szavak
+  a MIDI-fájl szerinti helyükön maradnak. Négynél több ilyen hang (`MELISMA_MAX`) már zongorás
+  átvezetés, oda nem kerül ív. Ahol a bal kéz viszi a dallamot, ott is így van, de csak két bal kézi
+  szótag között, és csak egyes hangokon (akkordon nem): az utolsó szótag után a bal kéz már a
+  kíséretet játszhatja.
 - **Szinkópa:** a nyolcadnyi késéssel kezdődő, egy negyed hosszú hang (nyolcad, negyed, nyolcad)
   egy negyedként áll, nem két átkötött nyolcadként; 4/4-ben csak ha nem lépi át az ütem közepét.
 - **Zongoradarab vége:** a darab az utolsó megütött hang ütemével ér véget; az azon túl kitartott

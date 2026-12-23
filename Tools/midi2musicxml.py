@@ -1082,13 +1082,16 @@ def build(path, out_path):
     # one (as in vocal scores). The words stay where
     # the file has them. More than MELISMA_MAX such notes are taken for a passage of the piano, not
     # for singing: no slur there.
-    slur_start, slur_stop = set(), set()
-    sung = [x for x in staves[1] if x[2]]
-    for k, (s, e, ps) in enumerate(sung):
-        if s not in lyric_at:
+    # Where the left hand plays the melody, the same on its single notes, but only between two syllables on
+    # the left hand: after the last one it may go on with the accompaniment.
+    slur_start, slur_stop = {1: set(), 2: set()}, {1: set(), 2: set()}
+    for st, k, sung, at in [(st, k, sung, at) for st, at in ((1, lyric_at), (2, lyric_lh))
+                            for sung in [[x for x in staves[st] if x[2]]] for k in range(len(sung))]:
+        s, e, ps = sung[k]
+        if s not in at:
             continue
         run, end, j = [], e, k + 1
-        while j < len(sung) and sung[j][0] not in lyric_at:
+        while j < len(sung) and sung[j][0] not in at:
             nxt = sung[j][0]
             m = [x for x in measures if x[0] <= end][-1] if measures[0][0] <= end else measures[0]
             if nxt - end >= beats_of(m[1], m[2], ppq)[0]:
@@ -1098,9 +1101,13 @@ def build(path, out_path):
             run.append(nxt)
             end = sung[j][1]
             j += 1
+        if st == 2 and (not run or any(x not in lh_single for x in run)
+                        or not any(run[-1] < x <= run[-1] + 4 * ppq for x in lyric_lh)
+                        or any(s < x <= run[-1] for x in lyric_at)):
+            continue
         if 1 <= len(run) <= MELISMA_MAX:
-            slur_start.add(s)
-            slur_stop.add(run[-1])
+            slur_start[st].add(s)
+            slur_stop[st].add(run[-1])
 
     o = ['<?xml version="1.0" encoding="UTF-8"?>',
          '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">',
@@ -1299,17 +1306,17 @@ def build(path, out_path):
                                 text, syl = lyric_of.pop(t)
                                 # (a melisma on the end of a word: the extender line after the syllable; within
                                 #  a word the hyphen goes on to the next syllable)
-                                ext = '<extend/>' if st == 1 and t in slur_start and syl in ('single', 'end') else ''
+                                ext = '<extend/>' if t in slur_start[st] and syl in ('single', 'end') else ''
                                 # (the syllables of the left hand stand above its staff: between the staves, as the others)
                                 lyr_xml = '<lyric number="1"%s><syllabic>%s</syllabic><text>%s</text>%s</lyric>' % (
                                     '' if st == 1 else ' placement="above"', syl, escape(text), ext)
                                 stats['lyrics'] += 1
                             nots = tied + (tup if j == 0 else '')
-                            if st == 1 and j == 0 and first and not tin and (t in slur_start or t in slur_stop):
+                            if j == 0 and first and not tin and (t in slur_start[st] or t in slur_stop[st]):
                                 # (on the side of the noteheads: no placement given, Lomse puts it opposite to the stems)
                                 nots += ('<slur type="start" number="1"/>'
-                                         if t in slur_start else '<slur type="stop" number="1"/>')
-                                stats['melismas'] = stats.get('melismas', 0) + (t in slur_start)
+                                         if t in slur_start[st] else '<slur type="stop" number="1"/>')
+                                stats['melismas'] = stats.get('melismas', 0) + (t in slur_start[st])
                             if j == 0 and last and not tout and t + v == e and (st, e) in fermata_ends:
                                 nots += '<fermata type="%s"/>' % ('upright' if st == 1 else 'inverted')
                                 stats['fermatas'] = stats.get('fermatas', 0) + 1
