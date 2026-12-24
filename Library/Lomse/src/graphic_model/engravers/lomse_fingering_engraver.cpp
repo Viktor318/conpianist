@@ -38,14 +38,15 @@ FingeringEngraver::FingeringEngraver(const EngraverContext& ctx)
 
 //---------------------------------------------------------------------------------------
 //ConPianist: a fingering on the side of the tuplet of its note goes beyond the tuplet
-//(its number and bracket stand next to the beam or the notes): the fingerings of the
-//notes of a tuplet stand in a row of their own beyond it, also if there is only one.
+//(its number and bracket stand next to the beam or the notes) if it would touch it, that
+//is, if it is over (under) the number or the bracket. The other fingerings of the tuplet
+//stay next to their notes, beyond the end of the stem (that is, beyond the beam).
 //The tuplets are engraved before the fingerings (see the engraving order in
 //lomse_system_layouter.cpp) and the notes know their tuplet (see
 //TupletEngraver::create_last_shape). A fingering on the other side, or of a note not in
 //a tuplet, stays next to its note.
 static void conpianist_fingering_beyond_tuplet(GmoShape* pParentShape, GmoShape* pMainShape,
-                                               bool fAbove, LUnits space)
+                                               bool fAbove, LUnits space, LUnits xSpace)
 {
     if (!pParentShape || !pMainShape || !pParentShape->is_shape_note())
         return;
@@ -53,16 +54,23 @@ static void conpianist_fingering_beyond_tuplet(GmoShape* pParentShape, GmoShape*
     if (!pTuplet)
         return;
 
+    //the bounds of a tuplet are its number, or its bracket if it has one
+    const bool fTouches = pMainShape->get_right() + xSpace > pTuplet->get_left()
+                          && pMainShape->get_left() - xSpace < pTuplet->get_right();
+
     GmoShapeNote* pNote = static_cast<GmoShapeNote*>(pParentShape);
+    if (!fTouches && !pNote->get_stem_shape())
+        return;
+
     if (fAbove && pTuplet->get_bottom() <= pNote->get_notehead_top())
     {
-        LUnits limit = pTuplet->get_top() - space;
+        LUnits limit = (fTouches ? pTuplet->get_top() : pNote->get_stem_y_flag()) - space;
         if (pMainShape->get_bottom() > limit)
             pMainShape->shift_origin(USize(0.0f, limit - pMainShape->get_bottom()));
     }
     else if (!fAbove && pTuplet->get_top() >= pNote->get_notehead_bottom())
     {
-        LUnits limit = pTuplet->get_bottom() + space;
+        LUnits limit = (fTouches ? pTuplet->get_bottom() : pNote->get_stem_y_flag()) + space;
         if (pMainShape->get_top() < limit)
             pMainShape->shift_origin(USize(0.0f, limit - pMainShape->get_top()));
     }
@@ -116,7 +124,8 @@ GmoShapeFingeringContainer* FingeringEngraver::create_shape(ImoFingering* pFinge
                                            tenths_to_logical(5.0f));
     shift_shape_if_collision();
     conpianist_fingering_beyond_tuplet(m_pParentShape, m_pMainShape, m_fAbove,
-                        tenths_to_logical(LOMSE_FINGERING_SPACING_STACKED_ARTICULATIONS));
+                        tenths_to_logical(LOMSE_FINGERING_SPACING_STACKED_ARTICULATIONS),
+                        tenths_to_logical(3.0f));
     add_voice();
 
     return m_pMainShape;
