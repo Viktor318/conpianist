@@ -854,6 +854,10 @@ def convert(pdf, out_dir, args):
             finale_texts(page, pi, systems, meta, texts)
         for sy in systems:
             si = groups.index(sy.group)
+            # the copyright line below the last system falls apart into pieces: the height of the pieces that show it
+            foot_rows = [] if getattr(sy, 'image', False) else \
+                [(c['y0'] + c['y1']) / 2 for c in getattr(sy, 'text_clusters', []) if c['y0'] > sy.staves[-1].bottom + 4 * sy.sp
+                 and re.search(r'©|\([cC]\)|Yama|Entertain|Holding', ocr(page, pymupdf.Rect(c['x0'], c['y0'], c['x1'], c['y1']), 7) or '')]
             for c in getattr(sy, 'text_clusters', []):
                 rect = pymupdf.Rect(c['x0'], c['y0'], c['x1'], c['y1'])
                 pre = c.get('text')         # (a page stored as an image: the text is already read, see raster.py)
@@ -876,7 +880,7 @@ def convert(pdf, out_dir, args):
                     meta['tempo_left'] = (sy.x0, sy.sp)
                     log(f"tempo-sor OCR: {t!r}")
                     mm = re.search(r'[=:]\s*([0-9]{2,3})', t) or re.search(r'([0-9]{2,3})\s*\)?\s*$', t)
-                    word = re.match(r'[A-Za-z][A-Za-z .]+', t)
+                    word = re.match(r'[A-Za-z][A-Za-z .]+(?:, [a-z][A-Za-z .]+)*', t)
                     if meta['bpm'] is None and mm:
                         meta['bpm'] = int(mm.group(1))
                         # the note of the metronome mark is not read: set_tempos chooses it with the MIDI file. Without
@@ -893,6 +897,16 @@ def convert(pdf, out_dir, args):
                     for g in c['g']: g.used = True
                 elif re.search(r'Entertainment\s+Holdings', t):
                     # the same line read without its beginning ("usic Entertainment Holdings,"): left out as well
+                    for g in c['g']: g.used = True
+                elif not pre and '=' not in t and re.search(r'[0-9]', t) and not re.search(r'[A-Za-z]', t) and \
+                        ((abs(c['x0'] - sy.x0) < 3 * sy.sp and c['y1'] < sy.staves[0].top)
+                         or not re.fullmatch(r'[1-5]{2}|[1-5](?:[ \-][1-5])+', t)):
+                    # digits alone: the measure number at the beginning of the system, or digits misread ("238"); only
+                    # what can be fingering ("5 3 2", "4-5") is kept elsewhere
+                    log(f"szam, nem felirat: {t!r} (rendszer {si + 1})")
+                    for g in c['g']: g.used = True
+                elif c['y0'] > sy.staves[-1].bottom + 4 * sy.sp and any(abs((c['y0'] + c['y1']) / 2 - y) < sy.sp for y in foot_rows):
+                    # the other pieces of the copyright line ("© Yan", "ment Holding")
                     for g in c['g']: g.used = True
                 elif len(re.findall(r'[A-Za-z0-9]', t)) >= 2:
                     # "cresc." in italics is often misread ("CTESC.", "CreSC.", "CYESC"), also with a dash read

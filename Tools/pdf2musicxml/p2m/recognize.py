@@ -616,6 +616,7 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
     flags = [g for g in glyphs if g.name in ('flag_up', 'flag_down', 'flag_up2', 'flag_down2')]
     events = []
     by_stem = {}
+    zeros = []
     twins = []      # (scores made by Finale) two heads printed on each other: one note of two voices
     for h in heads:
         if h.kind == 'whole' or h.grace:
@@ -641,12 +642,19 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
                     d += 0.15 * sp
             if d < (0.37 if finale_page else 0.22) * sp and (best is None or d < best[0]):
                 best = (d, i)
+        if best is None and h.kind == 'black' and -2 * sp < h.g.x0 - sy.x0 < 2.5 * sp and h.g.y1 < sy.staves[0].top \
+                and h.g.h > 1.2 * h.g.w:
+            # the 0 of the measure number above the beginning of the system ("40", "100"): it looks like a note head,
+            # but it is higher than wide
+            h.g.used = True; zeros.append(h)
+            continue
         if best is None:
             ev = Event(h.g.x0, h.staff, [h]); events.append(ev)
             sy.measures[0].warnings.append(f"szar nelkuli fej x={h.g.x0:.0f}")
         else:
             by_stem.setdefault(best[1], []).append(h); h.stem_i = best[1]
             if twin is not None: twins.append((twin, h))
+    heads = [h for h in heads if not any(h is c for c in zeros)]
     for i, hs in by_stem.items():
         s = stems[i]; s.used = True
         hs.sort(key=lambda h: h.g.cy)
@@ -1092,6 +1100,9 @@ def _analyse_system(sy, glyphs, strokes, fills, log):
             n = int(g.name[-1])
             # (6: two triplets under one number; 4 notes instead of 3, 5 instead of 4, 8 instead of 6)
             ratio = {2: (2, 3), 4: (4, 3), 5: (5, 4), 8: (8, 6)}.get(n, (3, 2))
+            # the measure number above the beginning of the system ("12", "26") is no tuplet
+            # (the beginning may be read too far to the right: Classic28, digits in the middle of the system)
+            if -2 * sp < g.x0 - sy.x0 < 3 * sp and g.y1 < sy.staves[0].top: continue
             hooks = [s_ for s_ in strokes if s_.ops == 'll' and not s_.used and abs(s_.cy - g.cy) < 1.5 * sp and abs(s_.cx - g.cx) < 7 * sp
                      and s_.w < 5 * sp]
             # (the notes under a larger number spread wider; their number stands nearer to them than to the

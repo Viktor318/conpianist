@@ -140,6 +140,12 @@ akkor is, ha a nyomtatott kotta az első csoportok után elhagyja. Az egymásra 
 (egy hang két szólamban) két szárat kap. A külön zászlós (nem gerendás) tizenhatod kettős zászlója is a hanghoz tartozik.
 Az ismeretlen karaktereket a jelentés felsorolja.
 
+**Ütemszámok a sorok elején** (2026. december 24.): a felső kottasor fölött, a sor elején álló számjegyek nem a kotta
+jelei: a dőlt 0 nem hangfej, a 2 nem duola, és a szám nem kerül feliratként a kottába. Máshol a csak számokból álló
+szöveg akkor marad felirat, ha ujjrend lehet („5 3 2”, „4-5”); a kihagyottakat a jelentés „szam, nem felirat” sora adja
+meg. A Yamaha copyright sorának darabjai („© Yan”, „ment Holding”) is kimaradnak. A tempójelzés a vessző után is megmarad
+(„Allegro, ma non troppo”).
+
 **Triolák és ütemkezdetek a MIDI szerint** (2026. december 24.): ha a PDF mellett MIDI és JSON fájl is van, a konverter
 minden olyan ütemet, amelynek hangjai nem a MIDI szerinti időben állnak, a MIDI alapján újra beoszt. Ez kell ott, ahol a
 szám nélküli triola szólama egyedül nem tölti ki az ütemet, mert a dallam átmegy a másik kézbe, és a hiányzó időt nem
