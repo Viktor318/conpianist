@@ -172,7 +172,7 @@ bool SlurEngraver::crosses_digits_beside()
 }
 
 //---------------------------------------------------------------------------------------
-GmoShape* SlurEngraver::create_shape(int type)
+void SlurEngraver::compute_slur_over_fingerings(int type)
 {
     //ConPianist: if digits of a fingering stand beside an end note (see
     //is_fingering_over_slur_end) the slur is computed without them and, only if it would
@@ -190,6 +190,149 @@ GmoShape* SlurEngraver::create_shape(int type)
             compute_slur(type);
         }
     }
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: the outermost height of a Bezier curve in [xLeft, xRight]. False if the
+//curve does not go there.
+static bool conpianist_curve_limit(const UPoint* points, LUnits xLeft, LUnits xRight, bool fBelow,
+                                   LUnits* pyOuter, LUnits* pyInner)
+{
+    const UPoint p[4] = { points[ImoBezierInfo::k_start], points[ImoBezierInfo::k_ctrol1],
+                          points[ImoBezierInfo::k_ctrol2], points[ImoBezierInfo::k_end] };
+    const int numSteps = 200;
+    bool fFound = false;
+    for (int i = 0; i <= numSteps; ++i)
+    {
+        float t = float(i) / float(numSteps);
+        float u = 1.0f - t;
+        LUnits x = u*u*u*p[0].x + 3.0f*u*u*t*p[1].x + 3.0f*u*t*t*p[2].x + t*t*t*p[3].x;
+        if (x < xLeft || x > xRight)
+            continue;
+        LUnits y = u*u*u*p[0].y + 3.0f*u*u*t*p[1].y + 3.0f*u*t*t*p[2].y + t*t*t*p[3].y;
+        if (!fFound)
+            *pyOuter = *pyInner = y;
+        *pyOuter = (fBelow ? max(*pyOuter, y) : min(*pyOuter, y));
+        *pyInner = (fBelow ? min(*pyInner, y) : max(*pyInner, y));
+        fFound = true;
+    }
+    return fFound;
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: a slur passes over the fingerings under it. Sometimes this makes it climb
+//very high, or fall steeply at its end, only because of a digit (Sonata op.49-2, m.66;
+//Clair de lune, m.1). In printed music the slur follows there the notes, and the digits
+//that do not fit under it stand over it. So, the slur is also computed without the
+//fingerings and, if it is much lower, that is the slur; the others do not change.
+bool SlurEngraver::flatten_slur_pushed_by_fingerings(int type)
+{
+    if (m_fSlurForGraces || !m_pVProfile || m_idxStaffStart != m_idxStaffEnd
+        || m_pVProfile->get_fingerings(m_idxStaffStart).empty())
+        return false;
+
+    UPoint high[4];
+    std::copy(m_points, m_points + 4, high);
+
+    VerticalProfile* pVProfile = m_pVProfile;
+    m_pVProfile = pVProfile->get_profile_without_fingerings();
+    compute_slur(type);
+    m_pVProfile = pVProfile;
+
+    LUnits yHigh = 0.0f, yLow = 0.0f, yInner = 0.0f;
+    conpianist_curve_limit(high, x0, x3, m_fSlurBelow, &yHigh, &yInner);
+    conpianist_curve_limit(m_points, x0, x3, m_fSlurBelow, &yLow, &yInner);
+    LUnits saved = (m_fSlurBelow ? yHigh - yLow : yLow - yHigh);
+
+    //one row of digits lifts a slur by about 15 tenths: that is normal and stays as it is
+    if (saved < tenths_to_logical(20.0f))
+    {
+        std::copy(high, high + 4, m_points);
+        return false;
+    }
+    return true;
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: the digits touched by the slur go beyond it (over a slur above, under one
+//below), each one by itself: in a stack the slur can pass between two digits. Digits that
+//fit under the slur stay next to their notes.
+void SlurEngraver::move_fingerings_beyond_slur()
+{
+    const int idxStaff = m_idxStaffStart;
+    const LUnits gap = tenths_to_logical(3.0f);
+    const LUnits stackGap = tenths_to_logical(LOMSE_FINGERING_VERTICAL_SPACING);
+    const LUnits xGap = tenths_to_logical(1.0f);
+
+    //from the notes outwards
+    vector<GmoShape*> digits = m_pVProfile->get_fingerings(idxStaff);
+    std::stable_sort(digits.begin(), digits.end(),
+        [this](GmoShape* a, GmoShape* b) {
+            return m_fSlurBelow ? a->get_top() < b->get_top()
+                                : a->get_bottom() > b->get_bottom(); });
+
+    //the slurs: this one and those already engraved
+    vector<vector<UPoint>> curves;
+    curves.push_back( vector<UPoint>(m_points, m_points + 4) );
+    for (GmoShape* pShape : m_pVProfile->get_slurs(idxStaff))
+    {
+        vector<UPoint> points;
+        for (int i = 0; i < 4; ++i)
+            points.push_back( static_cast<GmoShapeSlur*>(pShape)->get_handler_point(i) );
+        curves.push_back(points);
+    }
+
+    vector<GmoShape*> moved;
+    for (GmoShape* pDigit : digits)
+    {
+        bool fMoved = false;
+        for (int iter = 0; iter < 6; ++iter)
+        {
+            LUnits shift = 0.0f;
+
+            //the slurs: a digit not yet moved only looks at this one
+            for (size_t i = 0; i < (fMoved ? curves.size() : 1); ++i)
+            {
+                LUnits yOuter = 0.0f, yInner = 0.0f;
+                if (!conpianist_curve_limit(&curves[i][0], pDigit->get_left() - xGap,
+                        pDigit->get_right() + xGap, m_fSlurBelow, &yOuter, &yInner))
+                    continue;
+                yOuter += (m_fSlurBelow ? m_thickness : -m_thickness) / 2.0f;
+                if (m_fSlurBelow ? (yInner < pDigit->get_bottom() && yOuter + gap > pDigit->get_top())
+                                 : (yInner > pDigit->get_top() && yOuter - gap < pDigit->get_bottom()))
+                    shift = (m_fSlurBelow ? max(shift, yOuter + gap - pDigit->get_top())
+                                          : min(shift, yOuter - gap - pDigit->get_bottom()));
+            }
+
+            //the digits already moved
+            for (GmoShape* pOther : moved)
+            {
+                if (pOther->get_right() > pDigit->get_left() && pOther->get_left() < pDigit->get_right()
+                    && pOther->get_top() - stackGap < pDigit->get_bottom()
+                    && pOther->get_bottom() + stackGap > pDigit->get_top())
+                    shift = (m_fSlurBelow ? max(shift, pOther->get_bottom() + stackGap - pDigit->get_top())
+                                          : min(shift, pOther->get_top() - stackGap - pDigit->get_bottom()));
+            }
+
+            if (fabs(shift) < tenths_to_logical(0.05f))
+                break;
+            pDigit->shift_origin(USize(0.0f, shift));
+            fMoved = true;
+        }
+        if (fMoved)
+        {
+            moved.push_back(pDigit);
+            m_pVProfile->update_moved_fingering(pDigit, idxStaff);
+        }
+    }
+}
+
+//---------------------------------------------------------------------------------------
+GmoShape* SlurEngraver::create_shape(int type)
+{
+    compute_slur_over_fingerings(type);
+    if (flatten_slur_pushed_by_fingerings(type))
+        move_fingerings_beyond_slur();
     //add_user_displacements(0, &m_points[0]);
 
     ++m_numShapes;

@@ -12,6 +12,7 @@
 
 #include "lomse_basic.h"
 
+#include <memory>
 #include <vector>
 #include <functional>
 #include <list>
@@ -77,12 +78,26 @@ protected:
 	std::vector<PointsRow*> m_xMax;         //ptrs. to max x pos vector for each staff
 	std::vector<PointsRow*> m_xMin;         //ptrs. to min x pos vector for each staff
 
+    //ConPianist fork: the same profile without the fingerings, and the fingerings and the
+    //slurs of each staff (see SlurEngraver::create_shape)
+    std::unique_ptr<VerticalProfile> m_pWithoutFingerings;
+    std::vector<std::vector<GmoShape*>> m_fingerings;
+    std::vector<std::vector<GmoShape*>> m_slurs;
+
 public:
     VerticalProfile(LUnits xStart, LUnits xEnd, int numStaves);
     virtual ~VerticalProfile();
 
     void initialize(int idxStaff, LUnits yStaffTop, LUnits yStaffBottom);
     void update(GmoShape* pShape, int idxStaff);
+
+    /** ConPianist fork: the profile without the fingerings; and the fingerings and slurs
+        already engraved in staff idxStaff. */
+    VerticalProfile* get_profile_without_fingerings();
+    const std::vector<GmoShape*>& get_fingerings(int idxStaff) { return m_fingerings[idxStaff]; }
+    const std::vector<GmoShape*>& get_slurs(int idxStaff) { return m_slurs[idxStaff]; }
+    /** A fingering was moved away from the staff: the profile grows to its new place. */
+    void update_moved_fingering(GmoShape* pShape, int idxStaff);
 
     /** Return max/min reached value for staff idxStaff. */
     LUnits get_min_limit(int idxStaff) { return m_yMin[idxStaff]; }
@@ -125,6 +140,7 @@ protected:
 
 
     void update_shape(GmoShape* pShape, int idxStaff);
+    void add_to_profile(GmoShape* pShape, int idxStaff);
 
     //debug
     GmoShape* dbg_generate_shape(bool fMax, int idxStaff);

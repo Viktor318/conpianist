@@ -41,6 +41,9 @@ VerticalProfile::VerticalProfile(LUnits xStart, LUnits xEnd, int numStaves)
 
     m_xMax.resize(m_numStaves, nullptr);
     m_xMin.resize(m_numStaves, nullptr);
+
+    m_fingerings.resize(m_numStaves);
+    m_slurs.resize(m_numStaves);
 }
 
 //---------------------------------------------------------------------------------------
@@ -74,7 +77,55 @@ void VerticalProfile::initialize(int idxStaff, LUnits yStaffTop, LUnits yStaffBo
 }
 
 //---------------------------------------------------------------------------------------
+//ConPianist fork: the fingerings are kept in a list and out of the second profile
 void VerticalProfile::update(GmoShape* pShape, int idxStaff)
+{
+    if (pShape->is_shape_slur())
+        m_slurs[idxStaff].push_back(pShape);
+
+    if (pShape->get_gmobj_type() == GmoObj::k_shape_fingering_box)
+    {
+        //the first fingering of the system: from here on the two profiles differ
+        get_profile_without_fingerings();
+        m_fingerings[idxStaff].push_back(pShape);
+    }
+    else if (m_pWithoutFingerings)
+        m_pWithoutFingerings->add_to_profile(pShape, idxStaff);
+
+    add_to_profile(pShape, idxStaff);
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist fork: the profile without the fingerings. A copy, made when it is first needed:
+//most systems have no fingerings, and there it costs nothing.
+VerticalProfile* VerticalProfile::get_profile_without_fingerings()
+{
+    if (!m_pWithoutFingerings)
+    {
+        m_pWithoutFingerings.reset( LOMSE_NEW VerticalProfile(m_xStart, m_xEnd, m_numStaves) );
+        m_pWithoutFingerings->m_yMin = m_yMin;
+        m_pWithoutFingerings->m_yMax = m_yMax;
+        m_pWithoutFingerings->m_yStaffTop = m_yStaffTop;
+        m_pWithoutFingerings->m_yStaffBottom = m_yStaffBottom;
+        for (int i=0; i < m_numStaves; ++i)
+        {
+            if (m_xMax[i])
+                m_pWithoutFingerings->m_xMax[i] = LOMSE_NEW PointsRow(*m_xMax[i]);
+            if (m_xMin[i])
+                m_pWithoutFingerings->m_xMin[i] = LOMSE_NEW PointsRow(*m_xMin[i]);
+        }
+    }
+    return m_pWithoutFingerings.get();
+}
+
+//---------------------------------------------------------------------------------------
+void VerticalProfile::update_moved_fingering(GmoShape* pShape, int idxStaff)
+{
+    add_to_profile(pShape, idxStaff);
+}
+
+//---------------------------------------------------------------------------------------
+void VerticalProfile::add_to_profile(GmoShape* pShape, int idxStaff)
 {
     //barlines are excluded because they could join two or more staves and this will
     //hide the true boundaries of each staff. also, barlines have no effect of

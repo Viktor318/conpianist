@@ -83,6 +83,12 @@ protected:
     std::set<GmoShape*> m_digitsBeside;
     bool m_fIgnoreDigitsBeside = true;
 
+    //ConPianist fork: a slur that the fingerings would push up too high goes at the
+    //height of the notes, and the fingerings that it touches are moved over it
+    void compute_slur_over_fingerings(int type);
+    bool flatten_slur_pushed_by_fingerings(int type);
+    void move_fingerings_beyond_slur();
+
     void compute_baseline();
 
     void compute_start_point();

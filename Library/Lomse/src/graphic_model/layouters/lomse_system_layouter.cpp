@@ -1589,6 +1589,11 @@ void SystemLayouter::add_aux_shape_to_model(GmoShape* pShape, int layer, int iCo
     m_yMax = max(m_yMax, pShape->get_bottom());
     if (idxStaff >= 0)
         m_pVProfile->update(pShape, idxStaff);
+
+    //ConPianist fork: a slur below can move fingerings further down (see
+    //SlurEngraver::move_fingerings_beyond_slur)
+    if (idxStaff >= 0 && pShape->is_shape_slur())
+        m_yMax = max(m_yMax, m_pVProfile->get_max_limit(idxStaff));
 }
 
 //---------------------------------------------------------------------------------------
