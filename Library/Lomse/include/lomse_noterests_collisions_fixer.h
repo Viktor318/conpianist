@@ -96,6 +96,7 @@ protected:
 
     std::vector<bool> place_rests_of_two_voices();
     bool is_upper_voice(ImoNoteRest* pRest, int otherVoice);
+    void move_dots_hidden_by_noteheads();
     void fix_two_rests_overlap(size_t i, size_t j);
     void fix_note_and_rest_overlap(size_t i, size_t j);
     void fix_chord_and_rest_overlap(size_t i, size_t j);

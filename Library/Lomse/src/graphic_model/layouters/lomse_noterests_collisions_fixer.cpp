@@ -153,6 +153,8 @@ void NoterestsCollisionsFixer::fix_spacing_issues()
                         }
                     }
 
+                    move_dots_hidden_by_noteheads();
+
                     //for now, assume only one conflict, until more evidence/experience
                     //about scenarios with more than one collision
                     return;
@@ -269,6 +271,91 @@ bool NoterestsCollisionsFixer::is_upper_voice(ImoNoteRest* pRest, int otherVoice
     if (up != down)
         return up > down;
     return voice <= otherVoice;
+}
+
+//---------------------------------------------------------------------------------------
+// ConPianist: when the note of a voice is moved to the right of the note of the other
+// voice (e.g. a second), its notehead covers the augmentation dots of the note at the
+// left. Those dots go after the notehead at the right, in line with its own dots. If two
+// dots would then be at the same place, the one of the upper note goes to the space above.
+void NoterestsCollisionsFixer::move_dots_hidden_by_noteheads()
+{
+    auto get_dots = [](GmoShape* pNote)
+    {
+        std::vector<GmoShape*> dots;
+        for (GmoShape* pShape : static_cast<GmoShapeNote*>(pNote)->get_components())
+        {
+            if (pShape->is_shape_dot())
+                dots.push_back(pShape);
+        }
+        return dots;
+    };
+    const LUnits space = m_pMeter->tenths_to_logical_for_staff(LOMSE_SPACE_BEFORE_DOT, m_idxStaff);
+    const LUnits lineSpacing = m_pMeter->tenths_to_logical_for_staff(10.0f, m_idxStaff);
+
+    for (NoterestData* pLeft : m_notes)
+    {
+        if (pLeft->is_rest())
+            continue;
+        const std::vector<GmoShape*> dots = get_dots(pLeft->pShape);
+        if (dots.empty())
+            continue;
+
+        for (NoterestData* pRight : m_notes)
+        {
+            if (pRight->line == pLeft->line || pRight->is_rest())
+                continue;
+
+            //the first dot is covered by the notehead. A note can be moved by its shape or
+            //by its anchor offset: the bounds of the note at the right, as they will be
+            //relative to the note at the left
+            const LUnits xAnchor = pRight->pShape->get_anchor_offset()
+                                   - pLeft->pShape->get_anchor_offset();
+            GmoShape* pHead = static_cast<GmoShapeNote*>(pRight->pShape)->get_notehead_shape();
+            URect head = pHead->get_bounds();
+            head.x += xAnchor;
+            URect overlap = dots.front()->get_bounds();
+            overlap.intersection(head);
+            if (!(overlap.width > 0.0f && overlap.height > 0.0f))
+                continue;
+
+            const std::vector<GmoShape*> otherDots = get_dots(pRight->pShape);
+            const LUnits xNew = (otherDots.empty() ? head.x + head.width + space
+                                                   : otherDots.front()->get_left() + xAnchor);
+            //is there a dot of the other voice at this height? (for the same note in both
+            //voices the two dots are one)
+            auto is_taken = [&](LUnits yShift)
+            {
+                for (NoterestData* pOther : m_notes)
+                {
+                    if (pOther->line == pLeft->line || pOther->is_rest())
+                        continue;
+                    const std::vector<GmoShape*> taken = get_dots(pOther->pShape);
+                    if (!taken.empty() && pOther->posOnStaff != pLeft->posOnStaff
+                        && std::abs(taken.front()->get_top() - dots.front()->get_top() - yShift)
+                               < lineSpacing / 2.0f)
+                        return true;
+                }
+                return false;
+            };
+            bool fUnison = false;
+            for (NoterestData* pOther : m_notes)
+                fUnison |= (pOther->line != pLeft->line && !pOther->is_rest()
+                            && pOther->posOnStaff == pLeft->posOnStaff);
+            LUnits yShift = 0.0f;
+            if (!fUnison && is_taken(0.0f))
+            {
+                yShift = (pLeft->posOnStaff > pRight->posOnStaff ? -lineSpacing : lineSpacing);
+                if (is_taken(yShift))
+                    yShift = 0.0f;
+            }
+            const LUnits xShift = xNew - dots.front()->get_left();
+            for (GmoShape* pDot : dots)
+                pDot->shift_origin(USize(xShift, yShift));
+            static_cast<GmoShapeNote*>(pLeft->pShape)->force_recompute_bounds();
+            break;
+        }
+    }
 }
 
 //---------------------------------------------------------------------------------------

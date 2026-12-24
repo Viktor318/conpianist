@@ -119,6 +119,7 @@ protected:
 
     void align_noteheads();
     void arrange_notheads_to_avoid_collisions();
+    void align_dots();
 
     void reverse_notehead(GmoShapeNote* pNoteShape);
     void shift_accidental_if_conflict_with_previous(GmoShapeAccidentals* pCurAcc,

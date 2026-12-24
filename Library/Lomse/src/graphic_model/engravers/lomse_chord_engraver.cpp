@@ -348,6 +348,67 @@ void ChordEngraver::layout_noteheads()
 
     align_noteheads();
     arrange_notheads_to_avoid_collisions();
+    if (m_fSomeNoteReversed)
+        align_dots();
+}
+
+//---------------------------------------------------------------------------------------
+//ConPianist: in a chord with noteheads at both sides of the stem (a second), the notehead
+//at the right covered the augmentation dots of the note at the left. The dots of all the
+//notes go after the rightmost notehead, one under the other; if two of them would be at
+//the same place, the one of the upper note goes to the space above.
+void ChordEngraver::align_dots()
+{
+    auto get_dots = [](GmoShapeNote* pNote)
+    {
+        std::vector<GmoShape*> dots;
+        for (GmoShape* pShape : pNote->get_components())
+        {
+            if (pShape->is_shape_dot())
+                dots.push_back(pShape);
+        }
+        return dots;
+    };
+
+    LUnits xDots = 0.0f;
+    bool fDots = false;
+    for (ChordNoteData* pData : m_notes)
+    {
+        const std::vector<GmoShape*> dots = get_dots(pData->pNoteShape);
+        if (!dots.empty())
+        {
+            xDots = (fDots ? max(xDots, dots.front()->get_left()) : dots.front()->get_left());
+            fDots = true;
+        }
+    }
+    if (!fDots)
+        return;
+
+    //the notes are sorted by pitch, from the lowest one
+    const LUnits lineSpacing = tenths_to_logical(10.0f);
+    bool fPrev = false;
+    LUnits yPrev = 0.0f;
+    int posPrev = 0;
+    for (ChordNoteData* pData : m_notes)
+    {
+        const std::vector<GmoShape*> dots = get_dots(pData->pNoteShape);
+        if (dots.empty())
+            continue;
+        const LUnits xShift = xDots - dots.front()->get_left();
+        LUnits yShift = 0.0f;
+        if (fPrev && pData->posOnStaff != posPrev
+            && std::abs(dots.front()->get_top() - yPrev) < lineSpacing / 2.0f)
+            yShift = -lineSpacing;
+        if (xShift != 0.0f || yShift != 0.0f)
+        {
+            for (GmoShape* pDot : dots)
+                pDot->shift_origin(USize(xShift, yShift));
+            pData->pNoteShape->force_recompute_bounds();
+        }
+        yPrev = dots.front()->get_top();
+        posPrev = pData->posOnStaff;
+        fPrev = true;
+    }
 }
 
 //---------------------------------------------------------------------------------------
