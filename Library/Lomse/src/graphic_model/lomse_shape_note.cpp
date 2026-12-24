@@ -405,6 +405,9 @@ GmoShapeNote* GmoShapeChordBaseNote::get_top_note()
 
     //notes without stem: decide based on noteheads position (AWARE: y axis is reversed)
     GmoShapeNote* pNonFlagNote = (m_pStartNote != nullptr ? m_pStartNote : m_pLinkNote);
+    //ConPianist fork: an invisible note (print-object="no") has no note shape
+    if (!pNonFlagNote || !m_pFlagNote)
+        return pNonFlagNote ? pNonFlagNote : m_pFlagNote;
     return pNonFlagNote->m_pNoteheadShape->get_top() <  m_pFlagNote->m_pNoteheadShape->get_top() ?
                     pNonFlagNote : m_pFlagNote;
 }
@@ -422,6 +425,9 @@ GmoShapeNote* GmoShapeChordBaseNote::get_bottom_note()
 
     //notes without stem: decide based on noteheads position (AWARE: y axis is reversed)
     GmoShapeNote* pNonFlagNote = (m_pStartNote != nullptr ? m_pStartNote : m_pLinkNote);
+    //ConPianist fork: an invisible note (print-object="no") has no note shape
+    if (!pNonFlagNote || !m_pFlagNote)
+        return pNonFlagNote ? pNonFlagNote : m_pFlagNote;
     return pNonFlagNote->m_pNoteheadShape->get_top() <  m_pFlagNote->m_pNoteheadShape->get_top() ?
                     m_pFlagNote : pNonFlagNote;
 }

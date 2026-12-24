@@ -44,8 +44,9 @@ void SlurEngraver::set_start_staffobj(ImoRelObj* pRO, const AuxObjContext& aoc)
 
     m_pSlur = static_cast<ImoSlur*>(pRO);
 
-    m_pStartNote = static_cast<ImoNote*>(aoc.pSO);
-    m_pStartNoteShape = static_cast<GmoShapeNote*>(aoc.pStaffObjShape);
+    //ConPianist fork: the shape of an invisible note (print-object="no") is not a note shape
+    m_pStartNote = dynamic_cast<ImoNote*>(aoc.pSO);
+    m_pStartNoteShape = dynamic_cast<GmoShapeNote*>(aoc.pStaffObjShape);
 
     //ConPianist fork: the staff of the end note. If the slur ends in a later system,
     //the first part is engraved before set_end_staffobj() is invoked, and the end staff
@@ -63,10 +64,11 @@ void SlurEngraver::set_end_staffobj(ImoRelObj* UNUSED(pRO), const AuxObjContext&
 {
     m_idxStaffEnd = aoc.idxStaff;
 
-    m_pEndNote = static_cast<ImoNote*>(aoc.pSO);
-    m_pEndNoteShape = static_cast<GmoShapeNote*>(aoc.pStaffObjShape);
+    m_pEndNote = dynamic_cast<ImoNote*>(aoc.pSO);
+    m_pEndNoteShape = dynamic_cast<GmoShapeNote*>(aoc.pStaffObjShape);
 
-    m_fSlurForGraces = m_pStartNote->is_grace_note() || m_pEndNote->is_grace_note();
+    m_fSlurForGraces = (m_pStartNote && m_pStartNote->is_grace_note())
+                       || (m_pEndNote && m_pEndNote->is_grace_note());
 }
 
 //---------------------------------------------------------------------------------------
@@ -106,6 +108,10 @@ GmoShape* SlurEngraver::create_first_or_intermediate_shape(const RelObjEngraving
 {
     save_context_parameters(ctx);
 
+    //ConPianist fork: the slur of an invisible note is not drawn (as its tie)
+    if (!m_pStartNoteShape)
+        return nullptr;
+
     if (m_numShapes == 0)
     {
         decide_placement();
@@ -119,6 +125,10 @@ GmoShape* SlurEngraver::create_first_or_intermediate_shape(const RelObjEngraving
 GmoShape* SlurEngraver::create_last_shape(const RelObjEngravingContext& ctx)
 {
     save_context_parameters(ctx);
+
+    //ConPianist fork: the slur of an invisible note is not drawn (as its tie)
+    if (!m_pStartNoteShape || !m_pEndNoteShape)
+        return nullptr;
 
     if (m_numShapes == 0)
     {
@@ -607,7 +617,9 @@ GmoShapeNote* SlurEngraver::get_relevant_note_for_chords(GmoShapeNote* pNoteShap
     if (pNoteShape->is_in_chord() && pNoteShape->is_shape_chord_base_note())
     {
         GmoShapeChordBaseNote* pBase = static_cast<GmoShapeChordBaseNote*>(pNoteShape);
-        return m_fSlurBelow ? pBase->get_bottom_note() : pBase->get_top_note();
+        GmoShapeNote* pNote = m_fSlurBelow ? pBase->get_bottom_note() : pBase->get_top_note();
+        if (pNote)      //ConPianist fork: none if that note of the chord is invisible
+            return pNote;
     }
 
     return pNoteShape;

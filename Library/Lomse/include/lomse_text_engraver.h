@@ -33,7 +33,7 @@ class VerticalProfile;
 class TextEngraver : public Engraver
 {
 protected:
-    const string& m_text;
+    const string m_text;    //ConPianist fork: a copy, some callers pass a temporary string
     ImoStyle* m_pStyle;
     FontStorage* m_pFontStorage;
     string m_language;

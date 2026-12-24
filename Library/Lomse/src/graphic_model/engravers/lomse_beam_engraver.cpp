@@ -82,9 +82,6 @@ void BeamEngraver::add_note_rest(ImoStaffObj* pSO, GmoShape* pStaffObjShape)
     if (pStaffObjShape->is_shape_invisible())
         return;
 
-    if (pSO->is_note())
-        ++m_numNotes;
-
     ImoNoteRest* pNR = dynamic_cast<ImoNoteRest*>(pSO);
 
     if (pNR->is_note())
@@ -96,8 +93,16 @@ void BeamEngraver::add_note_rest(ImoStaffObj* pSO, GmoShape* pStaffObjShape)
             //of the base note and its shape
             pStaffObjShape =
                     static_cast<GmoShapeChordBaseNote*>(pStaffObjShape)->get_flag_note();
-            pNR = static_cast<ImoNote*>(pStaffObjShape->get_creator_imo());
+            if (pStaffObjShape)
+                pNR = static_cast<ImoNote*>(pStaffObjShape->get_creator_imo());
         }
+
+        //ConPianist fork: if the flag note of a chord is invisible (print-object="no") the
+        //chord has no stem for the beam: left out of the beam, as the invisible notes
+        if (!pStaffObjShape || !static_cast<GmoShapeNote*>(pStaffObjShape)->get_stem_shape())
+            return;
+
+        ++m_numNotes;
     }
     m_noteRests.push_back( make_pair(pNR, pStaffObjShape) );
 }
@@ -865,6 +870,15 @@ void BeamEngraver::beam_angle_and_stems_for_cross_double_stemmed_beams()
             else
                 downNoteShapes.push_back(pShapeNote);
         }
+    }
+
+    //ConPianist fork: the notes of one of the directions are all invisible: a simple beam
+    if (upNoteShapes.empty() || downNoteShapes.empty())
+    {
+        m_fDoubleStemmed = false;
+        m_beamPos = (upNoteShapes.empty() ? k_beam_below : k_beam_above);
+        beam_angle_and_stems_for_simple_beams();
+        return;
     }
 
     float slant = determine_slant_direction_for_cross_double_stemmed(upNoteShapes, downNoteShapes);
