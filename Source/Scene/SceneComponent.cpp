@@ -19,6 +19,7 @@
 
 //[Headers] You can add your own extra header files here...
 #include "ConnectionComponent.h"
+#include "AboutWindow.h"
 #include "BalanceComponent.h"
 #include "RegistrationMemory.h"
 #include "GuiHelper.h"
@@ -2518,69 +2519,10 @@ void SceneComponent::loadState()
     	});
 }
 
-// Main menu "About ConPianist": the purpose and the main functions of the program,
-// its authors and license, in the language of the user interface.
+// Main menu "About ConPianist", in the language of the user interface.
 void SceneComponent::showAbout()
 {
-	const String version = JUCEApplication::getInstance()->getApplicationVersion();
-	const String text = settings.GetEffectiveLanguage() == "hu" ?
-		String(CharPointer_UTF8(
-		"Vez\xc3\xa9" "rl\xc5\x91" "program Yamaha Clavinova CSP digit\xc3\xa1" "lis zongor\xc3\xa1" "khoz (fejlesztve \xc3\xa9" "s tesztelve: CSP-170), a Yamaha Smart Pianist alkalmaz\xc3\xa1" "s alternat\xc3\xad" "v\xc3\xa1" "ja Windowsra \xc3\xa9" "s iPadre.\n"
-		"\n"
-		"MIRE J\xc3\x93" "?\n"
-		"A zongora hangsz\xc3\xad" "neinek, kever\xc5\x91" "j\xc3\xa9" "nek \xc3\xa9" "s Piano Room be\xc3\xa1" "ll\xc3\xad" "t\xc3\xa1" "sainak kezel\xc3\xa9" "se; MIDI-dalok lej\xc3\xa1" "tsz\xc3\xa1" "sa kott\xc3\xa1" "val, gyakorl\xc3\xa1" "shoz (sz\xc3\xb3" "lamok, temp\xc3\xb3" ", transzpon\xc3\xa1" "l\xc3\xa1" "s, ism\xc3\xa9" "tl\xc3\xa9" "s); k\xc3\xad" "s\xc3\xa9" "ret \xc3\xa9" "s OTS; MIDI- \xc3\xa9" "s hangfelv\xc3\xa9" "tel.\n"
-		"\n"
-		"KAPCSOLAT\n"
-		"USB-n (ez az els\xc5\x91" "dleges) vagy h\xc3\xa1" "l\xc3\xb3" "zaton. A program zongora n\xc3\xa9" "lk\xc3\xbc" "l is haszn\xc3\xa1" "lhat\xc3\xb3" ".\n"
-		"\n"
-		"LEJ\xc3\x81" "TSZ\xc3\x81" "S\n"
-		"\xe2\x80\x93" " A zongora lej\xc3\xa1" "tsz\xc3\xb3" "ja: a dal a zongor\xc3\xa1" "ban sz\xc3\xb3" "l (Stream Lights, Seg\xc3\xa9" "d).\n"
-		"\xe2\x80\x93" " Saj\xc3\xa1" "t lej\xc3\xa1" "tsz\xc3\xb3" " a zongor\xc3\xa1" "n: a ConPianist j\xc3\xa1" "tssza a dalt a zongora hangjain.\n"
-		"\xe2\x80\x93" " Saj\xc3\xa1" "t lej\xc3\xa1" "tsz\xc3\xb3" " MIDI-eszk\xc3\xb6" "z\xc3\xb6" "n: a dal a MIDI Outon sz\xc3\xb3" "l, zongora n\xc3\xa9" "lk\xc3\xbc" "l is.\n"
-		"\xe2\x80\x93 Audio: a dal zongor\xc3\xa1r\xc3\xb3l felvett hangja sz\xc3\xb3l, zongora n\xc3\xa9lk\xc3\xbcl is (felv\xc3\xa9tel: Lej\xc3\xa1tsz\xc3\xa1si lista).\n"
-		"Kotta: MusicXML, \xc3\xa9" "s PDF \xc3\xbc" "temk\xc3\xb6" "vet\xc3\xa9" "ssel.\n"
-		"\n"
-		"BE\xc3\x89" "P\xc3\x8d" "TETT SZINTETIZ\xc3\x81" "TOR\n"
-		"Az alap\xc3\xa9" "rtelmezett MIDI Out: SoundFont hangk\xc3\xa9" "szlettel sz\xc3\xb3" "laltatja meg a dalokat, a zongora XG-dalait is. Saj\xc3\xa1" "t hangk\xc3\xa9" "szlet is bet\xc3\xb6" "lthet\xc5\x91" ".\n"
-		"\n"
-		"\xc3\x89" "L\xc5\x90" " J\xc3\x81" "T\xc3\x89" "K\n"
-		"A virtu\xc3\xa1" "lis billenty\xc5\xb1" "zet \xc3\xa9" "s a MIDI In a zongora saj\xc3\xa1" "t hangj\xc3\xa1" "n vagy a Kever\xc5\x91" " csatorn\xc3\xa1" "in sz\xc3\xb3" "l.\n"
-		"\n"
-		"K\xc3\x89" "SZ\xc3\x8d" "T\xc5\x90" "K\n"
-		"Eredeti program: Andrey Prygunkov (hugbug/conpianist)\n"
-		"Fork \xc3\xa9" "s tov\xc3\xa1" "bbfejleszt\xc3\xa9" "s: Viktor Oszk\xc3\xb3" " (Viktor318/conpianist)\n"
-		"\n"
-		"LICENC\n"
-		"GNU General Public License v3. Felhaszn\xc3\xa1" "lt k\xc3\xb6" "nyvt\xc3\xa1" "rak: JUCE, Lomse, Arduino AppleMIDI Library, PDFium, TinySoundFont2. Be\xc3\xa9" "p\xc3\xad" "tett hangk\xc3\xa9" "szlet: GeneralUser GS (S. Christian Collins).")) :
-		String(CharPointer_UTF8(
-		"Control app for Yamaha Clavinova CSP digital pianos (developed and tested with the CSP-170), an alternative to Yamaha's Smart Pianist app for Windows and iPad.\n"
-		"\n"
-		"WHAT IS IT FOR?\n"
-		"Managing the piano's voices, mixer and Piano Room settings; playing MIDI songs with scores for practice (parts, tempo, transpose, loop); accompaniment and OTS; MIDI and audio recording.\n"
-		"\n"
-		"CONNECTION\n"
-		"Via USB (preferred) or the network. The program can be used without the piano, too.\n"
-		"\n"
-		"PLAYBACK\n"
-		"- The piano's player: the song is played inside the piano (Stream Lights, Guide).\n"
-		"- Own player on the piano: ConPianist plays the song with the piano's voices.\n"
-		"- Own player on a MIDI device: the song is played on the MIDI Out, even without the piano.\n"
-		"- Audio: the song's sound recorded from the piano is played, even without the piano (recording: Playlist).\n"
-		"Scores: MusicXML, and PDF with bar following.\n"
-		"\n"
-		"BUILT-IN SYNTHESIZER\n"
-		"The default MIDI Out: it plays the songs with a SoundFont, the piano's XG songs included. Your own SoundFont can be loaded, too.\n"
-		"\n"
-		"LIVE PLAY\n"
-		"The virtual keyboard and MIDI In sound with the piano's own voices or on the Mixer channels.\n"
-		"\n"
-		"AUTHORS\n"
-		"Original program: Andrey Prygunkov (hugbug/conpianist)\n"
-		"Fork and further development: Viktor Oszk\xc3\xb3" " (Viktor318/conpianist)\n"
-		"\n"
-		"LICENSE\n"
-		"GNU General Public License v3. Libraries used: JUCE, Lomse, Arduino AppleMIDI Library, PDFium, TinySoundFont2. Bundled SoundFont: GeneralUser GS (S. Christian Collins)."));
-	AlertWindow::showMessageBoxAsync(MessageBoxIconType::NoIcon, "ConPianist " + version, text);
+	AboutWindow::Show(this, settings.GetEffectiveLanguage() == "hu");
 }
 
 // The Recording window is not modal: it stays open (on top) while the program is used.

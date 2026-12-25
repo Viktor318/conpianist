@@ -2,6 +2,11 @@
 
 Ez a fájl a ConPianist változásait dokumentálja. Az 1.0–3.0 verziók az eredeti [hugbug/conpianist](https://github.com/hugbug/conpianist) projekt kiadásai (lásd az [eredeti release-eket](https://github.com/hugbug/conpianist/releases)); az ez utáni bejegyzések ennek a fork-nak ([Viktor318/conpianist](https://github.com/Viktor318/conpianist)) a saját, magáncélú fejlesztései.
 
+## 5.5 (fork) – fejlesztés alatt
+
+### Javítva
+- **A Programról ablak görgethető, iPaden is kifér** (Viktor kérése, december 25.; csak Linuxon ellenőrizve, Windowson és iPaden még nem próbálva). Az ablak eddig egy üzenetablak volt, amely az egész szöveget egyben mutatta, és iPaden már nem fért ki. Az új ablak 640 × 480 képpontos, kisebb képernyőn ennél kisebb. Csak a szöveg görög (ujjal, egérgörgővel, a csúszkával, a nyilakkal), a program neve, a verzió és az OK gomb mindig látszik; Enter és Esc is bezárja. A fejezetcímek félkövérek és színesek, a felsorolás sorai behúzva törnek. A szöveg tartalma nem változott. Új fájlok: `Source/Scene/AboutWindow.h/.cpp`.
+
 ## 5.4 (fork) – 2026. december 25.
 
 **Próbák a kiadás előtt:** az alábbi bejegyzések „még nem próbálva”, „tesztelésre vár” megjegyzései a bejegyzés megírásakori állapotot rögzítik. A kiadás Viktor döntése szerint a teljes tesztlista lefutása előtt készült, mint az 5.0 és az 5.1. Windowson, a zongorával kipróbálva többek között: a lejátszás audio fájlból és a konvertálás, a kórus a Hangerőegyensúly és az OTS ablakban, a Lejátszási lista, a beépített szintetizátor XG-része, a lejátszóváltás javításai. iPaden az új funkciók nagy része még nincs kipróbálva. A próbák a kiadás után folytatódnak; a talált hibák javítása az 5.5-be kerül.
