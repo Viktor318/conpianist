@@ -51,11 +51,14 @@ The iPad version is not in the App Store. It can be built from source (with the 
 
 ### Playback
 
-- **Three players**, chosen in the left panel:
-  - *Piano's own player*: Stream Lights and Guide, over the network and over USB;
-  - *Own player on the piano*: ConPianist plays the song with the piano's sounds;
-  - *Own player on MIDI device* (on the iPad: "MIDI Out"): on the MIDI Out of the MIDI and Audio Settings, that is the built-in synthesizer or a MIDI device, also without the piano.
-- **Song Selector:** the piano's built-in songs in the folder structure of Smart Pianist, and the MIDI files of your own folders, with a search. The Bonus songs are shown with their original titles and composers.
+- **Four ways of playback**, chosen in the left panel:
+  - *Piano* (the piano's own player): Stream Lights and Guide, over the network and over USB;
+  - *Own* (own player on the piano): ConPianist plays the song with the piano's sounds;
+  - *MIDI Out* (own player on a MIDI device): on the MIDI Out of the MIDI and Audio Settings, that is the built-in synthesizer or a MIDI device, also without the piano;
+  - *Audio*: the song's sound recorded earlier plays with the score, in the piano's own sound even without the piano.
+- **Song Selector:** the piano's built-in songs in the folder structure of Smart Pianist, and the MIDI files of your own folders with their subfolders, a search and the tempo of the songs. The Bonus songs are shown with their original titles and composers.
+- **Playlist:** songs one after the other, with their scores; the whole list or one song can be repeated.
+- **Convert to FLAC:** records the sound of the Playlist's songs from the piano (over USB), into one file or separately by part (right hand, left hand, backing); these play in the Audio mode.
 - **Transport:** start, pause, position, jump by measure, hold the button to jump to the beginning or the end of the song; A–B loop.
 - **Tempo, transpose, volume**; with the own player a **speed** control relative to the song's own tempo, keeping its tempo changes.
 - **Parts:** backing, right hand and left hand can be switched separately.
@@ -76,7 +79,7 @@ The iPad version is not in the App Store. It can be built from source (with the 
 ### Voice and Mixer
 
 - **All voices of the piano** (more than seven hundred) for Main, Layer and Left; octave shift and split point.
-- **Mixer** for the 16 channels of the song: on/off, volume, pan, reverb, level meter.
+- **Mixer** for the 16 channels of the song: on/off, volume, pan, reverb, chorus, level meter.
 - **The voices of the song's channels can be changed** in the Mixer; besides the panel voices, the XG, GM2 and GS voices of the piano can be chosen too, with their exact names.
 - **Channel menu:** take a voice from the Voice tab, reset a channel.
 - **Switching the player keeps the settings;** between the piano and MIDI Out, voices are mapped to their Yamaha ↔ General MIDI equivalents.
@@ -97,7 +100,7 @@ The iPad version is not in the App Store. It can be built from source (with the 
 - **All 470 styles** by category, with a time signature filter.
 - **Chord detection and split point**; the parts of the accompaniment (Rhythm, Bass, Others) can be switched separately.
 - **Eight registration memories** with their own names (style, tempo, key, keyboard parts, accompaniment mixer), on the F1–F8 keys.
-- **Accompaniment mixer** for the eight parts of the accompaniment.
+- **Accompaniment mixer** for the eight parts of the accompaniment, with reverb and chorus.
 - **OTS (One Touch Setting):** 8 own and 4 factory setups per style. The factory OTS is read from the style files of Yamaha CVP, Genos and PSR instruments and translated to the voices of the CSP-170.
 
 ![Accompaniment and OTS](docs/screenshots/accompaniment-en.png)
@@ -123,8 +126,9 @@ The iPad version is not in the App Store. It can be built from source (with the 
 
 - **Plays songs without the piano,** with a SoundFont. It is the default MIDI Out; it is set on the MIDI tab of the MIDI and Audio Settings, the audio output on the Audio tab.
 - **The program comes with the GeneralUser GS SoundFont;** your own `.sf2` or `.sf3` file can be copied into the `SoundFonts` folder and chosen from the SoundFont list.
-- **Understands the piano's songs:** it maps the piano's voices and drum kits to the nearest sound of the loaded SoundFont (XG, Mega Voice, the layout of the drum kits).
-- **On Windows** the sound plays on the default audio device of the system. Choosing the audio output and a low-latency mode are not done yet.
+- **Understands the piano's songs:** it maps the piano's voices and drum kits to the nearest sound of the loaded SoundFont (XG, Mega Voice, the layout of the drum kits), and follows the brightness, envelope, reverb and chorus settings of the songs.
+- **Map file for a SoundFont:** a `.map` file with the same name beside the SoundFont tells which of its sounds plays each voice of the piano.
+- **Selectable audio output,** on Windows also through ASIO or a low-latency Windows Audio output.
 
 ### iPad
 
@@ -140,7 +144,7 @@ The iPad version is not in the App Store. It can be built from source (with the 
 
 ## About this fork
 
-New in this version compared with the original program: the Hungarian user interface, the USB connection, the own player and the Song Selector, MIDI Out and the built-in synthesizer, Live Play and its recording, audio recording, the Accompaniment, OTS and accompaniment mixer windows, PDF scores and repeat following in the score, the iPad version, and many crash and freeze fixes. It builds with current tools (Visual Studio 2026, JUCE 9.0.6, vcpkg).
+New in this version compared with the original program: the Hungarian user interface, the USB connection, the own player and the Song Selector, MIDI Out and the built-in synthesizer, the Playlist and playback from audio recordings, Live Play and its recording, audio recording, the Accompaniment, OTS and accompaniment mixer windows, PDF scores and repeat following in the score, the iPad version, and many crash and freeze fixes. It builds with current tools (Visual Studio 2026, JUCE 9.0.7, vcpkg).
 
 The detailed list of changes by version is in [CHANGELOG.md](CHANGELOG.md) (in Hungarian).
 
@@ -150,10 +154,11 @@ In the `Tools` folder:
 
 - **Removing the empty measures** at the beginning of the MIDI files saved from the piano's songs, so that the file, the score and the piano's song have the same measures: [Tools/README.md](Tools/README.md) (in Hungarian).
 - **pdf2musicxml:** makes a MusicXML score from a score PDF for the score view, and compares it with the song's MIDI file: [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md) (in Hungarian).
+- **midi2musicxml:** makes a piano score from the song's MIDI file, with chord symbols and lyrics if the file has them: `Tools/midi2musicxml.py`.
 
 ## Plans
 
-The plan of the next versions is in [docs/Tervek.md](docs/Tervek.md) (in Hungarian). After 5.3: a chord progression player and more of the built-in synthesizer (5.4), a MIDI setup editor and live play on the Mixer (5.5), improvements of the score display (5.6). A user manual (PDF, in Hungarian) is written in parallel.
+The plan of the next versions is in [docs/Tervek.md](docs/Tervek.md) (in Hungarian). After 5.4: bug fixes (5.5), a chord progression player, a MIDI setup editor, live play on the Mixer and making a score from a MIDI file (5.6), improvements of the score display (5.7). A user manual (PDF, in Hungarian) is written in parallel.
 
 ## Acknowledgements
 

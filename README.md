@@ -51,11 +51,14 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 
 ### Lejátszás
 
-- **Három lejátszó**, a bal panelen választható:
-  - *A zongora lejátszója*: Stream Lights és Segéd, hálózaton és USB-n is;
-  - *Saját lejátszó a zongorán*: a ConPianist játssza a dalt a zongora hangján;
-  - *Saját lejátszó MIDI-eszközön* (iPaden: „MIDI Out”): a MIDI- és audiobeállításokban megadott MIDI Outon, vagyis a beépített szintetizátoron vagy egy MIDI-eszközön, zongora nélkül is.
-- **Dalválasztó:** a zongora beépített dalai a Smart Pianist mappaszerkezetében, és a saját mappák MIDI-fájljai, kereséssel. A Bonus dalok eredeti címmel és zeneszerzővel jelennek meg.
+- **Négy lejátszási mód**, a bal panelen választható:
+  - *Zongora* (a zongora lejátszója): Stream Lights és Segéd, hálózaton és USB-n is;
+  - *Saját* (saját lejátszó a zongorán): a ConPianist játssza a dalt a zongora hangján;
+  - *MIDI Out* (saját lejátszó MIDI-eszközön): a MIDI- és audiobeállításokban megadott MIDI Outon, vagyis a beépített szintetizátoron vagy egy MIDI-eszközön, zongora nélkül is;
+  - *Audio*: a dal korábban felvett hangja szól a kottával együtt, zongora nélkül is a zongora hangján.
+- **Dalválasztó:** a zongora beépített dalai a Smart Pianist mappaszerkezetében, és a saját mappák MIDI-fájljai almappákkal, kereséssel, a dal tempójával. A Bonus dalok eredeti címmel és zeneszerzővel jelennek meg.
+- **Lejátszási lista:** a dalok egymás után, kottával; a teljes lista vagy egy dal ismétlésével.
+- **Konvertálás FLAC-ba:** a Lejátszási lista dalainak hangját a program felveszi a zongoráról (USB-n), egy fájlba vagy szólamonként külön (jobb kéz, bal kéz, kíséret); ezek szólnak az Audio módban.
 - **Vezérlés:** indítás, szünet, pozíció, ugrás ütemenként, a gombot hosszan nyomva a dal elejére és végére; A–B ismétlés.
 - **Tempó, transzponálás, hangerő**; a saját lejátszónál **sebesség** a dal saját tempójához képest, a tempóváltások megtartásával.
 - **Szólamok:** kíséret, jobb kéz, bal kéz külön kapcsolható.
@@ -76,7 +79,7 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 ### Hangszín és Keverő
 
 - **A zongora minden hangszíne** (több mint hétszáz) a Fő, a Réteg és a Bal kéz szólamhoz; oktáveltolás és osztáspont.
-- **Keverő** a dal 16 csatornájához: be- és kikapcsolás, hangerő, tér, zengetés, szintjelző.
+- **Keverő** a dal 16 csatornájához: be- és kikapcsolás, hangerő, tér, zengetés, kórus, szintjelző.
 - **A dal csatornáinak hangszíne módosítható** a Keverőben; a panelhangok mellett a zongora XG, GM2 és GS hangszínei is választhatók, pontos névvel.
 - **Csatornamenü:** hangszín átvétele a Hangszín fülről, alaphelyzet csatornánként.
 - **A lejátszó váltásakor a beállítások megmaradnak;** a zongora és a MIDI Out között a hangszínek a Yamaha ↔ General MIDI megfelelőjükre váltanak.
@@ -97,7 +100,7 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 - **Mind a 470 stílus** kategóriák szerint, ütemmutató szerinti szűrővel.
 - **Akkordfelismerés és split pont**; a kíséret részei (Dob, Basszus, Egyéb) külön kapcsolhatók.
 - **Nyolc regisztrációs memória** saját névvel (stílus, tempó, hangnem, szólamok, a kíséret keverője), F1–F8 gyorsbillentyűvel.
-- **Kíséret keverő** a kíséret nyolc szólamához.
+- **Kíséret keverő** a kíséret nyolc szólamához, zengetéssel és kórussal.
 - **OTS (One Touch Setting):** stílusonként 8 saját és 4 gyári beállítás. A gyári OTS a Yamaha CVP, Genos és PSR hangszerek stílusfájljaiból olvasható be, a CSP-170 hangszíneire fordítva.
 
 ![Kíséret és OTS](docs/screenshots/accompaniment-hu.png)
@@ -123,8 +126,9 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 
 - **Dalok lejátszása zongora nélkül,** SoundFont hangkészlettel. Ez az alapértelmezett MIDI Out; a MIDI- és audiobeállítások MIDI fülén állítható, a hangkimenet az Audio fülön választható.
 - **A programmal a GeneralUser GS hangkészlet jön;** saját `.sf2` vagy `.sf3` fájl a `SoundFonts` mappába másolható, és a Hangkészlet listából választható.
-- **Érti a zongora dalait:** a zongora hangszíneit és dobkészleteit a betöltött hangkészlet legközelebbi hangjára fordítja (XG, Mega Voice, a dobkészletek kiosztása).
-- **Windowson** a hang a rendszer alapértelmezett hangeszközén szól. A hangkimenet választása és az alacsony késésű mód még nincs kész.
+- **Érti a zongora dalait:** a zongora hangszíneit és dobkészleteit a betöltött hangkészlet legközelebbi hangjára fordítja (XG, Mega Voice, a dobkészletek kiosztása), és követi a dalok fényesség-, burkológörbe-, zengetés- és kórusbeállításait.
+- **Térképfájl a hangkészlethez:** a hangkészlet mellé tett, azonos nevű `.map` fájl megadja, hogy a zongora hangszíneit a hangkészlet melyik hangja játssza.
+- **Választható hangkimenet,** Windowson ASIO-n vagy kis késésű Windows Audio kimeneten is.
 
 ### iPad
 
@@ -140,7 +144,7 @@ Az iPad-változat nincs az App Store-ban. Forrásból fordítható (a repóban l
 
 ## Erről a forkról
 
-Az eredeti programhoz képest ebben a változatban új: a magyar felület, az USB-kapcsolat, a saját lejátszó és a Dalválasztó, a MIDI Out és a beépített szintetizátor, az élő játék és a felvétele, a hangfelvétel, a Kíséret, az OTS és a kíséret keverő, a PDF-kotta és a kotta ismétléskövetése, az iPad-változat, valamint számos összeomlás és lefagyás javítása. A fordítás mai eszközökkel történik (Visual Studio 2026, JUCE 9.0.6, vcpkg).
+Az eredeti programhoz képest ebben a változatban új: a magyar felület, az USB-kapcsolat, a saját lejátszó és a Dalválasztó, a MIDI Out és a beépített szintetizátor, a Lejátszási lista és a lejátszás hangfelvételből, az élő játék és a felvétele, a hangfelvétel, a Kíséret, az OTS és a kíséret keverő, a PDF-kotta és a kotta ismétléskövetése, az iPad-változat, valamint számos összeomlás és lefagyás javítása. A fordítás mai eszközökkel történik (Visual Studio 2026, JUCE 9.0.7, vcpkg).
 
 A részletes változáslista verziónként a [CHANGELOG.md](CHANGELOG.md) fájlban található.
 
@@ -150,10 +154,11 @@ A `Tools` mappában:
 
 - **Üres kezdő ütemek törlése** a zongora dalaiból mentett MIDI-fájlokból, hogy a fájl, a kotta és a zongora dala ütemre egyezzen: [Tools/README.md](Tools/README.md).
 - **pdf2musicxml:** kotta-PDF-ből MusicXML-kottát készít a kottanézethez, és a dal MIDI-fájljával összeveti: [Tools/pdf2musicxml/README.md](Tools/pdf2musicxml/README.md).
+- **midi2musicxml:** a dal MIDI-fájljából készít zongorakottát, akkordjelekkel és dalszöveggel, ha a fájlban van: `Tools/midi2musicxml.py`.
 
 ## Tervek
 
-A következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.3 után: az akkordmenet-lejátszó és a beépített szintetizátor folytatása (5.4), a MIDI áthangszerelő és az élő játék a Keverőn (5.5), a kottakezelés fejlesztése (5.6). Párhuzamosan készül egy magyar kézikönyv (PDF).
+A következő verziók terve a [docs/Tervek.md](docs/Tervek.md) fájlban található. Az 5.4 után: hibajavítások (5.5), az akkordmenet-lejátszó, a MIDI áthangszerelő, az élő játék a Keverőn és a kotta létrehozása MIDI-fájlból (5.6), a kottakezelés fejlesztése (5.7). Párhuzamosan készül egy magyar kézikönyv (PDF).
 
 ## Köszönetnyilvánítás
 

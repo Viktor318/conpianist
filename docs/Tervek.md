@@ -2,7 +2,7 @@
 
 Ez a fájl a ConPianist jövőbeli fejlesztéseit gyűjti egy helyre. Új ötlet ide kerül be, verzióemeléskor pedig átnézzük és átrendezzük. Az elkészült változásokat a [CHANGELOG.md](../CHANGELOG.md) tartalmazza.
 
-**Állapot:** 2026. december 12., az 5.3 kiadása után. A verziókra bontás javaslat, a sorrend verzióemeléskor változhat.
+**Állapot:** 2026. december 25., az 5.4 kiadása után. A verziókra bontás javaslat, a sorrend verzióemeléskor változhat.
 
 **Munkaigény:** K = kicsi (egy alkalom), Kö = közepes (néhány alkalom), N = nagy (több hét, vagy bizonytalan kimenetel).
 
@@ -19,7 +19,7 @@ Ez a fájl a ConPianist jövőbeli fejlesztéseit gyűjti egy helyre. Új ötlet
 
 Ide bármikor beírható egy új ötlet, egy sorban, akár félkészen is. A következő alkalommal kerül a megfelelő csomagba, a munkaigény és a függőségek megjelölésével.
 
-- **Általános „Beállítások” ablak** (Viktor terve, december 19.; „hamarosan”): új ablak, ahol a programmal kapcsolatos minden beállítás egy helyen állítható, például az állapot mentése kilépéskor, az ablakok helyének mentése, és a kotta felajánlása MIDI-fájlból (lásd „5.5 – Kotta létrehozása MIDI-fájlból a Dalválasztóban”). UI-munka: előtte skicc; össze kell gyűjteni, mely beállítások vannak ma menükben és más ablakokban.
+- **Általános „Beállítások” ablak** (Viktor terve, december 19.; „hamarosan”): új ablak, ahol a programmal kapcsolatos minden beállítás egy helyen állítható, például az állapot mentése kilépéskor, az ablakok helyének mentése, és a kotta felajánlása MIDI-fájlból (lásd „5.6 – Kotta létrehozása MIDI-fájlból a Dalválasztóban”). UI-munka: előtte skicc; össze kell gyűjteni, mely beállítások vannak ma menükben és más ablakokban.
 - **Pop24 The House Of The Rising Sun: 6/8-os kotta** (Viktor, december 23.; „majd később”): a gépi kotta (`midi2musicxml`) most végig 4/4-ben van, tele triolával; 6/8-ban ezek sima nyolcadok lennének. Eldöntendő: egy mostani ütemben két akkord van (Am–C, D–F), 6/8-ban akkordonként egy ütem lenne, tehát kétszer annyi ütem; meg kell nézni, mit jelent ez az ütemkövetésnél lejátszáskor. A MIDI nem módosul.
 
 ## Folyamatban
@@ -27,6 +27,8 @@ Ide bármikor beírható egy új ötlet, egy sorban, akár félkészen is. A kö
 Az 5.0 kiadva (október 26., `v5.0`). Az 5.0.1 kiadva (november 18., `v5.0.1`, Viktor döntése): a `develop` addigi állapota, a hangfelvétellel, a JUCE 9.0.5-tel, a pdf2musicxml képes kottáival és a kottanézet javításaival. Az 5.1 kiadva (december 2., `v5.1`, Viktor döntése: a tesztek befejezése előtt, mint az 5.0). Az 5.2 kiadva (december 6., `v5.2`): USB-s dalfeltöltés, dalok kimentése, Bonus dalok, PDF-kotta ütemkövetéssel, a kotta nagyítása, hangjegy-térköz, görgetés és ellenőrzése; a hibák javítása az 5.3-ba kerül (december 8-ig 5.2.1 néven). A tesztelés folytatódik a tesztlista szerint (Claude-dokumentum: „ConPianist 5.1 – tesztlista”); a hibák javítása az 5.1.1-be kerül, a `develop` ágon, új funkció nélkül. Következik az iOS-változat (`ios` ág, próbafordítás). Közben a kézikönyv és a kották munkája folyik, ezek nem feltételei a kiadásnak; a hangfelvétel az 5.0.1-ben kiadva, a nyitott tételei (igazítás mérése, MP3 a valódi LAME-mel, a késés más meghajtóval, a zongora saját ütésjelzése) az 5.1-ben maradnak. Sorrend (döntés: november 17.): a szűkített 5.1 (hangfelvétel, áthozott tesztek, gyári OTS változatválasztó, két hibajavítás), utána az iOS-változat (iPad) külön `ios` ágon; a következő kiadás az 5.2 (USB-s dalfeltöltés, dalok kimentése, Bonus dalok, PDF-kotta; december 5-ig 5.1.1 néven), utána az 5.3 (az iPad-változat a beépített szintetizátorral; december 8-ig 5.2.1 néven), az akkordmenet-lejátszó és a kódátírások az 5.4-ben, a MIDI áthangszerelő az 5.5-ben, a kotta az 5.6-ban.
 
 **Az 5.3 kiadva (december 12., `v5.3`):** beépített szintetizátor Windowson és iPaden (SoundFont, XG 1. rész, Mega Voice), egységes Kapcsolat beállításai és MIDI- és audiobeállítások ablak, választható hangkimenet, a szintetizátor felvétele, az iPad-felület (mozgatható ablakok, ujjhoz méretezett felület, súgó mód). **Ami az 5.3-ból nyitva maradt:** a ritka leállás foglalt ASIO-eszköznél (lásd „Javítandó hibák”); a MOTU M sorozat vezérlőpultjában állított pufferméret átvétele (nincs visszajelzés, hogy működik-e; a program listájából állítva működik); a hangfelvétel késésszámításának mérése (lásd „Kipróbálandó”). **Az 5.4 sorrendje (Viktor döntése, december 11.):** elsőként a hangkészletenkénti térképfájl a programban és a javaslatkészítő segédprogram (az első térképek: JJazzLab a dobok miatt, SFXGM a többlethangszínek miatt), utána a saját hangkészlet, az XG 2. része; a JUCE 9.0.7 a kiadás után. **Dalválasztó: almappák a fában és a Lejátszási lista ablak kész (december 12.), tesztelésre vár (lásd „5.4 – Dalválasztó: almappák és Lejátszási lista”).** **Térképfájl: a program oldala, a javaslatkészítő és az első két térkép (JJazzLab, SFXGM) kész (december 12.), tesztelésre vár.** **JUCE 9.0.7: kész (december 12.)** – a `C:\JUCE`, az `ios.yml` és a `codemagic.yaml` is erre állt át; próbálandó még: OGG- és FLAC-felvétel Windowson és iPaden, a rajzolás alvás vagy monitorváltás után, külső MIDI-billentyűzet a beépített szintetizátorral.
+
+**Az 5.4 kiadva (december 25., `v5.4`; Viktor döntése: a teljes tesztlista lefutása előtt, mint az 5.0 és az 5.1):** Lejátszási lista, konvertálás FLAC-ba és az Audio mód, kórus a Keverőben, a Hangerőegyensúlyban, a Stílus keverőben és az OTS ablakban, a beépített szintetizátor XG 2. része és a térképfájlok, a Dalválasztó almappái, BPM és Hang oszlopa, a bal panel egységes gombsora, a Kíséret ablak nagyobb gombjai, a kódátírások hat köre, és sok kottarajzolási javítás. A próbák folytatódnak a tesztlista szerint (Claude-dokumentum: „ConPianist 5.4 – tesztlista a kiadás előtt”), a talált hibák az 5.5-be kerülnek.
 
 **Az 5.4 állapota (december 18.):** elkészült a kórus a Keverőben (a billentyűs szólamokon, a stíluson és a dalcsatornákon), a bal panel egységes gombsora (Windowson és iPaden), és a lejátszás hangfelvételből (lásd ott). Hátravan: a kódátírások az október 10-i és 13-i kódátnézésből, hat körben (Viktor döntése, december 18.; mind a hat kör – Felvétel, Regisztráció és hangszínek, Lejátszó, Kotta a 4b DOM-alapú kottaelőkészítéssel, Sebesség, Zongorakapcsolat – kész; a célállapot-alapú beállítás az 5.5-be került), utána a kiadás előkészítése (záró átnézés, tesztlista a kiadás előtti próbákhoz, „Verzió 5.4”). **Az Akkordmenet-lejátszó az 5.5-be került** (Viktor döntése, december 18.). **A Szólamok menü javítva (december 18.; tesztelésre vár):** egyszólamú, két kottasoros zongorakottánál a Jobb a felső, a Bal az alsó kottasort mutatja (lásd CHANGELOG). **Négykezes kottáknál is elkészült (december 18.; tesztelésre vár)**, Viktor döntései szerint: a Piano I a te szólamod (a csatorna nélküli kottáknál mindig az első szólam; MIDI-csatornás kottánál marad a csatorna szerinti működés); a Jobb és bal csak a Piano I két kottasorát mutatja, a Mind mind a négyet; a Jobb és a Bal csak a Piano I egy kottasorát (a második játékos szólama nélkül), akkor is, ha abban csak szünet áll (háromkezes Beyer). **Terv (Viktor, december 18.; még nem döntött):** a kotta Szólamok menüje állítsa a Szólam gombjait is (Kíséret / Bal / Jobb), hogy ne kelljen kézzel kapcsolni – az irány: a menü állítja a gombokat, nem fordítva. Nyitva, hogy a választás mit jelentsen: **A) azt hallod, amit látsz** (Jobb: a jobb kéz szól, a bal ki) vagy **B) azt játszod, amit látsz** (Jobb: a jobb kéz ki, azt te játszod, a bal szól; Jobb és bal: mindkét kéz ki; Mind: minden be). Javaslatom a B (gyakorláshoz); Viktor még gondolkozik rajta. A gombok utána is kézzel állíthatók maradnának.
 
@@ -75,6 +77,14 @@ Fejezetek: bevezetés és első indítás; főablak; Dalválasztó és saját da
 **Számozás (Viktor döntése, december 5.):** a fejlesztés alatti 5.1.1 helyett 5.2 lesz a következő kiadás (USB-s dalfeltöltés, dalok kimentése, Bonus dalok, PDF-kotta), ezért a további tervek számozása eggyel tolódott: az Akkordmenet-lejátszó 5.3, a MIDI áthangszerelő és az Élő játék a Keverőn 5.4, a Kotta 5.5. A régebbi bejegyzések szövege a régi számozást használja.
 
 **Számozás (Viktor döntése, december 8.):** a fejlesztés alatti 5.2.1 helyett 5.3 lesz a következő kiadás, mert az iPad-változat a beépített szintetizátorral, a MIDI-billentyűzettel és a virtuális MIDI-porttal új funkciócsomag, nem hibajavítás. A további tervek számozása ismét eggyel tolódott: az Akkordmenet-lejátszó és a kódátírások 5.4, a MIDI áthangszerelő, a Kórus a Keverőben és az Élő játék a Keverőn 5.5, a Kotta 5.6. A kiadás feltételei: az iPad-próbák és a belőlük adódó javítások, az `ios` ág beolvasztása a `develop`-ba, és a beolvasztott állapot Windowson is lefordul és a zongorával kipróbálva. A JUCE 9.0.7 frissítés a kiadás után jön. A december 8. előtti bejegyzések szövege az akkori számozást használja.
+
+**Számozás (Viktor döntése, december 25.):** az 5.5 hibajavító kiadás lesz, új funkció nélkül. Az 5.5-re tervezett új funkciók (Akkordmenet-lejátszó, MIDI áthangszerelő, Élő játék a Keverőn, MP3 és AAC az Audio módban, kotta létrehozása MIDI-fájlból) és a célállapot-alapú beállítás az 5.6-ba, a Kotta az 5.7-be kerül. A december 25. előtti bejegyzések szövege a régi számozást használja.
+
+### 5.5 – Hibajavítások
+
+- **Az 5.4 tesztlistáján talált hibák**, Windowson és iPaden (a lista: Claude-dokumentum, „ConPianist 5.4 – tesztlista a kiadás előtt”).
+- **Viktor összegyűjtött javítanivalói** (december 25.; a lista még felveendő).
+- **A „Javítandó hibák” fejezet nyitott tételei**, köztük a ritka leállás foglalt ASIO-eszköznél.
 
 ### 5.1 – Az 5.0-ból áthozva
 
@@ -400,7 +410,7 @@ Felvéve: december 12. (Viktor két kérése a Dalválasztóhoz; a skiccek: Clau
 
 **A körök (Viktor jóváhagyása, december 18.):** 1. Felvétel (a mentés szétbontása, az ismétlődő törlések) – **kész**; 2. Regisztráció és hangszínek (a RegistrationMemory segédfüggvényei a tartományellenőrzéssel, a közös hangszínkeresés) – **kész**; 3. Lejátszó (gyorsabb visszaállítás folytatáskor) – **kész**; 4. Kotta (az A–B jelek felszabadítása, a közös kotta-visszaállítás – **kész**; a szólamválasztás és az ellenőrzés egy helyen – elvetve; 4b: a DOM-alapú szövegelőkészítés – **kész**); 5. Sebesség (lassú műveletek a fő szálon) – **kész**; 6. Zongorakapcsolat (a kapcsolat megerősítése, a jelzések a fő szálon – **kész**; a célállapot-alapú beállítás az 5.5-be került).
 
-### 5.5 – Akkordmenet-lejátszó (Viktor döntése, december 18.: az 5.4-ből áthelyezve)
+### 5.6 – Akkordmenet-lejátszó (Viktor döntése, december 18.: az 5.4-ből áthelyezve)
 
 A kíséret előre megírt akkordokkal és átmenetekkel szól, a zongora beépített stílusaival. Kipróbálandó előfeltétele nincs: a zongora elfogadja a második portra küldött akkordhangokat, küldi a stílus ütempozícióját, és a Keverő csatornáin játszott hangok nem zavarják a stílust (tesztelve).
 
@@ -414,7 +424,7 @@ A kíséret előre megírt akkordokkal és átmenetekkel szól, a zongora beép�
 | Tárolás | A menet szövegfájlként a Roaming adatmappában (stílus, tempó, hangnem, akkordok). | K | Eldöntendő: önálló fájl, vagy a regisztrációs memóriához kapcsolódik. |
 
 
-### 5.5 – MIDI áthangszerelő
+### 5.6 – MIDI áthangszerelő
 
 Egyetlen funkció, amely a korábban külön tervezett „betöltött MIDI-fájl szerkesztése” és a két MIDI-segédprogram helyébe lép. Csak a fájl **kezdeti** beállításairól szól: a hangjegyekhez nem nyúl.
 
@@ -429,7 +439,7 @@ Egyetlen funkció, amely a korábban külön tervezett „betöltött MIDI-fájl
 
 **Ugyancsak az 5.5-ben: a Kórus a Keverőben** (döntés: október 17.; ugyanaznap az 5.1-ből az akkori 5.2-be áthelyezve; **előrehozva és elkészült az 5.4-ben, december 17-én** – a billentyűs szólamokon és a kíséret szólamain is, XG-üzenettel; lásd a „Kórus részenként XG paraméterrel” sort; az alábbi az eredeti, októberi terv): csak a dal csatornáin (1–16, CC93 csatornánként, a saját lejátszóval), a billentyűzetrészeken nem: a CSP-170 a `0c 00 05` (Kórus) üzenetet nem fogadja el (a változásjelzés kérésére 00-val válaszol), a CC93-at pedig a második porton bármelyik csatornán a három billentyűzetrészre (Main = 1., Layer = 2., Left = 3. csatorna) együtt alkalmazza, és nem jelzi vissza (teszt: október 17., SendMIDI, ReceiveMIDI); a stílusfájlok kórusértéke (CC93) a gyári `.ots` fájlokban megvan, de nincs használva; előbb teszt: csak az adott dalcsatornára hat-e. A Hangerőegyensúly ablakba nem kerül Kórus.
 
-### 5.5 – Élő játék a Keverőn (tervezési téma)
+### 5.6 – Élő játék a Keverőn (tervezési téma)
 
 Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem hibajavítás; Windowson és iPaden is. Ütemezés (Viktor döntése, december 3.): az 5.5-ben (december 5-ig 5.3, december 8-ig 5.4), a MIDI áthangszerelővel együtt, mert az is a Keverő csatornáival dolgozik; skiccekkel, amelyek addigra az iPad-felülethez is készülhetnek. Ha az 5.5 túl nagy lesz, önálló verzióvá válhat.
 
@@ -441,7 +451,7 @@ Felvéve: december 3. (Viktor ötlete, az iPad-teszt során). Új funkció, nem 
 - **Saját élő beállítások (Viktor ötlete):** a zongora OTS-e (három szólam) Keverő módban nem hallatszana, és szűk is lenne; helyette külön OTS-könyvtár ehhez az esethez, a stílusfájlokból generálva, a Bal, a Jobb 1, a Jobb 2 és a Layer (Jobb 3) hangszínével, ahogy egyes Yamaha hangszereken (például a Genoson) az OTS eleve működik; a mostani gyári OTS ezeket a CSP három szólamára szűkíti. Csatornánként: részt vesz-e az élő játékban, hangszín, hangerő, panoráma, zengetés, kórus (Viktor kérése, december 17.: az OTS-beállítások a kórus értékeit is alkalmazzák), oktáv, billentyűtartomány (tetszőleges rétegek és osztások).
 - **Eldöntendő a skiccnél:** a behívás (saját gombok; behívódjon-e szakaszváltáskor, mint az OTS Link a Main A–D-nél); a zongora OTS-e Keverő módban (a három szólam tükrözése a Keverőre, vagy szürke gombok); a mentés stílusonként vagy stílustól függetlenül (esetleg mindkettő); kell-e külön kapcsoló, vagy a „Keverő csatornái” választás magától bekapcsolja; a stílusfájlok hangszíneinek átfordítása a Keverő (XG) hangszínkészletére; a késés hálózaton (a hang a zongorától a programhoz, majd vissza megy; USB-n alig érezhető).
 
-### 5.5 – Audio mód: MP3 és AAC fájlok lejátszása
+### 5.6 – Audio mód: MP3 és AAC fájlok lejátszása
 
 Felvéve: december 19. (Viktor kérése). Ha a dalhoz nincs FLAC-felvétel, az Audio mód fogadja el hangfájlként a tömörített változatot is: Windowson az MP3-at, iPaden az AAC-t (`.m4a` / `.aac`). A FLAC az elsődleges, a tömörített fájl csak annak hiányában számít. Cél: ha kevés a tárhely, a FLAC-fájlok egy külső programmal átkonvertálhatók. A Windows- és az iPad-változat itt eltér egymástól.
 
@@ -450,7 +460,7 @@ Felvéve: december 19. (Viktor kérése). Ha a dalhoz nincs FLAC-felvétel, az A
 - **A felvétel adatfájlja:** a FLAC mellé írt `.audio.xml` a FLAC-fájlokra hivatkozik (a MIDI-fájl ujjlenyomatával), így az átkonvertált fájlok felismerését külön meg kell oldani.
 - **Megnézendő:** mivel olvassa a program a két formátumot (a JUCE beépített olvasói Windowson és iPaden).
 
-### 5.5 – Kotta létrehozása MIDI-fájlból a Dalválasztóban
+### 5.6 – Kotta létrehozása MIDI-fájlból a Dalválasztóban
 
 Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kottát készítő script (`Tools/midi2musicxml.py`). Ha a Dalválasztóban olyan dalt töltünk be, amelyhez nincs kotta, a program ajánlja fel a MusicXML-kotta automatikus létrehozását.
 
@@ -462,7 +472,7 @@ Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kott�
 - **Döntés (Viktor, december 19.):** a Lejátszási listából betöltött dalnál a program nem kérdez (a sorozat nem áll meg egy kérdés miatt).
 - UI-munka: előtte skicc.
 
-### 5.6 – Kotta
+### 5.7 – Kotta
 
 | Tétel | Leírás | Munka | Megjegyzés |
 |---|---|---|---|
@@ -475,7 +485,7 @@ Felvéve: december 19. (Viktor kérése). Elkészült a MIDI-ből MusicXML-kott�
 - **Keverő, a dal csatornáinak kézzel állított kórusa** (a záró kódátnézésből, K1, december 19.): a lejátszó váltásakor (Zongora és saját lejátszó között) a hangerő, a panoráma és a zengetés átkerül, a kézzel állított kórus nem, a dal saját értéke jön vissza. Zongora módban a dal végén is a dal saját kórusa áll vissza (a zongora állítja be, a program ezt mutatja). Megfelel a Stíluskeverőnél hozott döntésnek (a zongora eredeti működése marad), de a Keverőben a másik három érték mellett következetlen. Eldöntendő, hogy a kézi kórus is átmenjen-e (a `MixSnapshot` bővítése).
 - **Kórus, ritka időzítési eset a kijelzésben** (a záró kódátnézésből, K2, december 19.): ha a kórus állítása éppen arra a néhány ezredmásodpercre esik, amikor a program a zongorától kérdezi ugyanannak a szólamnak az értékét (például szakaszváltáskor), a később érkező válasz a régi értéket írja a kijelzőre, miközben a zongorán már az új van; a következő lekérdezés helyreteszi. Javítás: az állításkor éppen kérdezett szólamot a válasz után újra meg kell kérdezni (`PianoController::SetChorus`). Zongorán kell kipróbálni.
 - **Lejátszás és gyakorlás:** Segéd mód és billentyűfények a saját lejátszóval; a kotta aktuális akkordjának kijelzése lejátszás közben (például a Kíséret ablak akkordkijelzőjében); tempóemelés ismétléses gyakorláshoz; setlist; legutóbbi dalok; további gyorsbillentyűk.
-- **Saját arranger**, az akkordmenet-lejátszó (5.5) folytatásaként, két lépésben: (1) az akkordmenet-szerkesztő a program saját lejátszójával, külső `.sty` fájlokhoz; (2) élő akkordfelismerés a split pont alatt. Csak akkor, ha minden más kész.
+- **Saját arranger**, az akkordmenet-lejátszó (5.6) folytatásaként, két lépésben: (1) az akkordmenet-szerkesztő a program saját lejátszójával, külső `.sty` fájlokhoz; (2) élő akkordfelismerés a split pont alatt. Csak akkor, ha minden más kész.
 - **Protokoll feltérképezése** a Smart Pianist többi funkciójának eléréséhez.
 - **Más rendszerek:** Android, az iOS-változat után (az iOS-változat ütemezve: lásd „5.3 – iOS-változat (iPad)”).
 - **Angol útmutató**, ha lesz rá igény.
