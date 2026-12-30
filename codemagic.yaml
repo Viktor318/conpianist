@@ -1,7 +1,12 @@
-# Reserve build of the iPad version on Codemagic (unsigned .ipa, signed when installed,
-# e.g. with Sideloadly), for the times when GitHub Actions gives no macOS runner.
-# It does the same as .github/workflows/ios.yml; keep the two in step (versions, steps).
-# No "triggering" section: it runs only when it is started by hand on codemagic.io.
+# Builds of the iPad version on Codemagic. No "triggering" section: they run only when they
+# are started by hand on codemagic.io.
+#
+# "iOS build": reserve build (unsigned .ipa, signed when installed, e.g. with Sideloadly), for
+# the times when GitHub Actions gives no macOS runner. It does the same as
+# .github/workflows/ios.yml; keep the two in step (versions, steps).
+#
+# "ConPianist TestFlight": signed, and uploaded for TestFlight. It takes the steps up to the
+# Projucer from "iOS build".
 
 workflows:
   ios-build:
@@ -23,7 +28,8 @@ workflows:
       # FreeType library in ExternalLibraries next to the repository (see the exporter's notes).
       # Both are kept in $HOME/cm-cache, in folders named by their version.
 
-      - name: Get JUCE and build the Projucer
+      - &get_juce
+        name: Get JUCE and build the Projucer
         script: |
           set -e
           JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
@@ -40,14 +46,16 @@ workflows:
       # on the item for 100 ms (a quick tap does not open them): JUCE's hover delay is set to 0.
       # It runs on the cached JUCE too, and running it again changes nothing. Keep it in step
       # with .github/workflows/ios.yml.
-      - name: Patch JUCE (popup submenus open without delay on touch)
+      - &patch_juce
+        name: Patch JUCE (popup submenus open without delay on touch)
         script: |
           set -e
           F="$HOME/cm-cache/juce-$JUCE_VERSION/JUCE/modules/juce_gui_basics/menus/juce_PopupMenu.cpp"
           sed -i '' 's/timeEnteredCurrentChildComp + 100/timeEnteredCurrentChildComp + 0/' "$F"
           grep -q 'timeEnteredCurrentChildComp + 0' "$F" || { echo "JUCE patch not applied: check juce_PopupMenu.cpp"; exit 1; }
 
-      - name: Build FreeType for iOS
+      - &build_freetype
+        name: Build FreeType for iOS
         script: |
           set -e
           FT_DIR="$HOME/cm-cache/freetype-$FREETYPE_VERSION-ios-$IOS_DEPLOYMENT_TARGET"
@@ -77,7 +85,8 @@ workflows:
           rm -rf "$CM_BUILD_DIR/../ExternalLibraries"
           ln -s "$FT_DIR/ExternalLibraries" "$CM_BUILD_DIR/../ExternalLibraries"
 
-      - name: Generate the Xcode project
+      - &generate_project
+        name: Generate the Xcode project
         script: |
           set -e
           JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
@@ -110,3 +119,63 @@ workflows:
     artifacts:
       - ConPianist.ipa
       - build.log
+
+  # Codemagic needs for it: the API key of App Store Connect with the name "Codemagic", a
+  # distribution certificate and the App Store profile of hu.viktor318.conpianist.
+  conpianist-testflight:
+    name: ConPianist TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: hu.viktor318.conpianist
+      xcode: latest
+      vars:
+        JUCE_VERSION: "9.0.7"
+        FREETYPE_VERSION: "VER-2-14-3"
+        # PDFium needs 17.0, and App Store Connect may refuse an app that promises less
+        IOS_DEPLOYMENT_TARGET: "17.0"
+    cache:
+      cache_paths:
+        - $HOME/cm-cache
+
+    scripts:
+      - *get_juce
+      - *patch_juce
+      - *build_freetype
+
+      # The identifier in the .jucer is that of the original author, who alone can register it;
+      # it stays there, so the unsigned builds keep updating the app that is already installed.
+      - name: Identifier of this fork, and a build number for each upload
+        script: |
+          set -e
+          cd "$CM_BUILD_DIR"
+          ATTRIBUTES="bundleIdentifier=\"hu.viktor318.conpianist\" buildNumber=\"$PROJECT_BUILD_NUMBER\""
+          sed -i '' "s|<XCODE_IPHONE targetFolder|<XCODE_IPHONE $ATTRIBUTES targetFolder|" ConPianist.jucer
+          grep -o '<XCODE_IPHONE bundleIdentifier="hu.viktor318.conpianist" buildNumber="[0-9]*"' ConPianist.jucer
+
+      - *generate_project
+
+      - name: Signing
+        script: |
+          xcode-project use-profiles --project "$CM_BUILD_DIR/Builds/iOS/ConPianist.xcodeproj" \
+            --custom-export-options='{"testFlightInternalTestingOnly": true}'
+
+      - name: Build ConPianist for iOS (signed)
+        script: |
+          # INSTALL_PATH: the Projucer sets the Applications folder of the user, which is for the Mac
+          xcode-project build-ipa --project "$CM_BUILD_DIR/Builds/iOS/ConPianist.xcodeproj" \
+            --scheme "ConPianist - App" --config Release \
+            --archive-xcargs "COMPILER_INDEX_STORE_ENABLE=NO INSTALL_PATH=/Applications IPHONEOS_DEPLOYMENT_TARGET=$IOS_DEPLOYMENT_TARGET"
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      # Only for the internal testers, without a review by Apple
+      app_store_connect:
+        auth: integration
