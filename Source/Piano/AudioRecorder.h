@@ -22,6 +22,7 @@
 
 #include "../JuceLibraryCode/JuceHeader.h"
 #include "AudioCapture.h"
+#include "AudioInputPorts.h"
 #include "Settings.h"
 #include "SoundFontSynth.h"
 
@@ -90,6 +91,28 @@ public:
 	// synthesizer plays on the output above.
 	void SetSynthSource(SoundFontSynth* synth);
 	bool IsSynthSource() const { return synthSource != nullptr; }
+
+#if CONPIANIST_AUDIO_PORTS
+	// iPad: the input is chosen among those of the system (see AudioInputPorts), the piano
+	// by default. An input that is not there is not replaced by another one: the microphone
+	// is used only if it is the one chosen. An input that is plugged in is taken by itself.
+	struct InputState
+	{
+		Array<AudioInputPorts::Port> ports; // the inputs that are there
+		AudioInputPorts::Port chosen;       // not valid: it is not there
+		AudioInputPorts::Port current;      // the one the system uses
+		bool open = false;                  // the chosen one is open
+	};
+	const InputState& GetInputState() const { return inputState; }
+	bool IsPianoChosen() const { return settings.audioInputPort.isEmpty(); }
+	void ChooseInput(const AudioInputPorts::Port* port); // nullptr: the piano
+	// The pair of channels of an input that has more than two: the first one of the pair.
+	int GetFirstChannel(const AudioInputPorts::Port& port) const;
+	void SetFirstChannel(const AudioInputPorts::Port& port, int channel);
+	// The inputs are to be known with the synthesizer as the source too (the Audio tab is shown).
+	void SetListInputs(bool list);
+	void SetFormat(double sampleRate, int bufferSize); // of the device; 0: as it is
+#endif
 
 	// A level meter bar, the same in every window: from -60 dBFS to 0, green up to -12 dBFS,
 	// yellow up to -3 dBFS, red above it (the signal is too high). level: 0..1.
@@ -166,6 +189,34 @@ private:
 	// The device type gives the input and the output as one device (ASIO, iOS Audio).
 	bool isOneDeviceType(const String& typeName);
 	std::atomic<float> peaks[NumMeters][NumChannels];
+
+#if CONPIANIST_AUDIO_PORTS
+	// The input channel asked for when no input is to be opened: there is no such channel,
+	// so the microphone stays closed, but the session is one for recording and the system
+	// tells the inputs.
+	static const int NoInputChannel = 63;
+	static const int MaxPortAttempts = 3;
+	struct PortTimer : public Timer
+	{
+		explicit PortTimer(AudioRecorder& owner) : owner(owner) {}
+		AudioRecorder& owner;
+		void timerCallback() override { owner.checkPorts(); }
+	};
+	PortTimer portTimer{*this};
+	InputState inputState;
+	String openPort;                    // the id of the input the device was opened for; empty: none
+	std::atomic<bool> portInUse{false}; // the system uses that input (for the audio thread)
+	bool listInputs = false, openedList = false;
+	String portsSeen;                   // the inputs as they were at the last check
+	int portAttempts = 0;               // to get the chosen input, since the inputs have changed
+	double wantedSampleRate = 0.0;
+	int wantedBufferSize = 0;
+	bool isRecording() const;
+	void openPorts(bool input, bool output, bool list);
+	void updateInputState();
+	void checkPorts();
+	BigInteger portChannels(const AudioInputPorts::Port& port) const;
+#endif
 
 	void audioDeviceIOCallbackWithContext(const float* const* inputChannelData, int numInputChannels,
 		float* const* outputChannelData, int numOutputChannels, int numSamples,

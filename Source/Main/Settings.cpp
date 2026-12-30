@@ -131,6 +131,10 @@ void Settings::Save()
 	prop.setValue("AudioInput.Window.Y", audioInputWindowPos.y);
 	prop.setValue("Audio.State", audioState);
 	prop.setValue("Audio.InputChannels", audioInputChannels);
+#if JUCE_IOS
+	prop.setValue("Audio.InputPort", audioInputPort);
+	prop.setValue("Audio.InputPortName", audioInputPortName);
+#endif
 	prop.setValue("SongSelector.Window.X", songSelectorWindowBounds.getX());
 	prop.setValue("SongSelector.Window.Y", songSelectorWindowBounds.getY());
 	prop.setValue("SongSelector.Window.W", songSelectorWindowBounds.getWidth());
@@ -278,6 +282,10 @@ void Settings::Load()
 	audioInputWindowPos.y = prop.getIntValue("AudioInput.Window.Y", audioInputWindowPos.y);
 	audioState = prop.getValue("Audio.State", audioState);
 	audioInputChannels = prop.getValue("Audio.InputChannels", audioInputChannels);
+#if JUCE_IOS
+	audioInputPort = prop.getValue("Audio.InputPort", audioInputPort);
+	audioInputPortName = prop.getValue("Audio.InputPortName", audioInputPortName);
+#endif
 	songSelectorWindowBounds.setBounds(
 		prop.getIntValue("SongSelector.Window.X", songSelectorWindowBounds.getX()),
 		prop.getIntValue("SongSelector.Window.Y", songSelectorWindowBounds.getY()),

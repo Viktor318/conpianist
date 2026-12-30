@@ -81,6 +81,18 @@ bool AudioRecorder::isOneDeviceType(const String& typeName)
 // synthesizer as the source), the output while there is a player.
 void AudioRecorder::openDevice()
 {
+#if CONPIANIST_AUDIO_PORTS
+	const bool portInput = users > 0 && synthSource == nullptr;
+	const bool portOutput = outputPlayer != nullptr;
+	const bool portList = users > 0 && listInputs && !portInput; // (they are listed while the input is open too)
+	AudioIODevice* open = deviceManager.getCurrentAudioDevice();
+	if (!openedAsWanted || portInput != openedInput || portOutput != openedOutput || portList != openedList ||
+		((portInput || portOutput || portList) && (open == nullptr || !open->isOpen())))
+	{
+		portAttempts = 0;
+		openPorts(portInput, portOutput, portList);
+	}
+#else
 	const bool output = outputPlayer != nullptr;
 	const bool input = (users > 0 && synthSource == nullptr) || (output && keepsInputOpen());
 	AudioIODevice* current = deviceManager.getCurrentAudioDevice();
@@ -150,6 +162,7 @@ void AudioRecorder::openDevice()
 		Logger::writeToLog(String(input ? "Audio input: " : "Audio output: ") + error.replace("\n", " "));
 	}
 	openedAsWanted = asWanted && error.isEmpty();
+#endif
 }
 
 // (audio thread) nothing is played by the watcher
@@ -179,6 +192,7 @@ void AudioRecorder::deviceStarted(AudioIODevice* device)
 
 void AudioRecorder::handleAsyncUpdate()
 {
+#if !CONPIANIST_AUDIO_PORTS // (there the input and its channels: see checkPorts)
 	if (driverRestarted)
 	{
 		driverRestarted = false;
@@ -187,6 +201,7 @@ void AudioRecorder::handleAsyncUpdate()
 	checkInputChannels();
 	settledDevice = deviceManager.getCurrentAudioDevice();
 	settledSetup = deviceManager.getAudioDeviceSetup();
+#endif
 }
 
 // See settledInputDevice. Called when everything has settled after a start of the device.
@@ -581,6 +596,12 @@ bool AudioRecorder::IsOpen() const
 		return users > 0 && IsOutputOpen();
 	}
 	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+#if CONPIANIST_AUDIO_PORTS
+	if (!portInUse)
+	{
+		return false;
+	}
+#endif
 	return users > 0 && device != nullptr && device->isOpen() &&
 		device->getActiveInputChannels().countNumberOfSetBits() > 0;
 }
@@ -618,6 +639,12 @@ String AudioRecorder::GetInputName() const
 
 bool AudioRecorder::IsPianoInput() const
 {
+#if CONPIANIST_AUDIO_PORTS
+	if (synthSource == nullptr && portInUse && inputState.current.piano)
+	{
+		return true;
+	}
+#endif
 	const String name = GetInputName();
 	if (name.isEmpty())
 	{
@@ -629,7 +656,11 @@ bool AudioRecorder::IsPianoInput() const
 
 bool AudioRecorder::HasChosenDevice() const
 {
+#if CONPIANIST_AUDIO_PORTS
+	return true; // (the piano, if nothing else was chosen)
+#else
 	return synthSource != nullptr || settings.audioState.isNotEmpty();
+#endif
 }
 
 // The chosen device and setup, kept in the settings (saved when the program exits). The
@@ -726,9 +757,19 @@ void AudioRecorder::audioDeviceIOCallbackWithContext(const float* const* inputCh
 	const AudioIODeviceCallbackContext&)
 {
 	// (the synthesizer as the source: the input is not used, even if the device has one)
-	if (numInputChannels > 0 && !synthSelected)
+	bool inputUsed = numInputChannels > 0 && !synthSelected;
+#if CONPIANIST_AUDIO_PORTS
+	inputUsed = inputUsed && portInUse; // (not the sound of another input)
+#endif
+	if (inputUsed)
 	{
+#if CONPIANIST_AUDIO_PORTS
+		// (a microphone with one channel is recorded on both sides: so do the levels show it)
+		const float* const both[NumChannels] = {inputChannelData[0], inputChannelData[numInputChannels > 1 ? 1 : 0]};
+		addPeaks(both, NumChannels, numSamples);
+#else
 		addPeaks(inputChannelData, numInputChannels, numSamples);
+#endif
 		capture.Feed(inputChannelData, numInputChannels, numSamples, Time::getMillisecondCounterHiRes());
 	}
 	// nothing is played here (the output of the built-in synthesizer is added by its own
@@ -767,6 +808,10 @@ void AudioRecorder::addPeaks(const float* const* channels, int numChannels, int 
 // output, see SynthAudioFormatChanged)
 void AudioRecorder::audioDeviceAboutToStart(AudioIODevice* device)
 {
+#if CONPIANIST_AUDIO_PORTS
+	// (JUCE starts it again by itself too, when an input was plugged in or pulled out)
+	portInUse = openPort.isNotEmpty() && AudioInputPorts::GetCurrent().id == openPort;
+#endif
 	if (synthSource == nullptr)
 	{
 		capture.Prepare(device->getCurrentSampleRate(), device->getInputLatencyInSamples());
@@ -785,6 +830,230 @@ void AudioRecorder::audioDeviceError(const String& errorMessage)
 {
 	Logger::writeToLog("Audio input: error: " + errorMessage);
 }
+
+#if CONPIANIST_AUDIO_PORTS
+
+bool AudioRecorder::isRecording() const
+{
+	const AudioCapture::State state = capture.GetState();
+	return state == AudioCapture::stArmed || state == AudioCapture::stWriting || state == AudioCapture::stTail;
+}
+
+// The first two channels (a microphone may have one: it is recorded on both sides), or the
+// pair chosen on an input that has more.
+BigInteger AudioRecorder::portChannels(const AudioInputPorts::Port& port) const
+{
+	BigInteger channels;
+	const int first = GetFirstChannel(port);
+	channels.setRange(first, jmin((int)NumChannels, port.numChannels - first), true);
+	return channels;
+}
+
+int AudioRecorder::GetFirstChannel(const AudioInputPorts::Port& port) const
+{
+	const int first = rememberedInputChannels("port/" + port.name).findNextSetBit(0);
+	return first > 0 && first < port.numChannels && !port.piano ? first - first % NumChannels : 0;
+}
+
+void AudioRecorder::SetFirstChannel(const AudioInputPorts::Port& port, int channel)
+{
+	if (isRecording() || channel == GetFirstChannel(port))
+	{
+		return;
+	}
+	BigInteger channels;
+	channels.setRange(channel, NumChannels, true);
+	rememberInputChannels("port/" + port.name, channels);
+	portAttempts = 0;
+	checkPorts();
+}
+
+void AudioRecorder::ChooseInput(const AudioInputPorts::Port* port)
+{
+	settings.audioInputPort = port != nullptr ? port->id : String();
+	settings.audioInputPortName = port != nullptr ? port->name : String();
+	Logger::writeToLog("Audio input: chosen: " + (port != nullptr ? port->name : String("the piano")));
+	portAttempts = 0;
+	checkPorts();
+}
+
+void AudioRecorder::SetListInputs(bool list)
+{
+	listInputs = list;
+	if (users > 0 && !isRecording())
+	{
+		openDevice();
+	}
+}
+
+void AudioRecorder::SetFormat(double sampleRate, int bufferSize)
+{
+	if (isRecording())
+	{
+		return;
+	}
+	wantedSampleRate = sampleRate > 0.0 ? sampleRate : wantedSampleRate;
+	wantedBufferSize = bufferSize > 0 ? bufferSize : wantedBufferSize;
+	openPorts(openedInput, openedOutput, openedList);
+	SaveState();
+}
+
+// What is there now, and which of them is the chosen one: the piano, or the input with the
+// saved id, else with the saved name.
+void AudioRecorder::updateInputState()
+{
+	inputState.ports = AudioInputPorts::GetAvailable();
+	inputState.current = AudioInputPorts::GetCurrent();
+	inputState.chosen = {};
+	for (const AudioInputPorts::Port& port : inputState.ports)
+	{
+		const bool byName = !inputState.chosen.IsValid() && (IsPianoChosen() ? port.piano : port.name == settings.audioInputPortName);
+		if (byName || (!IsPianoChosen() && port.id == settings.audioInputPort))
+		{
+			inputState.chosen = port;
+		}
+	}
+	portInUse = openPort.isNotEmpty() && inputState.current.id == openPort;
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	inputState.open = portInUse && device != nullptr && device->isOpen() && !device->getActiveInputChannels().isZero();
+}
+
+// Opens the one device of the iPad. The input is asked for before that, so that the device
+// is opened with its channels. If the chosen input is not there, or the system uses another
+// one, no input is opened (see NoInputChannel).
+void AudioRecorder::openPorts(bool input, bool output, bool list)
+{
+	const ScopedValueSetter<bool> own(ownOpen, true);
+	openedInput = input;
+	openedOutput = output;
+	openedList = list;
+	openedAsWanted = true;
+	portInUse = false;
+	openPort = String();
+	if (wantedSampleRate <= 0.0)
+	{
+		if (std::unique_ptr<XmlElement> state = parseXML(settings.audioState))
+		{
+			wantedSampleRate = state->getDoubleAttribute("audioDeviceRate", 0.0);
+			wantedBufferSize = state->getIntAttribute("audioDeviceBufferSize", 0);
+		}
+	}
+	deviceManager.closeAudioDevice();
+	if (input || list)
+	{
+		portTimer.startTimer(500);
+	}
+	else
+	{
+		portTimer.stopTimer();
+	}
+	if (!input && !output && !list)
+	{
+		return;
+	}
+
+	const OwnedArray<AudioIODeviceType>& types = deviceManager.getAvailableDeviceTypes();
+	if (types.isEmpty())
+	{
+		return;
+	}
+	deviceManager.setCurrentAudioDeviceType(types[0]->getTypeName(), false);
+	AudioDeviceManager::AudioDeviceSetup setup;
+	setup.sampleRate = wantedSampleRate;
+	setup.bufferSize = wantedBufferSize;
+	setup.useDefaultInputChannels = false;
+	setup.useDefaultOutputChannels = false;
+	setup.outputDeviceName = types[0]->getDeviceNames(false)[0];
+	setup.outputChannels.setRange(0, NumOutputChannels, true);
+	if (input || list)
+	{
+		AudioInputPorts::Prepare();
+		updateInputState();
+		setup.inputDeviceName = types[0]->getDeviceNames(true)[0];
+		setup.inputChannels.setBit(NoInputChannel);
+		if (input && inputState.chosen.IsValid())
+		{
+			if (AudioInputPorts::Select(inputState.chosen))
+			{
+				openPort = inputState.chosen.id;
+				setup.inputChannels = portChannels(inputState.chosen);
+			}
+			else
+			{
+				Logger::writeToLog("Audio input: the system does not use " + inputState.chosen.name);
+			}
+		}
+	}
+	const String error = deviceManager.setAudioDeviceSetup(setup, true);
+	if (error.isNotEmpty())
+	{
+		Logger::writeToLog("Audio device: " + error.replace("\n", " "));
+		openedAsWanted = false;
+	}
+	if (input || list)
+	{
+		updateInputState();
+		Logger::writeToLog("Audio input: " + (!input ? String("not used (the inputs are listed)") :
+			inputState.open ? inputState.chosen.name + " is open, channels " + setup.inputChannels.toString(2) :
+			inputState.chosen.IsValid() ? inputState.chosen.name + " could not be opened, in use: " + inputState.current.name :
+			String("the chosen one is not connected")));
+	}
+}
+
+// (twice a second while the input is used or listed) An input was plugged in or pulled out,
+// or the system has changed over to another one: the chosen one is opened again, a few times
+// at most until something changes. During a recording nothing is opened: if its input is
+// gone, the recording ends there (the sound of another input must not get into it).
+void AudioRecorder::checkPorts()
+{
+	if (!openedInput && !openedList)
+	{
+		return;
+	}
+	const bool wasInUse = portInUse;
+	updateInputState();
+	StringArray seen;
+	for (const AudioInputPorts::Port& port : inputState.ports)
+	{
+		seen.add(port.name + " (" + String(port.numChannels) + ", " + port.id + ")");
+	}
+	const String ports = (seen.isEmpty() ? String("(none)") : seen.joinIntoString("; ")) + "; in use: " +
+		(inputState.current.IsValid() ? inputState.current.name : String("(none)"));
+	if (ports != portsSeen)
+	{
+		portsSeen = ports;
+		portAttempts = 0;
+		Logger::writeToLog("Audio inputs: " + ports);
+	}
+	if (isRecording())
+	{
+		if (wasInUse && !portInUse && synthSource == nullptr)
+		{
+			Logger::writeToLog("Audio input: the input of the recording is gone");
+			capture.DeviceStopped();
+		}
+		return;
+	}
+	if (!openedInput)
+	{
+		return;
+	}
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	const BigInteger active = device != nullptr ? device->getActiveInputChannels() : BigInteger();
+	const bool asWanted = device != nullptr && device->isOpen() && (inputState.chosen.IsValid() ?
+		openPort == inputState.chosen.id && portInUse && active == portChannels(inputState.chosen) : active.isZero());
+	if (asWanted)
+	{
+		portAttempts = 0;
+	}
+	else if (portAttempts < MaxPortAttempts)
+	{
+		portAttempts++;
+		openPorts(openedInput, openedOutput, openedList);
+	}
+}
+
+#endif
 
 void AudioRecorder::DrawLevelBar(Graphics& g, Rectangle<float> bar, float level)
 {

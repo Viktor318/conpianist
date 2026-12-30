@@ -236,6 +236,10 @@ public:
 	// The input channels ticked the last time on each audio input device ("device type/
 	// device name=channels in binary", separated by ";;"): chosen again when the device is.
 	String audioInputChannels;
+	// iPad: the input the audio is recorded from (see AudioInputPorts), by the id the system
+	// gives it, and by its name (the id may change with the socket); empty: the piano.
+	String audioInputPort;
+	String audioInputPortName;
 
 private:
 	PropertiesFile::Options opt;

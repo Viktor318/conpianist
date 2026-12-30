@@ -23,25 +23,92 @@
 namespace
 {
 	const Colour BackgroundColour(0xff323e44);
-	const float FallFactor = 0.85f;   // the level shown falls by this per timer call (30 Hz)
-	const int LevelRows = 3;          // "Level", left, right
+	const Colour HeadingColour(0xff7cc4e0);
+	const float FallFactor = 0.85f; // the level shown falls by this per timer call (30 Hz)
+	const int RowHeight = 24;
+	const int RowStep = 30; // (as on the MIDI tab)
+	const int HeadingHeight = 24;
+	const int MeterRowHeight = 22;
+	const int TopSpace = 6;
+	const int SectionSpace = 10;
+	const int OkHeight = 26;
+	const int LetterWidth = 19; // "L", "R" before the bars
 
-	// The bottom of the lowest control (combo box, button, list) inside the component, in
-	// its coordinates: the device setup leaves empty space under its controls.
-	int LowestControlBottom(const Component& parent)
+	// "Input 1", "Input 2": "Input 1 + 2" (only what is after the last common space is
+	// repeated: "Input 11 + 12")
+	String PairName(const String& first, const String& second)
 	{
-		int bottom = 0;
-		for (Component* child : parent.getChildren())
+		int common = 0;
+		for (int i = 0; i < jmin(first.length(), second.length()) && first[i] == second[i]; i++)
 		{
-			if (!child->isVisible())
+			if (CharacterFunctions::isWhitespace(first[i]))
 			{
-				continue;
+				common = i + 1;
 			}
-			const bool control = dynamic_cast<ComboBox*>(child) != nullptr || dynamic_cast<Button*>(child) != nullptr ||
-				dynamic_cast<ListBox*>(child) != nullptr;
-			bottom = jmax(bottom, control ? child->getBottom() : child->getY() + LowestControlBottom(*child));
 		}
-		return bottom;
+		return first.trim() + " + " + second.substring(common).trim();
+	}
+}
+
+AudioInputComponent::ChannelList::ChannelList()
+{
+	viewport.setViewedComponent(&content, false);
+	viewport.setScrollBarsShown(true, false);
+	addAndMakeVisible(viewport);
+}
+
+void AudioInputComponent::ChannelList::Fill(const StringArray& names, const BigInteger& channels)
+{
+	const int numPairs = (names.size() + 1) / 2;
+	while (buttons.size() > numPairs)
+	{
+		buttons.removeLast();
+	}
+	while (buttons.size() < numPairs)
+	{
+		ToggleButton* button = buttons.add(new ToggleButton());
+		button->onClick = [this, button, pair = buttons.size() - 1]
+		{
+			// (one pair is always ticked: a click on that one changes nothing)
+			const bool ticked = button->getToggleState();
+			button->setToggleState(true, NotificationType::dontSendNotification);
+			if (ticked && onChosen)
+			{
+				onChosen(pair);
+			}
+		};
+		content.addAndMakeVisible(button);
+	}
+	for (int i = 0; i < numPairs; i++)
+	{
+		const String& first = names[2 * i];
+		buttons[i]->setButtonText(2 * i + 1 < names.size() ? PairName(first, names[2 * i + 1]) : first.trim());
+		buttons[i]->setToggleState(channels[2 * i] || channels[2 * i + 1], NotificationType::dontSendNotification);
+	}
+	resized();
+}
+
+int AudioInputComponent::ChannelList::GetBestHeight() const
+{
+	const int rows = jlimit(1, (int)MaxRows, buttons.size());
+	return rows * RowHeight + (rows - 1) * RowGap + 2;
+}
+
+void AudioInputComponent::ChannelList::paint(Graphics& g)
+{
+	g.fillAll(findColour(ListBox::backgroundColourId));
+	g.setColour(findColour(ComboBox::outlineColourId));
+	g.drawRect(getLocalBounds());
+}
+
+void AudioInputComponent::ChannelList::resized()
+{
+	viewport.setBounds(getLocalBounds().reduced(1));
+	const int width = viewport.getWidth() - (buttons.size() > MaxRows ? viewport.getScrollBarThickness() : 0);
+	content.setSize(width, jmax(1, buttons.size() * (RowHeight + RowGap) - RowGap));
+	for (int i = 0; i < buttons.size(); i++)
+	{
+		buttons[i]->setBounds(0, i * (RowHeight + RowGap), width, RowHeight);
 	}
 }
 
@@ -50,31 +117,63 @@ AudioInputComponent::AudioInputComponent(Settings& settings, AudioRecorder& audi
 	audioRecorder(audioRecorder),
 	deviceManager(audioRecorder.GetDeviceManager())
 {
-	// the output (two channels: the built-in synthesizer plays on it; with its Test button)
-	// and the input (up to two channels: the piano sends stereo); no MIDI
-	selector = std::make_unique<AudioDeviceSelectorComponent>(deviceManager, 1, NumMeters, 2, 2,
-		false, false, true, false);
-	if (GuiHelper::TouchUi())
-	{
-		selector->setItemHeight(GuiHelper::TouchMenuRowHeight); // iPad: for a finger (the window follows its height)
-	}
-	selector->setSize(Width, 200);
-	addAndMakeVisible(selector.get());
+	auto setUp = [this](Label& label, const String& text)
+		{
+			label.setText(text, NotificationType::dontSendNotification);
+			label.setJustificationType(Justification::centredRight);
+			label.setFont(Font(FontOptions(15.0f)));
+			addChildComponent(label);
+		};
+	setUp(typeLabel, TRANS("Device type"));
+	setUp(outputLabel, TRANS("Output"));
+	setUp(outputChannelsLabel, TRANS("Output channels"));
+	setUp(rateLabel, TRANS("Sample rate"));
+	setUp(bufferLabel, TRANS("Buffer size"));
+	setUp(sourceLabel, TRANS("Source"));
+	setUp(inputLabel, TRANS("Input"));
+	setUp(inputChannelsLabel, TRANS("Input channels"));
+	setUp(levelLabel, TRANS("Level"));
 
-	sourceLabel.setText(TRANS("Source"), NotificationType::dontSendNotification);
-	sourceLabel.setJustificationType(Justification::centredRight);
-	sourceLabel.setFont(Font(FontOptions(15.0f)));
-	addChildComponent(sourceLabel);
+	typeComboBox.onChange = [this] { TypeChosen(); };
+	outputComboBox.onChange = [this] { DeviceChosen(false); };
+	inputComboBox.onChange = [this] { DeviceChosen(true); };
+	outputChannelList.onChosen = [this](int pair) { ChannelsChosen(false, pair); };
+	inputChannelList.onChosen = [this](int pair) { ChannelsChosen(true, pair); };
+	addChildComponent(outputChannelList);
+	addChildComponent(inputChannelList);
+	rateComboBox.onChange = [this] { FormatChosen(); };
+	bufferComboBox.onChange = [this] { FormatChosen(); };
 	sourceComboBox.addItem(TRANS("Audio device"), 1);
 	sourceComboBox.addItem(TRANS("Built-in synthesizer"), 2);
-	sourceComboBox.setTooltip(TRANS("What the audio recording records: the audio device set up below (the piano, a microphone), or the sound of the built-in synthesizer, taken inside the program (the song it plays and what is played on a MIDI keyboard or on the virtual keyboard; nothing else is mixed to it)"));
+	sourceComboBox.setTooltip(TRANS("What the audio recording records: the audio device (the piano, a microphone), or the sound of the built-in synthesizer, taken inside the program (the song it plays and what is played on a MIDI keyboard or on the virtual keyboard; nothing else is mixed to it)"));
 	sourceComboBox.onChange = [this]
 	{
-		// (the audio recorder takes the new source at the next check of the main window, see UpdateSource)
+		// (the audio recorder takes the new source at the next check of the main window)
 		this->settings.audioSource = sourceComboBox.getSelectedId() == 2 ? String(Settings::SynthAudioSource) : String();
+		Refresh();
 	};
-	addChildComponent(sourceComboBox);
+	for (ComboBox* comboBox : {&typeComboBox, &outputComboBox, &rateComboBox, &bufferComboBox,
+		&sourceComboBox, &inputComboBox})
+	{
+		addChildComponent(comboBox);
+	}
 
+	testButton.setButtonText(TRANS("Test"));
+	testButton.setTooltip(TRANS("Plays a test tone"));
+	testButton.onClick = [this] { deviceManager.playTestSound(); };
+	controlPanelButton.setButtonText(TRANS("Control Panel"));
+	controlPanelButton.setTooltip(TRANS("Opens the device's own control panel"));
+	controlPanelButton.onClick = [this]
+	{
+		this->audioRecorder.ShowControlPanel();
+		if (Component* window = getTopLevelComponent())
+		{
+			window->toFront(true);
+		}
+	};
+	resetButton.setButtonText(TRANS("Reset Device"));
+	resetButton.setTooltip(TRANS("Resets the audio interface - sometimes needed after changing a device's properties in its custom control panel"));
+	resetButton.onClick = [this] { this->audioRecorder.RestartDevice(); };
 	okButton.setButtonText(TRANS("OK"));
 	okButton.onClick = [this]
 	{
@@ -83,13 +182,17 @@ AudioInputComponent::AudioInputComponent(Settings& settings, AudioRecorder& audi
 			window->closeButtonPressed();
 		}
 	};
-	addAndMakeVisible(okButton);
+	for (TextButton* button : {&testButton, &controlPanelButton, &resetButton, &okButton})
+	{
+		addChildComponent(button);
+	}
+	okButton.setVisible(true);
+	Refresh();
+}
 
-	sourceShown = ShouldShowSource();
-	sourceLabel.setVisible(sourceShown);
-	sourceComboBox.setVisible(sourceShown);
-	sourceComboBox.setSelectedId(settings.audioSource == Settings::SynthAudioSource ? 2 : 1, NotificationType::dontSendNotification);
-	setSize(Width, SourceArea() + selector->getHeight() + MeterAreaHeight + OkArea());
+AudioInputComponent::~AudioInputComponent()
+{
+	SetActive(false);
 }
 
 bool AudioInputComponent::ShouldShowSource() const
@@ -97,113 +200,9 @@ bool AudioInputComponent::ShouldShowSource() const
 	return settings.midiOut == MidiDeviceConnector::BuiltInSynthOutput;
 }
 
-int AudioInputComponent::RowHeight() const
+AudioIODeviceType* AudioInputComponent::CurrentType() const
 {
-	return GuiHelper::TouchUi() ? GuiHelper::TouchMenuRowHeight : 26;
-}
-
-int AudioInputComponent::SourceArea() const
-{
-	return sourceShown ? 8 + RowHeight() : 0;
-}
-
-int AudioInputComponent::OkArea() const
-{
-	return 4 + RowHeight() + 12;
-}
-
-int AudioInputComponent::ContentBottom() const
-{
-	return getHeight() - OkArea();
-}
-
-// Follows the MIDI Out (the source row is there only with the built-in synthesizer) and
-// the source the audio recorder uses (the device setup is not for the synthesizer).
-void AudioInputComponent::UpdateSource()
-{
-	const bool show = ShouldShowSource();
-	if (show != sourceShown)
-	{
-		sourceShown = show;
-		sourceLabel.setVisible(show);
-		sourceComboBox.setVisible(show);
-		sourceComboBox.setSelectedId(settings.audioSource == Settings::SynthAudioSource ? 2 : 1, NotificationType::dontSendNotification);
-		childBoundsChanged(selector.get()); // (the height of the window)
-		resized();
-	}
-	const bool synth = audioRecorder.IsSynthSource();
-	if (synth != synthSource)
-	{
-		synthSource = synth;
-		UpdateLatency();
-		repaint();
-	}
-	UpdateInputRows();
-}
-
-// With the synthesizer as the source the input is not used: its rows of the device setup
-// are disabled (the output stays: the synthesizer plays on it). The device setup makes its
-// rows again when the device changes, so this is checked again and again. The rows are
-// found by their labels.
-void AudioInputComponent::TakeOverDeviceButtons()
-{
-	const String controlPanel = TRANS("Control Panel"), resetDevice = TRANS("Reset Device");
-	std::function<void(Component&)> visit = [&](Component& parent)
-		{
-			for (Component* child : parent.getChildren())
-			{
-				if (TextButton* button = dynamic_cast<TextButton*>(child))
-				{
-					if (button->getButtonText() == controlPanel)
-					{
-						button->onClick = [this]
-							{
-								audioRecorder.ShowControlPanel();
-								if (Component* window = getTopLevelComponent())
-								{
-									window->toFront(true);
-								}
-							};
-					}
-					else if (button->getButtonText() == resetDevice)
-					{
-						button->onClick = [this] { audioRecorder.RestartDevice(); };
-					}
-				}
-				visit(*child);
-			}
-		};
-	visit(*selector);
-}
-
-void AudioInputComponent::UpdateInputRows()
-{
-	const String inputLabels[] = {TRANS("Input:"), TRANS("Active input channels:")};
-	std::function<void(Component&)> visit = [&](Component& parent)
-		{
-			for (Component* child : parent.getChildren())
-			{
-				if (Label* label = dynamic_cast<Label*>(child))
-				{
-					if (label->getText() == inputLabels[0] || label->getText() == inputLabels[1])
-					{
-						label->setEnabled(!synthSource);
-						if (Component* row = label->getAttachedComponent())
-						{
-							row->setEnabled(!synthSource);
-						}
-					}
-				}
-				visit(*child);
-			}
-		};
-	visit(*selector);
-}
-
-AudioInputComponent::~AudioInputComponent()
-{
-	SetActive(false);
-	selector = nullptr; // before the device manager
+	return deviceManager.getCurrentDeviceTypeObject();
 }
 
 void AudioInputComponent::SetActive(bool shouldBeActive)
@@ -220,8 +219,7 @@ void AudioInputComponent::SetActive(bool shouldBeActive)
 		audioRecorder.Acquire();
 		deviceManager.addChangeListener(this);
 		LogCurrentDevice();
-		UpdateLatency();
-		TakeOverDeviceButtons();
+		Refresh();
 		startTimerHz(30);
 	}
 	else
@@ -229,112 +227,288 @@ void AudioInputComponent::SetActive(bool shouldBeActive)
 		stopTimer();
 		deviceManager.removeChangeListener(this);
 		audioRecorder.Release(); // (closes the device if the recording does not use it)
-		for (int ch = 0; ch < NumMeters; ch++)
+		for (float& level : levels)
 		{
-			levels[ch] = 0.0f;
+			level = 0.0f;
 		}
 		repaint();
 	}
 }
 
-// The top of the level rows ("Level", left, right): in the middle between the lowest
-// control of the device setup (its buttons, if it has any) and the latency row.
-int AudioInputComponent::GetMeterTop() const
+// The devices of the type, and "none"; the chosen one is "none" too if it is not there.
+void AudioInputComponent::FillDevices(ComboBox& comboBox, AudioIODeviceType& type, bool inputs, const String& chosen)
 {
-	const int contentBottom = selector->getY() + LowestControlBottom(*selector);
-	const int latencyTop = ContentBottom() - MeterRowHeight * 3 / 2;
-	return jmax(contentBottom + 4, contentBottom + (latencyTop - contentBottom - LevelRows * MeterRowHeight) / 2);
+	const StringArray names = type.getDeviceNames(inputs);
+	comboBox.clear(NotificationType::dontSendNotification);
+	for (int i = 0; i < names.size(); i++)
+	{
+		comboBox.addItem(names[i], i + 1);
+	}
+	comboBox.addItem(TRANS("(none)"), NoDevice);
+	const int index = names.indexOf(chosen);
+	comboBox.setSelectedId(index < 0 ? NoDevice : index + 1, NotificationType::dontSendNotification);
+}
+
+void AudioInputComponent::Refresh()
+{
+	const AudioDeviceManager::AudioDeviceSetup setup = deviceManager.getAudioDeviceSetup();
+	AudioIODevice* device = deviceManager.getCurrentAudioDevice();
+	AudioIODeviceType* type = CurrentType();
+	const bool separate = type == nullptr || type->hasSeparateInputsAndOutputs();
+	const bool synth = settings.SynthIsAudioSource();
+	synthSource = audioRecorder.IsSynthSource();
+	sourceShown = ShouldShowSource();
+
+	const OwnedArray<AudioIODeviceType>& types = deviceManager.getAvailableDeviceTypes();
+	typeComboBox.clear(NotificationType::dontSendNotification);
+	for (int i = 0; i < types.size(); i++)
+	{
+		typeComboBox.addItem(types[i]->getTypeName(), i + 1);
+		if (types[i] == type)
+		{
+			typeComboBox.setSelectedId(i + 1, NotificationType::dontSendNotification);
+		}
+	}
+	if (type != nullptr)
+	{
+		FillDevices(outputComboBox, *type, false, setup.outputDeviceName.isNotEmpty() || separate ? setup.outputDeviceName : setup.inputDeviceName);
+		FillDevices(inputComboBox, *type, true, setup.inputDeviceName);
+	}
+	outputLabel.setText(separate ? TRANS("Output") : TRANS("Device"), NotificationType::dontSendNotification);
+	testButton.setEnabled(!recording && outputComboBox.getSelectedId() > 0);
+
+	// (there is a choice of the output channels only if there are more than two)
+	const StringArray outputNames = device != nullptr ? device->getOutputChannelNames() : StringArray();
+	const StringArray inputNames = device != nullptr ? device->getInputChannelNames() : StringArray();
+	const bool outputChannels = outputNames.size() > 2;
+	const bool inputChannels = inputNames.size() > 1 && !synth;
+	outputChannelList.Fill(outputNames, setup.outputChannels);
+	inputChannelList.Fill(inputNames, setup.inputChannels);
+	rateComboBox.clear(NotificationType::dontSendNotification);
+	bufferComboBox.clear(NotificationType::dontSendNotification);
+	if (device != nullptr)
+	{
+		const double sampleRate = device->getCurrentSampleRate() > 0.0 ? device->getCurrentSampleRate() : 48000.0;
+		for (double rate : device->getAvailableSampleRates())
+		{
+			rateComboBox.addItem(String(roundToInt(rate)) + " Hz", roundToInt(rate));
+		}
+		rateComboBox.setText(String(roundToInt(sampleRate)) + " Hz", NotificationType::dontSendNotification);
+		auto bufferText = [sampleRate](int size)
+			{
+				return TRANS("NUMBER samples (TIME ms)").replace("NUMBER", String(size)).replace("TIME", String(size * 1000.0 / sampleRate, 1));
+			};
+		for (int size : device->getAvailableBufferSizes())
+		{
+			bufferComboBox.addItem(bufferText(size), size);
+		}
+		bufferComboBox.setText(bufferText(device->getCurrentBufferSizeSamples()), NotificationType::dontSendNotification);
+	}
+	sourceComboBox.setSelectedId(synth ? 2 : 1, NotificationType::dontSendNotification);
+	UpdateLatency();
+
+	auto show = [this](bool shown, Label& label, Component& control)
+		{
+			label.setVisible(shown);
+			control.setVisible(shown);
+			control.setEnabled(!recording);
+		};
+	show(types.size() > 1, typeLabel, typeComboBox);
+	show(type != nullptr, outputLabel, outputComboBox);
+	testButton.setVisible(type != nullptr);
+	show(outputChannels, outputChannelsLabel, outputChannelList);
+	show(device != nullptr, rateLabel, rateComboBox);
+	show(device != nullptr, bufferLabel, bufferComboBox);
+	for (TextButton* button : {&controlPanelButton, &resetButton})
+	{
+		button->setVisible(device != nullptr && device->hasControlPanel());
+		button->setEnabled(!recording);
+	}
+	show(sourceShown, sourceLabel, sourceComboBox);
+	show(type != nullptr && separate && !synth, inputLabel, inputComboBox);
+	show(inputChannels, inputChannelsLabel, inputChannelList);
+	levelLabel.setVisible(true);
+	Layout();
+	repaint();
+}
+
+// The places of the rows from the top down; the tab is as high as they need (the window
+// follows it).
+void AudioInputComponent::Layout()
+{
+	const int controlsX = ControlsX;
+	const int controlsWidth = ControlsWidth;
+	int y = TopSpace + HeadingHeight;
+	auto place = [&](Label& label, Component& control, int width, int height = RowHeight)
+		{
+			if (control.isVisible())
+			{
+				label.setBounds(0, y, controlsX - 4, RowHeight);
+				control.setBounds(controlsX, y, width, height);
+				y += height + RowStep - RowHeight;
+			}
+		};
+	place(typeLabel, typeComboBox, controlsWidth);
+	testButton.changeWidthToFitText(RowHeight);
+	testButton.setTopLeftPosition(controlsX + controlsWidth - testButton.getWidth(), y);
+	place(outputLabel, outputComboBox, controlsWidth - testButton.getWidth() - 6);
+	place(outputChannelsLabel, outputChannelList, controlsWidth, outputChannelList.GetBestHeight());
+	place(rateLabel, rateComboBox, controlsWidth);
+	place(bufferLabel, bufferComboBox, controlsWidth);
+	if (controlPanelButton.isVisible())
+	{
+		controlPanelButton.changeWidthToFitText(RowHeight);
+		resetButton.changeWidthToFitText(RowHeight);
+		controlPanelButton.setTopLeftPosition(controlsX, y);
+		resetButton.setTopLeftPosition(controlPanelButton.getRight() + 6, y);
+		y += RowStep;
+	}
+	latencyTop = y;
+	y += MeterRowHeight + SectionSpace;
+	recordingTop = y;
+	y += SectionSpace + HeadingHeight;
+	place(sourceLabel, sourceComboBox, controlsWidth);
+	place(inputLabel, inputComboBox, controlsWidth);
+	place(inputChannelsLabel, inputChannelList, controlsWidth, inputChannelList.GetBestHeight());
+	meterTop = y;
+	levelLabel.setBounds(0, y, controlsX - 4, MeterRowHeight);
+	y += NumMeters * MeterRowHeight + 10;
+	okButton.setBounds((Width - OkWidth) / 2, y, OkWidth, OkHeight);
+	setSize(Width, y + OkHeight + 12);
+}
+
+void AudioInputComponent::TypeChosen()
+{
+	const OwnedArray<AudioIODeviceType>& types = deviceManager.getAvailableDeviceTypes();
+	if (AudioIODeviceType* type = types[typeComboBox.getSelectedId() - 1])
+	{
+		type->scanForDevices();
+		deviceManager.setCurrentAudioDeviceType(type->getTypeName(), true);
+	}
+	Refresh();
+}
+
+void AudioInputComponent::DeviceChosen(bool input)
+{
+	AudioDeviceManager::AudioDeviceSetup setup = deviceManager.getAudioDeviceSetup();
+	auto chosen = [](ComboBox& comboBox) { return comboBox.getSelectedId() > 0 ? comboBox.getText() : String(); };
+	if (input)
+	{
+		setup.inputDeviceName = chosen(inputComboBox);
+		setup.useDefaultInputChannels = true;
+	}
+	else
+	{
+		setup.outputDeviceName = chosen(outputComboBox);
+		setup.useDefaultOutputChannels = true;
+	}
+	if (CurrentType() != nullptr && !CurrentType()->hasSeparateInputsAndOutputs())
+	{
+		setup.inputDeviceName = setup.outputDeviceName;
+	}
+	Apply(setup);
+}
+
+void AudioInputComponent::ChannelsChosen(bool input, int pair)
+{
+	AudioDeviceManager::AudioDeviceSetup setup = deviceManager.getAudioDeviceSetup();
+	BigInteger channels;
+	channels.setRange(2 * pair, 2, true);
+	if (input)
+	{
+		setup.useDefaultInputChannels = false;
+		setup.inputChannels = channels;
+	}
+	else
+	{
+		setup.useDefaultOutputChannels = false;
+		setup.outputChannels = channels;
+	}
+	Apply(setup);
+}
+
+void AudioInputComponent::FormatChosen()
+{
+	AudioDeviceManager::AudioDeviceSetup setup = deviceManager.getAudioDeviceSetup();
+	if (rateComboBox.getSelectedId() > 0)
+	{
+		setup.sampleRate = rateComboBox.getSelectedId();
+	}
+	if (bufferComboBox.getSelectedId() > 0)
+	{
+		setup.bufferSize = bufferComboBox.getSelectedId();
+	}
+	Apply(setup);
+}
+
+void AudioInputComponent::Apply(const AudioDeviceManager::AudioDeviceSetup& setup)
+{
+	const String error = deviceManager.setAudioDeviceSetup(setup, true);
+	if (error.isNotEmpty())
+	{
+		AlertWindow::showAsync(MessageBoxOptions()
+				.withIconType(MessageBoxIconType::WarningIcon)
+				.withTitle(TRANS("Error when trying to open audio device!"))
+				.withMessage(error)
+				.withButton(TRANS("OK"), 1)
+				.withAssociatedComponent(this),
+			nullptr);
+	}
+	Refresh();
 }
 
 void AudioInputComponent::paint(Graphics& g)
 {
 	g.fillAll(BackgroundColour);
+	const int controlsX = ControlsX;
+	const int right = ControlsX + ControlsWidth;
 
-	// Every row begins where the controls of the device setup begin (as JUCE places them);
-	// the bars are as wide as they were beside the dBFS values.
-	const int controlsX = proportionOfWidth(0.35f);
-	const int right = proportionOfWidth(0.95f);
-	const int channelWidth = 16;
-	const int barLeft = controlsX + channelWidth + 3;
-	const int barRight = right - 86;
-	int y = GetMeterTop();
+	g.setColour(HeadingColour);
+	g.setFont(Font(FontOptions(15.0f, Font::bold)));
+	g.drawText(TRANS("Device and playback"), 16, TopSpace - 2, right - 16, HeadingHeight, Justification::centredLeft);
+	g.drawText(TRANS("Recording"), 16, recordingTop + SectionSpace - 4, right - 16, HeadingHeight, Justification::centredLeft);
+	g.setColour(Colour(0xff56646b));
+	g.fillRect(16, recordingTop, Width - 32, 1);
 
 	g.setFont(Font(FontOptions(15.0f)));
-	g.setColour(Colours::white);
-	g.drawText(TRANS("Level"), controlsX, y, right - controlsX, MeterRowHeight, Justification::centredLeft);
 	if (recording)
 	{
-		// (in the row of the label, after it: the window keeps its height)
-		const int x = controlsX + GlyphArrangement::getStringWidthInt(g.getCurrentFont(), TRANS("Level")) + 12;
 		g.setColour(Colours::orange);
-		g.drawFittedText(TRANS("The device cannot be changed during a recording"), x, y, right - x, MeterRowHeight,
-			Justification::centredLeft, 1, 0.8f);
-		g.setColour(Colours::white);
+		g.drawFittedText(TRANS("The device cannot be changed during a recording"), controlsX, recordingTop + SectionSpace - 4,
+			right - controlsX, HeadingHeight, Justification::centredLeft, 1, 0.8f);
 	}
-	y += MeterRowHeight;
 	const String channelNames[NumMeters] = {TRANS("L"), TRANS("R")};
 	for (int ch = 0; ch < NumMeters; ch++)
 	{
+		const int y = meterTop + ch * MeterRowHeight;
 		g.setColour(Colours::white);
-		g.drawText(channelNames[ch], controlsX, y, channelWidth, MeterRowHeight, Justification::centredLeft);
-		const Rectangle<float> bar((float)barLeft, (float)(y + 6), (float)(barRight - barLeft), (float)(MeterRowHeight - 12));
-		AudioRecorder::DrawLevelBar(g, bar, levels[ch]);
-		y += MeterRowHeight;
+		g.drawText(channelNames[ch], controlsX, y, LetterWidth - 3, MeterRowHeight, Justification::centredLeft);
+		AudioRecorder::DrawLevelBar(g, juce::Rectangle<float>(float(controlsX + LetterWidth), float(y + 6),
+			float(right - controlsX - LetterWidth), float(MeterRowHeight - 12)), levels[ch]);
 	}
-
 	g.setColour(Colours::white);
-	g.drawText(TRANS("Latency") + ": " + latencyText, controlsX, ContentBottom() - MeterRowHeight * 3 / 2, right - controlsX,
-		MeterRowHeight, Justification::centredLeft);
-}
-
-void AudioInputComponent::resized()
-{
-	// the source row has the place and the size of the rows of the device setup
-	const int controlsX = proportionOfWidth(0.35f);
-	sourceComboBox.setBounds(controlsX, 8, proportionOfWidth(0.6f), RowHeight());
-	sourceLabel.setBounds(0, 8, controlsX - 4, RowHeight());
-	selector->setBounds(0, SourceArea(), getWidth(), selector->getHeight());
-	okButton.setBounds((getWidth() - OkWidth) / 2, getHeight() - 12 - RowHeight(), OkWidth, RowHeight());
-}
-
-// The device setup changes its height (e.g. when the device type changes): the window
-// follows it.
-void AudioInputComponent::childBoundsChanged(Component* child)
-{
-	if (child == selector.get())
-	{
-		// (taller if the level rows would not fit between the controls and the latency row)
-		const int rowsBottom = SourceArea() + LowestControlBottom(*selector) + 4 + LevelRows * MeterRowHeight + 4;
-		setSize(Width, jmax(SourceArea() + selector->getHeight() + MeterAreaHeight, rowsBottom + MeterRowHeight * 3 / 2) + OkArea());
-	}
+	g.drawText(TRANS("Latency") + ": " + latencyText, controlsX, latencyTop, right - controlsX, MeterRowHeight, Justification::centredLeft);
 }
 
 // (message thread) another device or setup was chosen
 void AudioInputComponent::changeListenerCallback(ChangeBroadcaster*)
 {
 	LogCurrentDevice();
-	UpdateLatency();
 	audioRecorder.SaveState();
-	repaint();
+	Refresh();
 }
 
 void AudioInputComponent::timerCallback()
 {
 	// While audio is recorded (from waiting for the first note to the end of the audio),
-	// the device setup is disabled: changing it would break the recording.
+	// the device setup is disabled: changing it would break the recording. The source row
+	// follows the MIDI Out, the rest the source the audio recorder uses.
 	const AudioCapture::State state = audioRecorder.GetCapture().GetState();
 	const bool nowRecording = state == AudioCapture::stArmed || state == AudioCapture::stWriting || state == AudioCapture::stTail;
-	if (nowRecording != recording)
+	if (nowRecording != recording || ShouldShowSource() != sourceShown || audioRecorder.IsSynthSource() != synthSource)
 	{
 		recording = nowRecording;
-		selector->setEnabled(!recording);
-		sourceComboBox.setEnabled(!recording);
-		repaint();
-	}
-	UpdateSource();
-	if (timerTicks++ % 8 == 0)
-	{
-		TakeOverDeviceButtons();
+		Refresh();
 	}
 
 	bool changed = false;
@@ -351,7 +525,7 @@ void AudioInputComponent::timerCallback()
 	}
 	if (changed)
 	{
-		repaint(0, GetMeterTop(), getWidth(), LevelRows * MeterRowHeight);
+		repaint(0, meterTop, getWidth(), NumMeters * MeterRowHeight);
 	}
 }
 

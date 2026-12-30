@@ -264,19 +264,19 @@ void MidiSettingsComponent::paint(Graphics& g)
 	g.fillAll(BackgroundColour);
 	if (recording)
 	{
-		const int controlsX = proportionOfWidth(0.35f);
+		const int controlsX = ControlsX;
 		g.setFont(Font(FontOptions(15.0f)));
 		g.setColour(Colours::orange);
 		g.drawFittedText(TRANS("The device cannot be changed during a recording"), controlsX, TopSpace + 3 * RowStep(),
-			proportionOfWidth(0.6f), RowHeight(), Justification::centredLeft, 1, 0.8f);
+			ControlsWidth, RowHeight(), Justification::centredLeft, 1, 0.8f);
 	}
 }
 
 void MidiSettingsComponent::resized()
 {
 	// the rows have the place and the size of the rows of the device setup of the Audio tab
-	const int controlsX = proportionOfWidth(0.35f);
-	const int controlsWidth = proportionOfWidth(0.6f);
+	const int controlsX = ControlsX;
+	const int controlsWidth = ControlsWidth;
 	int y = TopSpace;
 	Label* labels[] = {&midiInLabel, &midiOutLabel, &soundFontLabel};
 	ComboBox* comboBoxes[] = {&midiInComboBox, &midiOutComboBox, &soundFontComboBox};

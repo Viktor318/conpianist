@@ -83,6 +83,8 @@ Fejezetek: bevezetés és első indítás; főablak; Dalválasztó és saját da
 ### 5.5 – Hibajavítások
 
 - **A Programról ablak görgethető, iPaden is kifér** (Viktor kérése, december 25.): elkészült, Windowson és iPaden kipróbálandó. Leírása a CHANGELOG 5.5 részében.
+- **MIDI- és audiobeállítások: átrendezett Audio fül, keskenyebb ablak** (Viktor kérése, december 30.): elkészült, Windowson (Windows Audio és ASIO) és iPaden kipróbálandó. Leírása a CHANGELOG 5.5 részében.
+- **iPad: a hangfelvétel forrása egyetlen listából, alapból a zongora** (Viktor kérése, december 30.): elkészült, iPaden a zongorával kipróbálandó (bedugás és kihúzás nyitott Audio fülnél, felvétel, külső hangkártya). Leírása a CHANGELOG 5.5 részében.
 - **Az 5.4 tesztlistáján talált hibák**, Windowson és iPaden (a lista: Claude-dokumentum, „ConPianist 5.4 – tesztlista a kiadás előtt”).
 - **Viktor összegyűjtött javítanivalói** (december 25.; a lista még felveendő).
 - **A „Javítandó hibák” fejezet nyitott tételei**, köztük a ritka leállás foglalt ASIO-eszköznél.

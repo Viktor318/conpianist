@@ -1503,6 +1503,13 @@ void RecorderComponent::timerCallback()
 		updateControls();
 	}
 	updateAudioDevice();
+#if CONPIANIST_AUDIO_PORTS
+	if (audioRecorder.IsOpen() != lastAudioOpen)
+	{
+		lastAudioOpen = !lastAudioOpen;
+		updateControls();
+	}
+#endif
 	if (newState != lastState)
 	{
 		if (newState == LiveRecorder::stIdle && metronomeStarted)

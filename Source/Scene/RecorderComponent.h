@@ -175,6 +175,7 @@ private:
 	// and the window is shown, and until a recording with audio is finished.
 	static const int AudioRowsHeight = 84; // the rows of the Record audio option, its format, its end
 	bool audioAcquired = false;
+	bool lastAudioOpen = false; // (iPad: an input can be plugged in or pulled out meanwhile)
 	bool audioSaved = false;  // the audio of the recording in hand has been saved
 	bool quitAfterAudioSave = false; // exit was asked while the audio was being saved
 	AudioCapture::State lastAudioState = AudioCapture::stIdle;

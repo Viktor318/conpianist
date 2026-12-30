@@ -24,6 +24,7 @@
 #include "GuiHelper.h"
 #include "AudioRecorder.h"
 #include "AudioInputComponent.h"
+#include "AudioPortsComponent.h"
 
 // The MIDI tab of the MIDI and Audio Settings window, the same on every system: the MIDI
 // In (a MIDI keyboard beside or instead of the piano; "(none)" by default), the MIDI Out
@@ -37,7 +38,9 @@ class MidiSettingsComponent : public Component,
 public:
 	MidiSettingsComponent(Settings& settings, AudioRecorder& audioRecorder);
 
-	static const int Width = 520; // (as wide as the Audio tab)
+	static const int Width = 440; // (as wide as the Audio tab, with the rows at the same place)
+	static const int ControlsX = 150;
+	static const int ControlsWidth = 274;
 	// The lists follow the devices of the system while the tab is shown.
 	void SetActive(bool shouldBeActive);
 
@@ -100,7 +103,11 @@ public:
 private:
 	TextButton midiTabButton, audioTabButton;
 	MidiSettingsComponent midiPage;
+#if CONPIANIST_AUDIO_PORTS
+	AudioPortsComponent audioPage; // iPad
+#else
 	AudioInputComponent audioPage;
+#endif
 	Tab currentTab = tabMidi;
 	bool active = false;
 

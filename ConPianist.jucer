@@ -123,6 +123,10 @@
               file="Source/Piano/AudioCapture.cpp"/>
         <FILE id="Ac6QxB" name="AudioCapture.h" compile="0" resource="0"
               file="Source/Piano/AudioCapture.h"/>
+        <FILE id="AiPo3m" name="AudioInputPorts.mm" compile="1" resource="0"
+              file="Source/Piano/AudioInputPorts.mm"/>
+        <FILE id="AiPo8h" name="AudioInputPorts.h" compile="0" resource="0"
+              file="Source/Piano/AudioInputPorts.h"/>
         <FILE id="Ar4DnS" name="AudioRecorder.cpp" compile="1" resource="0"
               file="Source/Piano/AudioRecorder.cpp"/>
         <FILE id="Ar9HkJ" name="AudioRecorder.h" compile="0" resource="0"
@@ -229,6 +233,10 @@
               file="Source/Room/PrVrmComponent.h"/>
       </GROUP>
       <GROUP id="{CB024AEE-F1C1-3BA7-7A02-6D6F224DD312}" name="Scene">
+        <FILE id="ApCo5c" name="AudioPortsComponent.cpp" compile="1" resource="0"
+              file="Source/Scene/AudioPortsComponent.cpp"/>
+        <FILE id="ApCo6h" name="AudioPortsComponent.h" compile="0" resource="0"
+              file="Source/Scene/AudioPortsComponent.h"/>
         <FILE id="Ai3PkW" name="AudioInputComponent.cpp" compile="1" resource="0"
               file="Source/Scene/AudioInputComponent.cpp"/>
         <FILE id="Ai7RnZ" name="AudioInputComponent.h" compile="0" resource="0"
