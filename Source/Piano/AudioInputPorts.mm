@@ -18,11 +18,19 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+// The system's header must come first: JuceHeader.h has "using namespace juce", after which
+// the system's own AudioBuffer and Point are ambiguous in the system's headers. (JUCE_IOS
+// is not defined yet here.)
+#ifdef __APPLE__
+ #include <TargetConditionals.h>
+ #if TARGET_OS_IPHONE
+  #import <AVFoundation/AVFoundation.h>
+ #endif
+#endif
+
 #include "AudioInputPorts.h"
 
 #if JUCE_IOS
-
-#import <AVFoundation/AVFoundation.h>
 
 namespace
 {
