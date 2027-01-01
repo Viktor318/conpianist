@@ -1,11 +1,10 @@
 # Trial build of the iPad version (unsigned .ipa, signed when installed, e.g. with Sideloadly).
-# Runs on every push to the ios branch, and by hand from the Actions tab.
+# Runs only when it is started by hand, from the Actions tab: the version for the iPad is made
+# on Codemagic, for TestFlight (codemagic.yaml).
 
 name: iOS build
 
 on:
-  push:
-    branches: [ ios ]
   workflow_dispatch:
 
 env:
