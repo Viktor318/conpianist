@@ -1,24 +1,28 @@
-# Builds of the iPad version on Codemagic. No "triggering" section: they run only when they
-# are started by hand on codemagic.io.
+# Build of the iPad version on Codemagic: signed, and uploaded for TestFlight.
+# No "triggering" section: it runs only when it is started by hand on codemagic.io.
 #
-# "iOS build": reserve build (unsigned .ipa, signed when installed, e.g. with Sideloadly), for
-# the times when GitHub Actions gives no macOS runner. It does the same as
-# .github/workflows/ios.yml; keep the two in step (versions, steps).
-#
-# "ConPianist TestFlight": signed, and uploaded for TestFlight. It takes the steps up to the
-# Projucer from "iOS build".
+# The steps up to the Projucer are the same as in .github/workflows/ios.yml (an unsigned
+# trial build on GitHub Actions); keep the two in step (versions, steps).
 
 workflows:
-  ios-build:
-    name: iOS build
+  # Codemagic needs for it: the API key of App Store Connect with the name "Codemagic", a
+  # distribution certificate and the App Store profile of hu.viktor318.conpianist.
+  conpianist-testflight:
+    name: ConPianist TestFlight
     instance_type: mac_mini_m2 # (the machine of the free minutes)
     max_build_duration: 60
+    integrations:
+      app_store_connect: Codemagic
     environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: hu.viktor318.conpianist
       xcode: latest
       vars:
         JUCE_VERSION: "9.0.7"
         FREETYPE_VERSION: "VER-2-14-3"
-        IOS_DEPLOYMENT_TARGET: "15.0" # (the Projucer's default for the iOS exporter)
+        # PDFium needs 17.0, and App Store Connect may refuse an app that promises less
+        IOS_DEPLOYMENT_TARGET: "17.0"
     cache:
       cache_paths:
         - $HOME/cm-cache # (JUCE with the built Projucer, and FreeType; kept after a successful build)
@@ -28,8 +32,7 @@ workflows:
       # FreeType library in ExternalLibraries next to the repository (see the exporter's notes).
       # Both are kept in $HOME/cm-cache, in folders named by their version.
 
-      - &get_juce
-        name: Get JUCE and build the Projucer
+      - name: Get JUCE and build the Projucer
         script: |
           set -e
           JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
@@ -46,16 +49,14 @@ workflows:
       # on the item for 100 ms (a quick tap does not open them): JUCE's hover delay is set to 0.
       # It runs on the cached JUCE too, and running it again changes nothing. Keep it in step
       # with .github/workflows/ios.yml.
-      - &patch_juce
-        name: Patch JUCE (popup submenus open without delay on touch)
+      - name: Patch JUCE (popup submenus open without delay on touch)
         script: |
           set -e
           F="$HOME/cm-cache/juce-$JUCE_VERSION/JUCE/modules/juce_gui_basics/menus/juce_PopupMenu.cpp"
           sed -i '' 's/timeEnteredCurrentChildComp + 100/timeEnteredCurrentChildComp + 0/' "$F"
           grep -q 'timeEnteredCurrentChildComp + 0' "$F" || { echo "JUCE patch not applied: check juce_PopupMenu.cpp"; exit 1; }
 
-      - &build_freetype
-        name: Build FreeType for iOS
+      - name: Build FreeType for iOS
         script: |
           set -e
           FT_DIR="$HOME/cm-cache/freetype-$FREETYPE_VERSION-ios-$IOS_DEPLOYMENT_TARGET"
@@ -85,70 +86,8 @@ workflows:
           rm -rf "$CM_BUILD_DIR/../ExternalLibraries"
           ln -s "$FT_DIR/ExternalLibraries" "$CM_BUILD_DIR/../ExternalLibraries"
 
-      - &generate_project
-        name: Generate the Xcode project
-        script: |
-          set -e
-          JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
-          PROJUCER="$JUCE_DIR/Projucer.app/Contents/MacOS/Projucer"
-          "$PROJUCER" --set-global-search-path osx defaultJuceModulePath "$JUCE_DIR/JUCE/modules"
-          "$PROJUCER" --resave "$CM_BUILD_DIR/ConPianist.jucer"
-          ls "$CM_BUILD_DIR/Builds/iOS"
-
-      - name: Build ConPianist for iOS (unsigned)
-        script: |
-          set -o pipefail
-          cd "$CM_BUILD_DIR/Builds/iOS"
-          xcodebuild -project ConPianist.xcodeproj -target "ConPianist - App" \
-            -configuration Release -sdk iphoneos \
-            IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee "$CM_BUILD_DIR/build.log" | grep -E "error:|warning: .*(deprecated|unavailable)|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Release/ConPianist.app
-
-      - name: Make the .ipa
-        script: |
-          set -e
-          cd "$CM_BUILD_DIR"
-          rm -rf Payload
-          mkdir -p Payload
-          cp -R Builds/iOS/build/Release/ConPianist.app Payload/
-          zip -qry ConPianist.ipa Payload
-          ls -l ConPianist.ipa
-
-    artifacts:
-      - ConPianist.ipa
-      - build.log
-
-  # Codemagic needs for it: the API key of App Store Connect with the name "Codemagic", a
-  # distribution certificate and the App Store profile of hu.viktor318.conpianist.
-  conpianist-testflight:
-    name: ConPianist TestFlight
-    instance_type: mac_mini_m2
-    max_build_duration: 60
-    integrations:
-      app_store_connect: Codemagic
-    environment:
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: hu.viktor318.conpianist
-      xcode: latest
-      vars:
-        JUCE_VERSION: "9.0.7"
-        FREETYPE_VERSION: "VER-2-14-3"
-        # PDFium needs 17.0, and App Store Connect may refuse an app that promises less
-        IOS_DEPLOYMENT_TARGET: "17.0"
-    cache:
-      cache_paths:
-        - $HOME/cm-cache
-
-    scripts:
-      - *get_juce
-      - *patch_juce
-      - *build_freetype
-
       # The identifier in the .jucer is that of the original author, who alone can register it;
-      # it stays there, so the unsigned builds keep updating the app that is already installed.
+      # it stays there, so the unsigned build of GitHub Actions is not changed by it.
       - name: Identifier of this fork, and a build number for each upload
         script: |
           set -e
@@ -157,7 +96,14 @@ workflows:
           sed -i '' "s|<XCODE_IPHONE targetFolder|<XCODE_IPHONE $ATTRIBUTES targetFolder|" ConPianist.jucer
           grep -o '<XCODE_IPHONE bundleIdentifier="hu.viktor318.conpianist" buildNumber="[0-9]*"' ConPianist.jucer
 
-      - *generate_project
+      - name: Generate the Xcode project
+        script: |
+          set -e
+          JUCE_DIR="$HOME/cm-cache/juce-$JUCE_VERSION"
+          PROJUCER="$JUCE_DIR/Projucer.app/Contents/MacOS/Projucer"
+          "$PROJUCER" --set-global-search-path osx defaultJuceModulePath "$JUCE_DIR/JUCE/modules"
+          "$PROJUCER" --resave "$CM_BUILD_DIR/ConPianist.jucer"
+          ls "$CM_BUILD_DIR/Builds/iOS"
 
       - name: Signing
         script: |
